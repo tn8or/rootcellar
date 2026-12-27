@@ -4,16 +4,16 @@ package secrets
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"errors"
 	"fmt"
 	"os/exec"
 	"strings"
+	"time"
 )
 
 const (
-	securityTool = "/usr/bin/security"
-
 	// service is what Keychain Access shows as the name of our items.
 	service = "Rootcellar"
 
@@ -22,6 +22,12 @@ const (
 	maxLine = 4094
 
 	exitNotFound = 44 // errSecItemNotFound, -25300, as an exit code
+)
+
+// Variables for the tests.
+var (
+	securityTool    = "/usr/bin/security"
+	securityTimeout = 30 * time.Second
 )
 
 // keychain keeps secrets in the macOS Keychain through the security tool. As
@@ -65,10 +71,8 @@ func (k keychain) Set(name, value string) error {
 	}
 
 	// On stdin, as every user can see the arguments of a process.
-	cmd := exec.Command(securityTool, "-i")
-	cmd.Stdin = strings.NewReader(line + "\n")
 	// The output is not used, as it could quote the command.
-	if err := cmd.Run(); err != nil {
+	if _, _, err := security(line+"\n", "-i"); err != nil {
 		return fmt.Errorf("store %s in the keychain: security add-generic-password: %w", name, err)
 	}
 	// In this mode the tool does not report every failure in its exit code.
@@ -93,15 +97,28 @@ func (k keychain) run(args ...string) ([]byte, error) {
 	if k.path != "" {
 		args = append(args, k.path)
 	}
-	out, err := exec.Command(securityTool, args...).Output()
+	out, stderr, err := security("", args...)
 	var exit *exec.ExitError
-	if errors.As(err, &exit) {
-		if exit.ExitCode() == exitNotFound {
-			return nil, ErrNotFound
-		}
-		return nil, fmt.Errorf("security %s: %w: %s", args[0], err, bytes.TrimSpace(exit.Stderr))
+	if errors.As(err, &exit) && exit.ExitCode() == exitNotFound {
+		return nil, ErrNotFound
+	} else if err != nil {
+		return nil, fmt.Errorf("security %s: %w: %s", args[0], err, bytes.TrimSpace(stderr))
 	}
-	return out, err
+	return out, nil
+}
+
+// security runs the tool, and stops it if it waits for an answer to a prompt.
+func security(stdin string, args ...string) (stdout, stderr []byte, err error) {
+	ctx, cancel := context.WithTimeout(context.Background(), securityTimeout)
+	defer cancel()
+	var out, errOut bytes.Buffer
+	cmd := exec.CommandContext(ctx, securityTool, args...)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = strings.NewReader(stdin), &out, &errOut
+	err = cmd.Run()
+	if err != nil && ctx.Err() != nil {
+		err = fmt.Errorf("no answer after %v; the keychain may be locked", securityTimeout)
+	}
+	return out.Bytes(), errOut.Bytes(), err
 }
 
 func encode(value string) string {

@@ -3,10 +3,12 @@
 package secrets
 
 import (
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // testStore uses a keychain of its own, never the user's.
@@ -56,13 +58,35 @@ func TestTooLongValue(t *testing.T) {
 
 func TestErrorHoldsNoSecret(t *testing.T) {
 	s := keychain{path: filepath.Join(t.TempDir(), "missing.keychain-db")}
-	err := s.Set(RepoKey, "secret")
+	secret := unmistakable()
+	err := s.Set(RepoKey, secret)
 	if err == nil {
 		t.Fatal("no error")
 	}
-	for _, secret := range []string{"secret", encode("secret")} {
-		if strings.Contains(err.Error(), secret) {
+	for _, form := range []string{secret, encode(secret)} {
+		if strings.Contains(err.Error(), form) {
 			t.Errorf("the error holds the secret: %v", err)
+		}
+	}
+}
+
+// A locked keychain may show a prompt that nobody answers.
+func TestTimeout(t *testing.T) {
+	script := filepath.Join(t.TempDir(), "security")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\nexec sleep 60\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	oldTool, oldTimeout := securityTool, securityTimeout
+	t.Cleanup(func() { securityTool, securityTimeout = oldTool, oldTimeout })
+	securityTool, securityTimeout = script, 200*time.Millisecond
+
+	s := keychain{}
+	_, getErr := s.Get(RepoKey)
+	for name, err := range map[string]error{
+		"Get": getErr, "Set": s.Set(RepoKey, "x"), "Delete": s.Delete(RepoKey),
+	} {
+		if err == nil || !strings.Contains(err.Error(), "keychain may be locked") {
+			t.Errorf("%s: %v", name, err)
 		}
 	}
 }

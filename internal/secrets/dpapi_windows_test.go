@@ -18,13 +18,14 @@ import (
 func TestFileIsEncrypted(t *testing.T) {
 	dir := t.TempDir()
 	s := Default(dir)
-	set(t, s, RepoKey, "very secret")
+	secret := unmistakable()
+	set(t, s, RepoKey, secret)
 	path := filepath.Join(dir, RepoKey)
 	b, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if bytes.Contains(b, []byte("secret")) {
+	if bytes.Contains(b, []byte(secret)) {
 		t.Error("the file holds the secret in plain text")
 	}
 
@@ -32,7 +33,7 @@ func TestFileIsEncrypted(t *testing.T) {
 	if err := os.WriteFile(path, b, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Get(RepoKey); err == nil || errors.Is(err, ErrNotFound) || strings.Contains(err.Error(), "secret") {
+	if _, err := s.Get(RepoKey); err == nil || errors.Is(err, ErrNotFound) || strings.Contains(err.Error(), secret) {
 		t.Errorf("Get from a damaged file: %v", err)
 	}
 }

@@ -4,10 +4,10 @@ package restic
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"os/signal"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -132,24 +132,21 @@ func fake(mode string) int {
 		defer f.Close()
 		fmt.Fprintln(f, strings.Join(os.Args[1:], " "))
 	case "add-key":
-		// Fails unless the password is in a private file and not an argument.
-		var file string
-		for _, a := range os.Args[1:] {
-			if strings.Contains(a, "second-password") {
-				return 1
-			}
-			if f, ok := strings.CutPrefix(a, "--new-password-file="); ok {
-				file = f
-			}
-		}
-		b, err := os.ReadFile(file)
-		if err != nil || string(b) != "second-password" {
+		// Fails unless the password comes on stdin only.
+		b, err := io.ReadAll(os.Stdin)
+		if err != nil || strings.TrimSuffix(string(b), "\n") != "second-password" {
 			return 1
 		}
-		info, err := os.Stat(file)
-		if err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
+		if strings.Contains(strings.Join(os.Args[1:], " "), "password") {
 			return 1
 		}
+	case "keys-unloadable":
+		fmt.Println(`[{"current":true,"id":"1","userName":"u"}]`)
+		fmt.Fprintln(os.Stderr, "LoadKey() failed: LoadRaw(<key/402c37f3da>): "+os.Getenv("ROOTCELLAR_FAKE_REASON"))
+	case "init-half":
+		fmt.Fprintln(os.Stderr, "subprocess ssh: note: a line from ssh")
+		fmt.Fprintln(os.Stderr, `{"message_type":"exit_error","code":1,"message":"Fatal: Fatal: create key in repository at /x failed: repository already contains keys"}`)
+		return 1
 	case "backup-no-summary":
 		fmt.Println(`{"message_type":"status","percent_done":1}`)
 	case "restore-damaged":

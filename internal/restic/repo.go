@@ -89,7 +89,17 @@ type message struct {
 
 // Init creates the repository.
 func (r *Repo) Init(ctx context.Context) error {
-	return r.R.Run(ctx, nil, "init", "--json")
+	err := r.R.Run(ctx, nil, "init", "--json")
+	var e *Error
+	if errors.As(err, &e) {
+		// restic writes the first key before the config, and only the config
+		// makes it a repository.
+		first, _, _ := strings.Cut(e.Message, "\n")
+		if reason(first) == "repository already contains keys" {
+			return fmt.Errorf("an earlier setup was interrupted and left a part of a repository at the target. If the folder has never held backups, empty it and try again; otherwise its config file is missing, and nothing must be deleted: %w", err)
+		}
+	}
+	return err
 }
 
 // Open checks that the repository exists and that the password opens it.
@@ -239,7 +249,7 @@ func (r *Repo) Snapshots(ctx context.Context, folder string) ([]Snapshot, error)
 		return nil, err
 	}
 	var all []Snapshot
-	if err := r.array(ctx, &all, "snapshots", "--json", "--host="+r.Machine); err != nil {
+	if _, err := r.array(ctx, &all, "snapshots", "--json", "--host="+r.Machine); err != nil {
 		return nil, err
 	}
 	if folder != "" {
@@ -300,26 +310,33 @@ func (r *Repo) Check(ctx context.Context, readPercent int) error {
 
 // AddKey adds a password. user is a label that Keys returns.
 func (r *Repo) AddKey(ctx context.Context, user, password string) error {
-	// restic trims the file, so the key would get another password.
-	if password == "" || strings.TrimSpace(password) != password {
-		return errors.New("a repository password must not be empty or start or end with white space")
+	// restic reads one line and may trim it, so the key would get another password.
+	if password == "" || strings.TrimSpace(password) != password || strings.ContainsAny(password, "\r\n") {
+		return errors.New("a repository password must be one line and must not be empty or start or end with white space")
 	}
-	f, err := os.CreateTemp("", "rootcellar-*") // mode 0600
-	if err != nil {
-		return err
-	}
-	defer os.Remove(f.Name())
-	_, err = f.WriteString(password)
-	if err := errors.Join(err, f.Close()); err != nil {
-		return err
-	}
-	return r.R.Run(ctx, nil, "key", "add", "--json", "--host="+r.Machine, "--user="+user, "--new-password-file="+f.Name())
+	// On stdin, as a file could be left behind.
+	_, err := r.R.run(ctx, password+"\n", nil, "key", "add", "--json", "--host="+r.Machine, "--user="+user)
+	return err
 }
 
-// Keys returns the passwords that open the repository.
+// Keys returns the passwords that open the repository. If some could not be
+// read, it returns the others and an error, as the missing ones may still work.
 func (r *Repo) Keys(ctx context.Context) ([]Key, error) {
 	var keys []Key
-	err := r.array(ctx, &keys, "key", "list", "--json")
+	err := r.retryLocked(ctx, func() error {
+		keys = nil
+		stderr, err := r.array(ctx, &keys, "key", "list", "--json")
+		if err != nil {
+			return err
+		}
+		for line := range strings.Lines(stderr) {
+			line = strings.TrimSpace(line)
+			if strings.HasPrefix(line, "LoadKey() failed") {
+				return notReported(textKind(reason(line)), "a key of the repository could not be read: %s", line)
+			}
+		}
+		return nil
+	})
 	return keys, err
 }
 
@@ -428,34 +445,40 @@ func (r *Repo) run(ctx context.Context, onMessage func(message), args ...string)
 	}, args...)
 }
 
-// array stores the JSON array that restic prints in v.
-func (r *Repo) array(ctx context.Context, v any, args ...string) error {
+// array stores the JSON array that restic prints in v. It returns the end of
+// stderr.
+func (r *Repo) array(ctx context.Context, v any, args ...string) (stderr string, err error) {
 	var array []byte
-	err := r.R.Run(ctx, func(line []byte) {
+	stderr, err = r.R.run(ctx, "", func(line []byte) {
 		if bytes.HasPrefix(line, []byte("[")) {
 			array = bytes.Clone(line)
 		}
 	}, args...)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if err := json.Unmarshal(array, v); err != nil {
-		return fmt.Errorf("restic %s: %w", args[0], err)
+		return "", fmt.Errorf("restic %s: %w", args[0], err)
 	}
-	return nil
+	return stderr, nil
 }
 
-// runUnlocked is run, and once more if the repository is locked, after
-// removing locks whose process is gone.
+// runUnlocked is run with retryLocked.
 func (r *Repo) runUnlocked(ctx context.Context, onMessage func(message), args ...string) error {
-	err := r.run(ctx, onMessage, args...)
+	return r.retryLocked(ctx, func() error { return r.run(ctx, onMessage, args...) })
+}
+
+// retryLocked calls f, and once more if the repository is locked, after removing
+// locks whose process is gone.
+func (r *Repo) retryLocked(ctx context.Context, f func() error) error {
+	err := f()
 	if KindOf(err) != Locked {
 		return err
 	}
 	if err := r.R.Run(ctx, nil, "unlock", "--json"); err != nil {
 		return err
 	}
-	return r.run(ctx, onMessage, args...)
+	return f()
 }
 
 // needMachine stops restic from using the host name, or every machine's

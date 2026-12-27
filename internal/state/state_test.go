@@ -48,6 +48,8 @@ func TestSaveAndLoad(t *testing.T) {
 	s := &State{
 		MachineID:         "0123456789abcdef0123456789abcdef",
 		RecoveryConfirmed: true,
+		RecoveryKey:       "id 1",
+		PendingKey:        "id 2",
 		Folders: map[string]FolderState{"/data/My Folder": {
 			LastSuccess: at, LastAttempt: at.Add(time.Hour),
 			FailingFiles: map[string]time.Time{"/data/My Folder/æ": at},

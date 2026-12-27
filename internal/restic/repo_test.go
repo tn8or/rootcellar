@@ -897,10 +897,10 @@ func TestKeys(t *testing.T) {
 	wantError(t, (&Repo{R: &second}).Open(t.Context()), WrongPassword)
 }
 
-// restic trims the password file, so the key would get another password.
-func TestAddKeyRefusesTrimmedPassword(t *testing.T) {
+// The key would get another password: restic reads one line and may trim it.
+func TestAddKeyRefusesChangedPassword(t *testing.T) {
 	r := &Repo{R: fakeRunner(t, "args")}
-	for _, password := range []string{"", " x", "x\n"} {
+	for _, password := range []string{"", " x", "x\n", "x\ny", "x\ry"} {
 		if err := r.AddKey(t.Context(), "u", password); err == nil {
 			t.Errorf("%q: no error", password)
 		}
@@ -911,6 +911,55 @@ func TestAddKeyPasswordNotInArgs(t *testing.T) {
 	r := &Repo{R: fakeRunner(t, "add-key")}
 	if err := r.AddKey(t.Context(), "u", "second-password"); err != nil {
 		t.Error(err)
+	}
+}
+
+// Without the key that could not be read, the list would be wrong.
+func TestKeysUnloadable(t *testing.T) {
+	for reason, want := range map[string]Kind{
+		"invalid data returned": Damaged,
+		"connection lost":       Offline,
+		"something else":        Unknown,
+	} {
+		t.Setenv("ROOTCELLAR_FAKE_REASON", reason)
+		keys, err := (&Repo{R: fakeRunner(t, "keys-unloadable")}).Keys(t.Context())
+		e := wantError(t, err, want)
+		if !strings.Contains(e.Message, "key/402c37f3da") {
+			t.Errorf("message %q does not name the key", e.Message)
+		}
+		if len(keys) != 1 || !keys[0].Current {
+			t.Errorf("keys %+v, want the one that could be read", keys)
+		}
+	}
+}
+
+func TestKeysDamagedFile(t *testing.T) {
+	r := newRepo(t)
+	if err := os.WriteFile(filepath.Join(r.R.Repo, "keys", strings.Repeat("f", 64)), []byte("damaged"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Whether restic can open the repository depends on which key it reads first.
+	_, err := r.Keys(t.Context())
+	wantError(t, err, Damaged)
+}
+
+func TestInitHalfFinished(t *testing.T) {
+	want := func(err error) {
+		t.Helper()
+		if err == nil || !strings.Contains(err.Error(), "earlier setup was interrupted") || !strings.Contains(err.Error(), "never held backups") {
+			t.Errorf("error %v", err)
+		}
+	}
+	want((&Repo{R: fakeRunner(t, "init-half")}).Init(t.Context()))
+
+	r := newRepo(t)
+	if err := os.Remove(filepath.Join(r.R.Repo, "config")); err != nil {
+		t.Fatal(err)
+	}
+	before := tree(t, r.R.Repo)
+	want(r.Init(t.Context()))
+	if after := tree(t, r.R.Repo); !slices.Equal(before, after) {
+		t.Errorf("the files changed from %q to %q", before, after)
 	}
 }
 

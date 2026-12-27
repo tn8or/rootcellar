@@ -21,6 +21,8 @@ import (
 type State struct {
 	MachineID         string // random and fixed, so that a new host name changes nothing
 	RecoveryConfirmed bool   // no backup may run before this is true
+	RecoveryKey       string // ID of the confirmed recovery key in the repository
+	PendingKey        string // ID of a new recovery key whose code is not confirmed yet
 	Folders           map[string]FolderState
 	LastForget        time.Time
 	LastPrune         time.Time

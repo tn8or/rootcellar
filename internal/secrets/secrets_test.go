@@ -3,6 +3,7 @@
 package secrets
 
 import (
+	"crypto/rand"
 	"errors"
 	"strings"
 	"testing"
@@ -21,6 +22,9 @@ func set(t *testing.T, s Store, name, value string) {
 		t.Fatal(err)
 	}
 }
+
+// unmistakable returns a value that no message holds by chance.
+func unmistakable() string { return rand.Text() }
 
 func TestStoreRoundTrip(t *testing.T) {
 	s := testStore(t)

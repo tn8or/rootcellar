@@ -24,7 +24,22 @@ import (
 // offlineArg makes the test binary act as a restic that has no network.
 const offlineArg = "--act-as-offline-restic"
 
+// failArg makes the test binary fail the restic command in the third argument,
+// and run the restic in the second for all others.
+const failArg = "--fail-command"
+
 func TestMain(m *testing.M) {
+	if len(os.Args) > 4 && os.Args[1] == failArg {
+		args := os.Args[4:]
+		if strings.HasPrefix(strings.Join(args, " "), os.Args[3]) {
+			fmt.Fprintln(os.Stderr, "subprocess ssh: client_loop: send disconnect: Connection reset by peer")
+			os.Exit(1)
+		}
+		cmd := exec.Command(os.Args[2], args...)
+		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+		cmd.Run()
+		os.Exit(cmd.ProcessState.ExitCode())
+	}
 	if len(os.Args) > 1 && os.Args[1] == offlineArg {
 		fmt.Fprintln(os.Stderr, "subprocess ssh: ssh: connect to host example.com port 23: Connection refused")
 		os.Exit(1)
@@ -106,6 +121,48 @@ func (m *machine) goOffline() {
 	}
 }
 
+// fail makes a restic command lose the connection, until restore is called.
+func (m *machine) fail(command string) (restore func()) {
+	real := m.Repo
+	m.Repo = func(password string) *restic.Repo {
+		r := real(password)
+		r.R.SFTPArgs = []string{failArg, r.R.Bin, command}
+		r.R.Bin = os.Args[0]
+		return r
+	}
+	return func() { m.Repo = real }
+}
+
+// recoveryKeys returns the IDs of the recovery keys in the repository.
+func (m *machine) recoveryKeys(t *testing.T) []string {
+	t.Helper()
+	keys, err := m.Repo(m.secrets.values[secrets.RepoKey]).Keys(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, k := range keys {
+		if k.User == recoveryUser {
+			ids = append(ids, k.ID)
+		}
+	}
+	return ids
+}
+
+// wantKeys checks the key IDs in the state in memory and on disk.
+func (m *machine) wantKeys(t *testing.T, recovery, pending string) {
+	t.Helper()
+	saved, err := state.Load(m.StatePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for where, s := range map[string]*state.State{"memory": m.State, "the file": saved} {
+		if s.RecoveryKey != recovery || s.PendingKey != pending {
+			t.Errorf("in %s: recovery key %q and pending key %q, want %q and %q", where, s.RecoveryKey, s.PendingKey, recovery, pending)
+		}
+	}
+}
+
 func (m *machine) begin(t *testing.T) string {
 	t.Helper()
 	code, err := m.Begin(t.Context())
@@ -171,8 +228,8 @@ func wantKind(t *testing.T, err error, kind restic.Kind) {
 // the keys of the repository, the secrets or the state.
 func (m *machine) snapshot(t *testing.T) (wantUnchanged func()) {
 	t.Helper()
-	read := func() (files map[string]string, confirmed bool) {
-		files = map[string]string{}
+	read := func() map[string]string {
+		files := map[string]string{"state in memory": fmt.Sprintf("%+v", *m.State)}
 		if b, err := os.ReadFile(m.StatePath); err == nil {
 			files["state"] = string(b)
 		}
@@ -186,14 +243,13 @@ func (m *machine) snapshot(t *testing.T) (wantUnchanged func()) {
 		for name, v := range m.secrets.values {
 			files["secret "+name] = v
 		}
-		return files, m.State.RecoveryConfirmed
+		return files
 	}
-	files, confirmed := read()
+	files := read()
 	return func() {
 		t.Helper()
-		nowFiles, nowConfirmed := read()
-		if !maps.Equal(files, nowFiles) || confirmed != nowConfirmed {
-			t.Errorf("changed from %v, %v to %v, %v", files, confirmed, nowFiles, nowConfirmed)
+		if now := read(); !maps.Equal(files, now) {
+			t.Errorf("changed from %v to %v", files, now)
 		}
 	}
 }
@@ -323,20 +379,19 @@ func TestConfirmNotSaved(t *testing.T) {
 	if err := m.Confirm(t.Context(), code); err == nil {
 		t.Error("no error")
 	}
-	if m.State.RecoveryConfirmed {
-		t.Error("confirmed, but not saved")
+	if m.State.RecoveryConfirmed || m.State.RecoveryKey != "" || m.State.PendingKey == "" {
+		t.Errorf("state %+v changed, but was not saved", *m.State)
 	}
 }
 
+// The first code was never confirmed, so nobody relies on it.
 func TestBeginTwiceRevokesFirstCode(t *testing.T) {
 	t.Parallel()
 	m := newMachine(t, repoDir(t))
 	first := m.begin(t)
-	m.confirm(t, first)
 	daily := m.secrets.values[secrets.RepoKey]
 
 	second := m.begin(t)
-	m.wantConfirmed(t, false)
 	wantKind(t, m.Confirm(t.Context(), first), restic.WrongPassword)
 	m.wantConfirmed(t, false)
 	m.confirm(t, second)
@@ -348,6 +403,180 @@ func TestBeginTwiceRevokesFirstCode(t *testing.T) {
 	if n := len(m.users(t, daily)); n != 2 {
 		t.Errorf("%d keys, want the daily key and one code", n)
 	}
+}
+
+func TestReplaceCode(t *testing.T) {
+	t.Parallel()
+	m := newMachine(t, repoDir(t))
+	first := m.begin(t)
+	m.confirm(t, first)
+	firstID := m.recoveryKeys(t)[0]
+	m.wantKeys(t, firstID, "")
+
+	// The connection is lost before the new code is in the repository.
+	restore := m.fail("key add")
+	_, err := m.Begin(t.Context())
+	wantKind(t, err, restic.Offline)
+	restore()
+	m.wantOpens(t, first)
+	m.wantConfirmed(t, true)
+	m.wantKeys(t, firstID, "")
+
+	// A Begin that is never confirmed changes nothing for the first code, and
+	// the next Begin removes the code that it made.
+	unused := m.begin(t)
+	m.wantOpens(t, first)
+	m.wantConfirmed(t, true)
+	second := m.begin(t)
+	wantKind(t, m.Repo(unused).Open(t.Context()), restic.WrongPassword)
+	m.wantOpens(t, first)
+	m.wantConfirmed(t, true)
+	ids := m.recoveryKeys(t)
+	if len(ids) != 2 || !slices.Contains(ids, firstID) {
+		t.Fatalf("recovery keys %v, want %s and one more", ids, firstID)
+	}
+	secondID := ids[0]
+	if secondID == firstID {
+		secondID = ids[1]
+	}
+	m.wantKeys(t, firstID, secondID)
+
+	// The first code does not prove that the user has the second.
+	wantUnchanged := m.snapshot(t)
+	err = m.Confirm(t.Context(), first)
+	if err == nil || !strings.Contains(err.Error(), "old") {
+		t.Errorf("Confirm with the old code: %v", err)
+	}
+	if err := m.Confirm(t.Context(), m.secrets.values[secrets.RepoKey]); err == nil {
+		t.Error("the daily key was accepted")
+	}
+	wantUnchanged()
+
+	m.confirm(t, second)
+	m.wantConfirmed(t, true)
+	m.wantKeys(t, secondID, "")
+	wantKind(t, m.Repo(first).Open(t.Context()), restic.WrongPassword)
+	m.wantOpens(t, second)
+}
+
+func TestRevocationFails(t *testing.T) {
+	t.Parallel()
+	m := newMachine(t, repoDir(t))
+	first := m.begin(t)
+	m.confirm(t, first)
+	for name, finish := range map[string]func(code string) error{
+		"Confirm": func(code string) error { return m.Confirm(t.Context(), code) },
+		"Begin":   func(string) error { _, err := m.Begin(t.Context()); return err },
+	} {
+		code := m.begin(t)
+		pending := m.State.PendingKey
+		restore := m.fail("key remove")
+		err := m.Confirm(t.Context(), code)
+		restore()
+		wantKind(t, err, restic.Offline)
+		if !strings.Contains(err.Error(), "not revoked") {
+			t.Errorf("error %v does not say that the old code still works", err)
+		}
+		m.wantConfirmed(t, true)
+		m.wantKeys(t, pending, "")
+		m.wantOpens(t, first)
+
+		if err := finish(code); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		wantKind(t, m.Repo(first).Open(t.Context()), restic.WrongPassword)
+		m.wantOpens(t, code)
+		first = code
+	}
+}
+
+// If the state was lost, the machine cannot know that the user has a code that
+// works. It must stay until a new one is confirmed.
+func TestBeginKeepsUnknownCode(t *testing.T) {
+	t.Parallel()
+	m := newMachine(t, repoDir(t))
+	first := m.begin(t)
+	m.confirm(t, first)
+	m.State.RecoveryKey, m.State.RecoveryConfirmed = "", false
+
+	second := m.begin(t)
+	m.wantOpens(t, first)
+	m.confirm(t, second)
+	wantKind(t, m.Repo(first).Open(t.Context()), restic.WrongPassword)
+}
+
+func TestMissingRepository(t *testing.T) {
+	t.Parallel()
+	for name, used := range map[string]state.State{
+		"confirmed code": {RecoveryKey: "id 1", PendingKey: "id 2", RecoveryConfirmed: true},
+		"backup":         {Folders: map[string]state.FolderState{"/a": {}, "/b": {LastSuccess: time.Now()}}},
+	} {
+		m := newMachine(t, repoDir(t))
+		used.MachineID = m.State.MachineID
+		*m.State = used
+		wantUnchanged := m.snapshot(t)
+		_, err := m.Begin(t.Context())
+		wantKind(t, err, restic.NoRepository)
+		if !strings.Contains(err.Error(), "disk") {
+			t.Errorf("%s: error %v does not say what to do", name, err)
+		}
+		wantUnchanged()
+		if _, err := os.Stat(m.dir); !os.IsNotExist(err) {
+			t.Errorf("%s: something was made at the target: %v", name, err)
+		}
+
+		m.NewRepository = true
+		restore := m.fail("init")
+		_, err = m.Begin(t.Context())
+		wantKind(t, err, restic.Offline)
+		m.wantConfirmed(t, false)
+		m.wantKeys(t, "", "")
+		restore()
+		m.confirm(t, m.begin(t))
+		m.wantConfirmed(t, true)
+	}
+}
+
+func TestNewRepositoryKeepsExisting(t *testing.T) {
+	t.Parallel()
+	m := newMachine(t, repoDir(t))
+	first := m.begin(t)
+	m.confirm(t, first)
+	m.NewRepository = true
+	m.begin(t)
+	m.wantOpens(t, first)
+	m.wantConfirmed(t, true)
+}
+
+// A damaged key must not look like a revoked one, but must not stop a new
+// machine from getting access either.
+func TestDamagedKey(t *testing.T) {
+	t.Parallel()
+	owner := newMachine(t, repoDir(t))
+	code := owner.begin(t)
+	m := newMachine(t, owner.dir)
+
+	// restic fails if it reads the damaged key before the one that fits, and the
+	// order depends on the file system. Find a name that comes after it.
+	for _, digit := range "0123456789abcdef" {
+		file := filepath.Join(owner.dir, "keys", strings.Repeat(string(digit), 64))
+		if err := os.WriteFile(file, []byte("damaged"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if m.Repo(code).Open(t.Context()) == nil {
+			wantKind(t, owner.Confirm(t.Context(), code), restic.Damaged)
+			owner.wantConfirmed(t, false)
+			if err := m.Join(t.Context(), code); err != nil {
+				t.Fatal(err)
+			}
+			m.wantConfirmed(t, true)
+			return
+		}
+		if err := os.Remove(file); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Skip("restic always reads the damaged key first")
 }
 
 func TestBeginAfterInterruptedInit(t *testing.T) {
@@ -369,18 +598,12 @@ func TestBeginAfterInterruptedInit(t *testing.T) {
 	}
 }
 
-// The state must be on disk before a key changes, as an interruption can come
-// at any time after that.
-func TestBeginSavesStateFirst(t *testing.T) {
+// Interrupted before the daily key is stored, nothing has been made yet.
+func TestBeginStoresDailyKeyFirst(t *testing.T) {
 	t.Parallel()
 	m := newMachine(t, repoDir(t))
 	stop := errors.New("stop")
-	m.State.RecoveryConfirmed = true
 	m.secrets.onSet = func() error {
-		m.wantConfirmed(t, false)
-		if _, err := os.Stat(m.StatePath); err != nil {
-			t.Error(err)
-		}
 		if _, err := os.Stat(m.dir); !os.IsNotExist(err) {
 			t.Errorf("the repository was made before the daily key was stored: %v", err)
 		}
@@ -390,14 +613,30 @@ func TestBeginSavesStateFirst(t *testing.T) {
 		t.Fatalf("error %v, want %v", err, stop)
 	}
 	m.secrets.onSet = nil
+	m.confirm(t, m.begin(t))
+}
 
+// If the new key's ID cannot be saved, the old code still works.
+func TestBeginNotSaved(t *testing.T) {
+	t.Parallel()
+	m := newMachine(t, repoDir(t))
 	first := m.begin(t)
 	m.confirm(t, first)
+	path := m.StatePath
 	m.StatePath = filepath.Join(m.dir, "config", "state.json") // config is a file
 	if _, err := m.Begin(t.Context()); err == nil {
 		t.Fatal("no error")
 	}
+	m.StatePath = path
 	m.wantOpens(t, first)
+	m.wantConfirmed(t, true)
+	m.wantKeys(t, m.State.RecoveryKey, "")
+
+	// The key that was left behind goes with the next Begin.
+	m.begin(t)
+	if n := len(m.recoveryKeys(t)); n != 2 {
+		t.Errorf("%d recovery keys, want the old and the new", n)
+	}
 }
 
 func TestBeginOnForeignRepository(t *testing.T) {
@@ -474,6 +713,7 @@ func TestJoin(t *testing.T) {
 		t.Fatal(err)
 	}
 	m.wantConfirmed(t, true)
+	m.wantKeys(t, old.State.RecoveryKey, "")
 	if m.State.MachineID == old.State.MachineID {
 		t.Error("two machines have the same ID")
 	}

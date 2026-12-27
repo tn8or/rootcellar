@@ -43,9 +43,17 @@ type Runner struct {
 // stream arrive in order; the two streams may interleave in any way. A failure
 // is an *Error.
 func (r *Runner) Run(ctx context.Context, onLine func([]byte), args ...string) error {
+	_, err := r.run(ctx, "", onLine, args...)
+	return err
+}
+
+// run is Run with text for stdin. It also returns the end of stderr, as restic
+// reports some failures only there and exits with 0.
+func (r *Runner) run(ctx context.Context, stdin string, onLine func([]byte), args ...string) (stderrText string, err error) {
 	oldLog := r.clearSSHLog()
 	cmd := exec.CommandContext(ctx, r.Bin, slices.Concat(r.SFTPArgs, args)...)
 	cmd.Env = r.env()
+	cmd.Stdin = strings.NewReader(stdin)
 	lines := &lineQueue{ready: make(chan struct{}, 1)}
 	stderr := &tail{limit: stderrLimit}
 	cmd.WaitDelay = waitDelay
@@ -56,7 +64,7 @@ func (r *Runner) Run(ctx context.Context, onLine func([]byte), args ...string) e
 
 	wait, err := start(cmd, &lineWriter{queue: lines}, io.MultiWriter(stderr, &lineWriter{queue: lines, jsonOnly: true}))
 	if err != nil {
-		return r.failure(ctx, -1, "", err.Error())
+		return "", r.failure(ctx, -1, "", err.Error())
 	}
 	done := make(chan error, 1)
 	go func() { done <- wait() }()
@@ -80,14 +88,14 @@ func (r *Runner) Run(ctx context.Context, onLine func([]byte), args ...string) e
 		case waitErr := <-done:
 			handle()
 			code := cmd.ProcessState.ExitCode()
-			if code == 0 {
-				return nil
-			}
 			text := stderr.String()
+			if code == 0 {
+				return text, nil
+			}
 			if text == "" && final == "" && waitErr != nil {
 				text = waitErr.Error()
 			}
-			return r.failure(ctx, code, final, text+"\n"+r.readSSHLog(oldLog))
+			return text, r.failure(ctx, code, final, text+"\n"+r.readSSHLog(oldLog))
 		}
 	}
 }

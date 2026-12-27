@@ -61,7 +61,7 @@ No backup runs until the recovery code has been made and confirmed.
 
 - **New machine:** the code and access to the Hetzner account are enough to get everything back.
 - **Without the app:** the code works directly in restic.
-- **Lost code:** while the machine works, the app can make a new code and revoke the old one. If both machine and code are gone, the data is lost.
+- **Lost code:** while the machine works, the app can make a new code. The old one works until the user has entered the new one, and is then revoked. If both machine and code are gone, the data is lost.
 - **Everyday restore:** needs no code. Files go to a new folder by default, so nothing is overwritten.
 - **Trial:** every month the app restores a random file and verifies its content.
 
