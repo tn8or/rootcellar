@@ -3,11 +3,13 @@
 package state
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
 	"regexp"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 )
@@ -48,6 +50,7 @@ func TestSaveAndLoad(t *testing.T) {
 	s := &State{
 		MachineID:         "0123456789abcdef0123456789abcdef",
 		RecoveryConfirmed: true,
+		RepositoryID:      "id 0",
 		RecoveryKey:       "id 1",
 		PendingKey:        "id 2",
 		Folders: map[string]FolderState{"/data/My Folder": {
@@ -58,7 +61,7 @@ func TestSaveAndLoad(t *testing.T) {
 		LastForget: at, LastPrune: at.Add(1), LastTrial: at.Add(2), LastCheck: at.Add(4),
 		Prune:         Operation{LastAttempt: at, Failures: Failures{Count: 1, Problems: []string{"repository"}}},
 		CleanupPaused: true, Reported: []string{"trial"}, TargetDown: true, TargetFull: []string{"prune"}, LocalDiskFull: true,
-		Running: time.Hour,
+		Running: time.Hour, PruneWaitFrom: at.Add(6), CheckedAll: at.Add(7), MailError: MailError{At: at, Text: "no such host"},
 		Problems: map[string]Problem{"target": {
 			Since: at, MailedAt: at.Add(3), Kind: "offline", Mailed: []string{"unknown", "offline"}, Text: "refused",
 			LastSuccess: at.Add(1), Running: time.Minute,
@@ -108,6 +111,42 @@ func TestStateSurvivesDamage(t *testing.T) {
 		}
 		if s, err := Load(path); err == nil {
 			t.Errorf("%s: loaded %+v", name, s)
+		}
+	}
+}
+
+func TestVersion(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.json")
+	s := load(t, path)
+	if err := s.Save(path); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), `"Version": 1,`) {
+		t.Errorf("no version in %s", b)
+	}
+	// A newer version may have changed what the other fields mean, or their types.
+	for name, tc := range map[string]struct {
+		content string
+		newer   bool
+	}{
+		"newer":             {`{"Version": 2, "MachineID": "a"}`, true},
+		"newer, other type": {`{"Version": 99, "MachineID": ["a"]}`, true},
+		"no number":         {`{"MachineID": "a"}`, false},
+		"this one":          {`{"Version": 1, "MachineID": "a"}`, false},
+	} {
+		if err := os.WriteFile(path, []byte(tc.content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		s, err := Load(path)
+		if tc.newer != errors.Is(err, ErrNewer) || !tc.newer && (err != nil || s.MachineID != "a") {
+			t.Errorf("%s: %+v, %v", name, s, err)
+		}
+		if tc.newer && err != nil && !strings.Contains(err.Error(), path) {
+			t.Errorf("%s: %v does not name the file", name, err)
 		}
 	}
 }

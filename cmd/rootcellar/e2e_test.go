@@ -642,3 +642,22 @@ func TestRestoreWithoutState(t *testing.T) {
 	w.want(0, restore("3"))
 	w.want(0, words("backup"))
 }
+
+func TestNewerState(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	file := filepath.Join(w.docs, "a")
+	w.write(file, "a")
+	w.setUp().want(0, words("backup"))
+	const newer = `{"Version": 2, "MachineID": "a", "RecoveryConfirmed": true}`
+	w.write(w.data.State(), newer)
+	for _, command := range []string{"status", "run", "backup", "check", "resume-cleanup", "new-code", "setup", "setup --join"} {
+		if output := w.want(1, words(command), "newer version of Rootcellar"); strings.Contains(output, "damaged") {
+			t.Errorf("%s says:\n%s", command, output)
+		}
+	}
+	w.wantFile(w.data.State(), newer)
+	w.want(0, []string{"snapshots", w.docs})
+	w.want(0, []string{"restore", "latest", file, "--to", filepath.Join(w.dir, "restored")})
+	w.wantFile(filepath.Join(w.dir, "restored", "a"), "a")
+}

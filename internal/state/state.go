@@ -21,6 +21,7 @@ import (
 type State struct {
 	MachineID         string // random and fixed, so that a new host name changes nothing
 	RecoveryConfirmed bool   // no backup may run before this is true
+	RepositoryID      string // of the one that the rest is about; empty if not known
 	RecoveryKey       string // ID of the confirmed recovery key in the repository
 	PendingKey        string // ID of a new recovery key whose code is not confirmed yet
 	Folders           map[string]FolderState
@@ -29,6 +30,13 @@ type State struct {
 	LastCheck         time.Time
 	LastTrial         time.Time
 	CleanupPaused     bool // after damage, until the user resumes it
+
+	// PruneWaitFrom is when the last prune ended or, before there is one, when the first
+	// backup had succeeded. Unfinished backups hold the prune back for a while after it.
+	PruneWaitFrom time.Time
+	// CheckedAll is when a check of all data last found nothing; zero if none has since
+	// damage was found.
+	CheckedAll time.Time
 
 	Forget, Prune, Check, Trial Operation
 
@@ -42,6 +50,14 @@ type State struct {
 
 	Problems map[string]Problem // that are open
 	Solved   map[string]Problem // that were mailed about, but not yet as solved
+
+	MailError MailError // of the last attempt; empty if a mail was sent since
+}
+
+// MailError is why a mail could not be sent.
+type MailError struct {
+	At   time.Time
+	Text string
 }
 
 // FolderState is about one folder. FailingFiles has the time when each file
@@ -90,9 +106,23 @@ type Problem struct {
 	Running     time.Duration
 }
 
+// ErrNewer means that a newer version of the program has saved the state.
+var ErrNewer = errors.New("from a newer version of Rootcellar")
+
+// version is that of the file. It must change when an older program would lose or
+// misread something. A file without one is from version 1.
+const version = 1
+
+// file is the layout of the file.
+type file struct {
+	Version int
+	*State
+}
+
 // Load reads the state. If there is no file, it returns an empty state with a
 // new machine ID, which is not fixed until it is saved. A damaged file is an
-// error, as an empty state would hide problems and forget the machine's ID.
+// error, as an empty state would hide problems and forget the machine's ID. So is one
+// from a newer version, which is ErrNewer.
 func Load(path string) (*State, error) {
 	s := &State{}
 	b, err := os.ReadFile(path)
@@ -104,7 +134,12 @@ func Load(path string) (*State, error) {
 	case err != nil:
 		return nil, err
 	default:
-		if err := json.Unmarshal(b, s); err != nil {
+		// The version comes first, as a newer one may have changed anything else.
+		var about struct{ Version int }
+		if err := json.Unmarshal(b, &about); err == nil && about.Version > version {
+			return nil, fmt.Errorf("the state file %s is %w, which this one cannot read", path, ErrNewer)
+		}
+		if err := json.Unmarshal(b, &file{State: s}); err != nil {
 			return nil, fmt.Errorf("the state file %s is damaged: %w", path, err)
 		}
 		if s.MachineID == "" {
@@ -122,7 +157,7 @@ func Load(path string) (*State, error) {
 
 // Save replaces the file. A crash leaves either the old or the new state.
 func (s *State) Save(path string) error {
-	b, err := json.MarshalIndent(s, "", "  ")
+	b, err := json.MarshalIndent(file{version, s}, "", "  ")
 	if err != nil {
 		return err
 	}

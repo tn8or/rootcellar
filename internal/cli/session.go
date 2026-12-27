@@ -79,6 +79,9 @@ func (c *call) load() (*session, error) {
 		return nil, err
 	}
 	s.state, err = state.Load(c.dir.State())
+	if errors.Is(err, state.ErrNewer) {
+		return nil, notedError{err, `Install the newest version of Rootcellar. Your backups are not affected, and "rootcellar snapshots" and "rootcellar restore" still work.`}
+	}
 	if unreadable := (*fs.PathError)(nil); err != nil && !errors.As(err, &unreadable) {
 		if !c.join {
 			note := `Your backups are not affected. Run "rootcellar setup --join" with your recovery code to go on.`
