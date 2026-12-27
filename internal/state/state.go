@@ -32,6 +32,11 @@ type State struct {
 
 	Forget, Prune, Check, Trial Operation
 
+	Reported   []string // problems that were reported, but not yet as solved
+	Damage     []string // those among them that paused the cleanup
+	TargetDown bool     // it could not be reached or used since the last success
+	TargetFull bool     // since the last successful backup
+
 	Problems map[string]Problem
 }
 
@@ -52,9 +57,9 @@ type Operation struct {
 
 // Failures is about what has failed since the last success.
 type Failures struct {
-	Count    int
-	Offline  bool     // the last one was because there was no connection
-	Problems []string // that were reported, but not yet as solved
+	Count    int      // without those from having no connection
+	Offline  int      // from having no connection, since the last other one
+	Problems []string // that a success solves
 }
 
 // Problem is an open problem. MailedAt is zero until a mail about it was sent.

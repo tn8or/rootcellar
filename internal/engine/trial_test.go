@@ -17,6 +17,9 @@ import (
 	"github.com/tn8or/rootcellar/internal/restic"
 )
 
+// compares tells whether the original is compared here.
+var compares = runtime.GOOS == "linux" || runtime.GOOS == "darwin"
+
 func first(int) int { return 0 }
 
 func last(n int) int { return n - 1 }
@@ -38,7 +41,8 @@ func file(t *testing.T, local string) restic.Node {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return restic.Node{Path: slashed(local), Type: "file", Size: info.Size(), ModTime: info.ModTime()}
+	changed, _ := changeTime(info)
+	return restic.Node{Path: slashed(local), Type: "file", Size: info.Size(), ModTime: info.ModTime(), ChangeTime: changed}
 }
 
 func write(t *testing.T, name, content string) {
@@ -110,7 +114,7 @@ func TestTrial(t *testing.T) {
 func TestTrialDetectsMismatch(t *testing.T) {
 	for content, want := range map[string]bool{
 		"original":  false,
-		"0riginal":  true, // the same size
+		"0riginal":  compares, // the same size
 		"origina":   true,
 		"original2": true,
 		"":          true,
@@ -140,6 +144,18 @@ func TestTrialWithoutOriginal(t *testing.T) {
 				t.Fatal(err)
 			}
 			write(t, f, "longer than before")
+			if err := os.Chtimes(f, info.ModTime(), info.ModTime()); err != nil {
+				t.Fatal(err)
+			}
+		},
+		// Such as a photo whose metadata was edited with exiftool -P.
+		"other content with the old time": func(t *testing.T, f string) {
+			info, err := os.Stat(f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			time.Sleep(20 * time.Millisecond) // the clock of some file systems is coarse
+			write(t, f, "Original")
 			if err := os.Chtimes(f, info.ModTime(), info.ModTime()); err != nil {
 				t.Fatal(err)
 			}
@@ -174,11 +190,14 @@ func TestTrialEmptySnapshot(t *testing.T) {
 			{Path: "/a", Type: "dir"},
 			{Path: "/a/link", Type: "symlink"},
 			{Path: "/a/large", Type: "file", Size: 100_000_001},
+			{Path: "/a/empty", Type: "file"},
+			// Not UTF-8, so the name cannot be passed back to restic.
+			{Path: "/a/x\ufffd/f", Type: "file", Size: 1},
 		},
 	} {
 		repo := &fakeRepo{
 			snapshots: []restic.Snapshot{{ID: "1", Paths: []string{"/a"}}},
-			nodes:     map[string][]restic.Node{"1": nodes},
+			nodes:     map[string][]restic.Node{"1": nodes, "other": nil},
 		}
 		if err := Trial(t.Context(), repo, first, tmp); err != nil {
 			t.Errorf("%s: %v", name, err)
@@ -187,9 +206,8 @@ func TestTrialEmptySnapshot(t *testing.T) {
 			t.Errorf("%s: calls %q", name, repo.calls)
 		}
 	}
-	if err := Trial(t.Context(), &fakeRepo{}, first, tmp); err != nil {
-		t.Errorf("no snapshots: %v", err)
-	}
+	// The engine only tries after a successful backup.
+	wantDamaged(t, Trial(t.Context(), &fakeRepo{}, first, tmp), true)
 }
 
 func TestTrialPicks(t *testing.T) {
@@ -234,6 +252,57 @@ func TestTrialPicks(t *testing.T) {
 	}
 }
 
+// A snapshot from when the clock was wrong stays the newest for years.
+func TestTrialSkipsFutureSnapshots(t *testing.T) {
+	at := func(id, folder string, days int) restic.Snapshot {
+		return restic.Snapshot{ID: id, Paths: []string{folder}, Time: time.Now().AddDate(0, 0, days)}
+	}
+	repo := &fakeRepo{
+		snapshots: []restic.Snapshot{at("a1", "/a", -9), at("a2", "/a", -1), at("a3", "/a", 400), at("b1", "/b", 400), at("b2", "/b", 500)},
+		nodes:     map[string][]restic.Node{"x": nil},
+	}
+	if err := Trial(t.Context(), repo, first, t.TempDir()); err != nil {
+		t.Error(err)
+	}
+	calls := slices.Sorted(slices.Values(repo.calls))
+	if want := []string{"list a2", "list b2", "snapshots"}; !slices.Equal(calls, want) {
+		t.Errorf("calls %q, want %q", calls, want)
+	}
+}
+
+// The machine may have stopped in the middle of an earlier trial.
+func TestTrialRemovesOldLeftovers(t *testing.T) {
+	tmp := t.TempDir()
+	old := time.Now().Add(-25 * time.Hour)
+	for _, name := range []string{"rootcellar-trial-1/restored", "rootcellar-trial-2", "other"} {
+		if err := os.MkdirAll(filepath.Join(tmp, name), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(t, filepath.Join(tmp, "rootcellar-trial-1", "restored", "f"), "private")
+	write(t, filepath.Join(tmp, "rootcellar-trial-file"), "")
+	for _, name := range []string{"rootcellar-trial-1", "other", "rootcellar-trial-file"} {
+		if err := os.Chtimes(filepath.Join(tmp, name), old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	repo, _ := trialRepo(t, "original")
+	if err := Trial(t.Context(), repo, first, tmp); err != nil {
+		t.Error(err)
+	}
+	var left []string
+	entries, err := os.ReadDir(tmp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		left = append(left, e.Name())
+	}
+	if want := []string{"other", "rootcellar-trial-2", "rootcellar-trial-file"}; !slices.Equal(left, want) {
+		t.Errorf("left %q, want %q", left, want)
+	}
+}
+
 func TestTrialFailures(t *testing.T) {
 	for name, tc := range map[string]struct {
 		call string
@@ -247,7 +316,7 @@ func TestTrialFailures(t *testing.T) {
 		"damaged file":       {"restore", restic.Damaged, restic.Damaged},
 		"listed, not there":  {"restore", restic.NotInSnapshot, restic.Damaged},
 		// The disk of this machine, not the target.
-		"disk full":     {"restore", restic.TargetFull, restic.Unknown},
+		"disk full":     {"restore", restic.LocalDiskFull, restic.LocalDiskFull},
 		"cannot write":  {"restore", restic.Unknown, restic.Unknown},
 		"stopped":       {"restore", restic.Interrupted, restic.Interrupted},
 		"wrong key now": {"restore", restic.WrongPassword, restic.WrongPassword},
@@ -310,21 +379,19 @@ func TestTrialWithRestic(t *testing.T) {
 	}
 	wantEmpty(t, tmp)
 
-	// The original has other content than the snapshot, but looks the same. This
-	// also shows that the original is found by its path in the snapshot.
-	info, err := os.Stat(original)
+	// The original is found by its path and times in the snapshot.
+	all, err := repo.Snapshots(ctx, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Chmod(original, 0o600); err != nil {
+	nodes, err := repo.List(ctx, all[0].ID)
+	if err != nil {
 		t.Fatal(err)
 	}
-	write(t, original, "0riginal")
-	if err := os.Chtimes(original, time.Now(), info.ModTime()); err != nil {
-		t.Fatal(err)
+	file := nodes[slices.IndexFunc(nodes, func(n restic.Node) bool { return n.Type == "file" })]
+	if _, ok := hashOriginal(all[0], file); ok != compares {
+		t.Errorf("the original was found: %v, want %v", ok, compares)
 	}
-	wantDamaged(t, Trial(ctx, repo, first, tmp), true)
-	wantEmpty(t, tmp)
 
 	// The repository has lost everything but its list of snapshots.
 	if err := os.RemoveAll(filepath.Join(dir, "repo", "data")); err != nil {

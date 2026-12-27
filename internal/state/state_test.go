@@ -53,12 +53,12 @@ func TestSaveAndLoad(t *testing.T) {
 		Folders: map[string]FolderState{"/data/My Folder": {
 			LastSuccess: at, LastAttempt: at.Add(time.Hour),
 			FailingFiles: map[string]time.Time{"/data/My Folder/æ": at},
-			Failures:     Failures{Count: 2, Offline: true, Problems: []string{"folder:/data/My Folder"}},
+			Failures:     Failures{Count: 2, Offline: 1, Problems: []string{"folder:/data/My Folder"}},
 		}},
 		LastForget: at, LastPrune: at.Add(1), LastTrial: at.Add(2), LastCheck: at.Add(4),
 		Prune:         Operation{LastAttempt: at, Failures: Failures{Count: 1, Problems: []string{"repository"}}},
-		CleanupPaused: true,
-		Problems:      map[string]Problem{"trial": {Since: at, MailedAt: at.Add(3), Text: "damaged"}},
+		CleanupPaused: true, Damage: []string{"trial"}, Reported: []string{"trial"}, TargetDown: true, TargetFull: true,
+		Problems: map[string]Problem{"trial": {Since: at, MailedAt: at.Add(3), Text: "damaged"}},
 	}
 	if err := s.Save(path); err != nil {
 		t.Fatal(err)

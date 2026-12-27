@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log"
 	"math/rand/v2"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -47,6 +48,7 @@ const offlineRetryAfter = 15 * time.Minute
 // The values of Event.Problem that are not about one folder.
 const (
 	RepositoryProblem = "repository"
+	TargetProblem     = "target" // no connection, no access or no room
 	TrialProblem      = "trial"
 
 	folderProblem = "folder:" // followed by the path
@@ -75,8 +77,8 @@ type Event struct {
 	Solved  bool // Kind and Text are not set
 }
 
-// Engine runs everything for one machine. All fields must be set. Only one of
-// its methods may run at a time.
+// Engine runs everything for one machine. All fields but AfterTick must be set.
+// Only one of its methods may run at a time.
 type Engine struct {
 	Cfg       *config.Config
 	State     *state.State
@@ -84,6 +86,10 @@ type Engine struct {
 	Repo      Repo
 	Now       func() time.Time
 	Report    func(Event) // may change State.Problems, which is saved afterwards
+
+	// AfterTick is called after each Tick in Run. It must save the state itself if
+	// it changes it.
+	AfterTick func(ctx context.Context)
 
 	unsaved bool // the last save failed
 }
@@ -100,14 +106,17 @@ func passed(d time.Duration, t, now time.Time) bool {
 
 // waiting tells whether it is too early to try again after a failure.
 func waiting(f state.Failures, lastAttempt, now time.Time) bool {
-	if f.Count == 0 {
-		return false
-	}
-	wait := retryAfter[min(f.Count, len(retryAfter))-1]
-	if f.Offline {
-		wait = min(wait, offlineRetryAfter)
+	var wait time.Duration
+	if f.Offline > 0 {
+		wait = min(nextWait(f.Offline), offlineRetryAfter)
+	} else if f.Count > 0 {
+		wait = nextWait(f.Count)
 	}
 	return !passed(wait, lastAttempt, now)
+}
+
+func nextWait(failures int) time.Duration {
+	return retryAfter[min(failures, len(retryAfter))-1]
 }
 
 // Due returns the folders to back up now, longest overdue first. One that failed
@@ -139,6 +148,9 @@ func (e *Engine) Run(ctx context.Context) error {
 		} else if err != nil {
 			log.Print(err)
 		}
+		if e.AfterTick != nil {
+			e.AfterTick(ctx)
+		}
 		for {
 			select {
 			case <-ctx.Done():
@@ -160,7 +172,7 @@ func (e *Engine) Tick(ctx context.Context) error {
 	if !e.State.RecoveryConfirmed {
 		return ErrNotConfirmed
 	}
-	p := &pass{Engine: e, reported: map[string]bool{}}
+	p := e.newPass()
 	if e.unsaved {
 		p.save()
 	}
@@ -168,6 +180,18 @@ func (e *Engine) Tick(ctx context.Context) error {
 	p.reportSolved()
 	return p.saveErr
 }
+
+// ResumeCleanup lets the cleanup run again after damage, and reports that problem
+// as solved. The error is about the state, which could not be saved.
+func (e *Engine) ResumeCleanup() error {
+	p := e.newPass()
+	p.State.CleanupPaused = false
+	p.save()
+	p.reportSolved()
+	return p.saveErr
+}
+
+func (e *Engine) newPass() *pass { return &pass{Engine: e, reported: map[string]bool{}} }
 
 // pass is one Tick.
 type pass struct {
@@ -195,6 +219,20 @@ func stopped(ctx context.Context, err error) bool {
 	return err != nil && ctx.Err() != nil && restic.KindOf(err) != restic.Damaged
 }
 
+// blameTarget returns err as Offline if the target is a folder that is not there
+// now, such as a disk that was unplugged or a share on another network. restic may
+// call that damage.
+func (p *pass) blameTarget(err error) error {
+	target := p.Cfg.Target
+	if err == nil || target.Host != "" || target.Path == "" {
+		return err
+	}
+	if _, gone := os.ReadDir(target.Path); gone != nil {
+		return &restic.Error{Kind: restic.Offline, ExitCode: -1, Message: fmt.Sprintf("the target cannot be read: %v; %v", gone, err)}
+	}
+	return err
+}
+
 // backup backs up one folder. It returns false to end the pass.
 func (p *pass) backup(ctx context.Context, f config.Folder) bool {
 	if ctx.Err() != nil {
@@ -202,6 +240,7 @@ func (p *pass) backup(ctx context.Context, f config.Folder) bool {
 	}
 	started := p.now()
 	result, err := p.Repo.Backup(ctx, f.Path, p.Cfg.ExcludesFor(f))
+	err = p.blameTarget(err)
 	if stopped(ctx, err) {
 		return false
 	}
@@ -214,7 +253,8 @@ func (p *pass) backup(ctx context.Context, f config.Folder) bool {
 		// days in the middle, the next backup is due at once.
 		s.LastSuccess = started
 		s.FailingFiles = failingFiles(s.FailingFiles, result.Unreadable, s.LastAttempt)
-		s.Failures.Count, s.Failures.Offline = 0, false
+		s.Failures = state.Failures{}
+		p.State.TargetDown, p.State.TargetFull = false, false
 	}
 	if p.State.Folders == nil {
 		p.State.Folders = map[string]state.FolderState{}
@@ -307,7 +347,7 @@ func (p *pass) maintain(ctx context.Context, m maintenance) bool {
 	if ctx.Err() != nil {
 		return false
 	}
-	err := m.run(ctx)
+	err := p.blameTarget(m.run(ctx))
 	if stopped(ctx, err) {
 		return false
 	}
@@ -319,7 +359,8 @@ func (p *pass) maintain(ctx context.Context, m maintenance) bool {
 	if err != nil {
 		p.failed(&m.state.Failures, m.problem, err)
 	} else {
-		m.state.Failures.Count, m.state.Failures.Offline = 0, false
+		m.state.Failures = state.Failures{}
+		p.State.TargetDown = false // but only a backup shows that there is room
 	}
 	p.save()
 	return err == nil
@@ -336,24 +377,46 @@ func (p *pass) hasBackup() bool {
 }
 
 // failed records and reports a failure. problem is what it counts as, unless the
-// error shows that the repository is to blame.
+// target or the repository is to blame.
 func (p *pass) failed(f *state.Failures, problem string, err error) {
 	kind := restic.KindOf(err)
-	f.Count++
-	f.Offline = kind == restic.Offline
-	if kind == restic.Damaged {
+	if kind == restic.Offline {
+		f.Offline++
+	} else {
+		f.Count, f.Offline = f.Count+1, 0
+	}
+	switch kind {
+	case restic.Offline, restic.AuthRejected, restic.HostKeyChanged:
+		problem = TargetProblem
+		p.State.TargetDown = true
+	case restic.TargetFull:
+		problem = TargetProblem
+		p.State.TargetFull = true
+	case restic.Damaged:
+		if problem != TrialProblem {
+			problem = RepositoryProblem
+		}
 		p.State.CleanupPaused = true
+		p.State.Damage = with(p.State.Damage, problem)
+	default:
+		if kind == restic.WrongPassword || kind == restic.NoRepository {
+			problem = RepositoryProblem
+		}
+		f.Problems = with(f.Problems, problem)
 	}
-	if kind == restic.WrongPassword || kind == restic.NoRepository || kind == restic.Damaged && problem != TrialProblem {
-		problem = RepositoryProblem
-	}
-	if !slices.Contains(f.Problems, problem) {
-		f.Problems = append(f.Problems, problem)
-	}
+	p.State.Reported = with(p.State.Reported, problem)
 	if !p.reported[problem] {
 		p.reported[problem] = true
 		p.Report(Event{Problem: problem, Kind: kind, Folder: folderOf(problem), Text: err.Error()})
 	}
+}
+
+// with returns list with s, once.
+func with(list []string, s string) []string {
+	if slices.Contains(list, s) {
+		return list
+	}
+	return append(list, s)
 }
 
 // folderOf returns the folder that a problem is about, or "".
@@ -365,37 +428,49 @@ func folderOf(problem string) string {
 	return path
 }
 
-// reportSolved reports the problems that nothing has any more. They are in the
-// state until then, so that none is forgotten if the machine stops in between.
-func (p *pass) reportSolved() {
-	var solved []string
-	open := map[string]bool{}
-	settle := func(f *state.Failures, inUse bool) {
-		if f.Count == 0 || !inUse {
-			solved = append(solved, f.Problems...)
-			*f = state.Failures{}
-			return
-		}
-		for _, problem := range f.Problems {
-			open[problem] = true
-		}
-	}
+// open returns the problems that are not solved.
+func (p *pass) open() []string {
+	var open []string
 	for path, f := range p.State.Folders {
 		// A folder that is no longer backed up will never succeed again.
-		settle(&f.Failures, slices.ContainsFunc(p.Cfg.Folders, func(c config.Folder) bool { return c.Path == path }))
-		p.State.Folders[path] = f
+		if slices.ContainsFunc(p.Cfg.Folders, func(c config.Folder) bool { return c.Path == path }) {
+			open = append(open, f.Failures.Problems...)
+		}
 	}
 	for _, m := range p.maintenance() {
-		settle(&m.state.Failures, true)
+		open = append(open, m.state.Failures.Problems...)
+	}
+	if p.State.TargetDown || p.State.TargetFull {
+		open = append(open, TargetProblem)
+	}
+	// The next check or trial looks at other data, so only the user can tell.
+	if p.State.CleanupPaused {
+		open = append(open, p.State.Damage...)
+	}
+	return open
+}
+
+// reportSolved reports the problems that are no longer open. They are in the
+// state until then, so that none is forgotten if the machine stops in between.
+func (p *pass) reportSolved() {
+	if !p.State.CleanupPaused {
+		p.State.Damage = nil
+	}
+	open := p.open()
+	var left, solved []string
+	for _, problem := range p.State.Reported {
+		if slices.Contains(open, problem) {
+			left = append(left, problem)
+		} else {
+			solved = append(solved, problem)
+		}
 	}
 	if len(solved) == 0 {
 		return
 	}
-	slices.Sort(solved)
-	for _, problem := range slices.Compact(solved) {
-		if !open[problem] {
-			p.Report(Event{Problem: problem, Folder: folderOf(problem), Solved: true})
-		}
+	p.State.Reported = left
+	for _, problem := range solved {
+		p.Report(Event{Problem: problem, Folder: folderOf(problem), Solved: true})
 	}
 	p.save()
 }

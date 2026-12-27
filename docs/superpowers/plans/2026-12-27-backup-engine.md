@@ -264,10 +264,11 @@ func (s *Setup) Join(ctx context.Context, code string) error        // new machi
 ```go
 type Repo interface { /* the methods of restic.Repo that the engine calls */ }
 type Event struct{ Problem string; Kind restic.Kind; Folder, Text string; Solved bool }
-type Engine struct{ Cfg *config.Config; State *state.State; StatePath string; Repo Repo; Now func() time.Time; Report func(Event) }
+type Engine struct{ Cfg *config.Config; State *state.State; StatePath string; Repo Repo; Now func() time.Time; Report func(Event); AfterTick func(ctx context.Context) }
 func (e *Engine) Due(now time.Time) []config.Folder  // longest overdue first
 func (e *Engine) Tick(ctx context.Context) error     // one pass: due backups, then cleanup, then trial
-func (e *Engine) Run(ctx context.Context) error      // Tick every minute until ctx ends
+func (e *Engine) Run(ctx context.Context) error      // Tick every minute until ctx ends, each followed by AfterTick
+func (e *Engine) ResumeCleanup() error               // after damage; reports it as solved
 func Trial(ctx context.Context, r Repo, pick func(n int) int, tmp string) error
 var ErrNotConfirmed error
 ```
@@ -276,7 +277,7 @@ var ErrNotConfirmed error
 - After a failure, wait 5, 15 and then 60 minutes, counted from `LastAttempt`. `Offline` ends the current pass, as the other folders would fail too.
 - `Forget` daily, `Prune` weekly followed by `Check(ctx, 5)`, `Trial` every 30 days. All wait until at least one backup has succeeded.
 - `Damaged` or a failed trial sets `CleanupPaused`. Then neither `Forget` nor `Prune` runs until `rootcellar resume-cleanup`.
-- `Trial` picks a random regular file of at most 100 MB from the newest snapshot of a random folder, restores it with verification to a temporary folder, compares its size with the snapshot, and removes it. If the original still has the same size and modification time, their SHA-256 must match too.
+- `Trial` picks a random regular file of at most 100 MB from the newest snapshot of a random folder, restores it with verification to a temporary folder, compares its size with the snapshot, and removes it. On macOS and Linux, if the original still has the same size, modification time and change time, their SHA-256 must match too.
 - State is saved after each operation.
 
 - [ ] **Step 1: Write failing tests** with a fake `Repo` and clock

@@ -12,30 +12,35 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
+	"strings"
+	"time"
+	"unicode/utf8"
 
 	"github.com/tn8or/rootcellar/internal/restic"
 )
 
-const maxTrialSize = 100_000_000 // bytes
+const (
+	maxTrialSize = 100_000_000 // bytes
+	tempPrefix   = "rootcellar-trial-"
+)
 
 // Trial restores a random file from the newest snapshot of a random folder, and
-// checks it. The file goes to a new folder in tmp, or in the system's temporary
+// checks it. It runs after a backup, so there must be a snapshot. The file goes to a new folder in tmp, or in the system's temporary
 // folder if tmp is "", and is removed again. pick returns a number from 0 up to,
 // but not including, n.
 //
-// The error is Damaged only if the repository does not give what it says it has.
-// Nothing to pick is not an error.
+// The error is Damaged only if the repository does not give what it should have.
+// Snapshots with nothing to pick are not an error.
 func Trial(ctx context.Context, r Repo, pick func(n int) int, tmp string) error {
+	removeLeftovers(tmp)
 	snapshots, err := r.Snapshots(ctx, "")
 	if err != nil {
 		return err
 	}
-	var newest []restic.Snapshot // of each folder
-	for _, s := range slices.Backward(snapshots) {
-		if !slices.ContainsFunc(newest, func(n restic.Snapshot) bool { return slices.Equal(n.Paths, s.Paths) }) {
-			newest = append(newest, s)
-		}
+	if len(snapshots) == 0 {
+		return &restic.Error{Kind: restic.Damaged, ExitCode: -1, Message: "trial restore: this machine's snapshots are gone from the repository"}
 	}
+	newest := newestSnapshots(snapshots, time.Now())
 	for len(newest) > 0 {
 		i := pick(len(newest))
 		s := newest[i]
@@ -44,7 +49,7 @@ func Trial(ctx context.Context, r Repo, pick func(n int) int, tmp string) error 
 		if err != nil {
 			return err
 		}
-		files = slices.DeleteFunc(files, func(n restic.Node) bool { return n.Type != "file" || n.Size > maxTrialSize })
+		files = slices.DeleteFunc(files, func(n restic.Node) bool { return !canTry(n) })
 		if len(files) > 0 {
 			return tryFile(ctx, r, s, files[pick(len(files))], tmp)
 		}
@@ -52,8 +57,49 @@ func Trial(ctx context.Context, r Repo, pick func(n int) int, tmp string) error 
 	return nil
 }
 
+// newestSnapshots returns one snapshot for each folder, given all of them, oldest
+// first. One from the future was made while the clock was wrong. It would be the
+// newest for years, so it is used only if the folder has no other.
+func newestSnapshots(snapshots []restic.Snapshot, now time.Time) []restic.Snapshot {
+	var newest []restic.Snapshot
+	for _, s := range slices.Backward(snapshots) {
+		i := slices.IndexFunc(newest, func(n restic.Snapshot) bool { return slices.Equal(n.Paths, s.Paths) })
+		if i < 0 {
+			newest = append(newest, s)
+		} else if newest[i].Time.After(now) && !s.Time.After(now) {
+			newest[i] = s
+		}
+	}
+	return newest
+}
+
+// canTry tells whether a restore of n proves something.
+func canTry(n restic.Node) bool {
+	// An empty file has no data in the repository. A name that is not UTF-8 comes
+	// with U+FFFD instead, which does not lead back to the file.
+	return n.Type == "file" && n.Size > 0 && n.Size <= maxTrialSize && !strings.ContainsRune(n.Path, utf8.RuneError)
+}
+
+// removeLeftovers removes the folders in tmp of trials that were cut off, such as
+// by a flat battery. They hold the user's files. What cannot be removed, such as
+// another user's, is left.
+func removeLeftovers(tmp string) {
+	if tmp == "" {
+		tmp = os.TempDir()
+	}
+	entries, _ := os.ReadDir(tmp)
+	for _, e := range entries {
+		if !e.IsDir() || !strings.HasPrefix(e.Name(), tempPrefix) {
+			continue
+		}
+		if info, err := e.Info(); err == nil && time.Since(info.ModTime()) > day {
+			os.RemoveAll(filepath.Join(tmp, e.Name()))
+		}
+	}
+}
+
 func tryFile(ctx context.Context, r Repo, s restic.Snapshot, file restic.Node, tmp string) (err error) {
-	dir, err := os.MkdirTemp(tmp, "rootcellar-trial-*") // with mode 0700
+	dir, err := os.MkdirTemp(tmp, tempPrefix+"*") // with mode 0700
 	if err != nil {
 		return err
 	}
@@ -65,12 +111,8 @@ func tryFile(ctx context.Context, r Repo, s restic.Snapshot, file restic.Node, t
 	}
 	target := filepath.Join(dir, "restored")
 	err = r.Restore(ctx, s.ID, file.Path, target)
-	switch restic.KindOf(err) {
-	case restic.NotInSnapshot:
+	if restic.KindOf(err) == restic.NotInSnapshot {
 		return damaged("the file is listed, but cannot be restored")
-	case restic.TargetFull:
-		// Not the target of the backups, which TargetFull means elsewhere.
-		return fmt.Errorf("the trial restore had no room in the temporary folder: %v", err)
 	}
 	if err != nil {
 		return err
@@ -99,7 +141,9 @@ func tryFile(ctx context.Context, r Repo, s restic.Snapshot, file restic.Node, t
 }
 
 // hashOriginal returns the hash of the file that was backed up. It returns false
-// if that has changed, is gone or cannot be read.
+// if that has changed, is gone or cannot be read. Programs can keep the
+// modification time when they change a file, but not the change time. Windows does
+// not tell us that, so there the check that Restore does must be enough.
 func hashOriginal(s restic.Snapshot, file restic.Node) (sum [sha256.Size]byte, ok bool) {
 	if len(s.Paths) != 1 {
 		return sum, false
@@ -107,7 +151,11 @@ func hashOriginal(s restic.Snapshot, file restic.Node) (sum [sha256.Size]byte, o
 	original := restic.LocalPath(s.Paths[0], file.Path)
 	unchanged := func() bool {
 		info, err := os.Lstat(original)
-		return err == nil && info.Mode().IsRegular() && info.Size() == file.Size && info.ModTime().Equal(file.ModTime)
+		if err != nil || !info.Mode().IsRegular() || info.Size() != file.Size || !info.ModTime().Equal(file.ModTime) {
+			return false
+		}
+		changed, ok := changeTime(info)
+		return ok && changed.Equal(file.ChangeTime)
 	}
 	if !unchanged() {
 		return sum, false

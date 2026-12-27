@@ -76,7 +76,7 @@ One mail per problem, and one when it is solved.
 | Login rejected or host key changed | Mail at once |
 | Target full | Mail at once |
 | A chosen folder has disappeared | Mail at once |
-| Repository damaged, or the trial restore fails | Mail at once, and cleanup is paused |
+| Repository damaged, or the trial restore fails | Mail at once, and cleanup is paused until the user resumes it |
 
 Mail goes through ordinary SMTP with a separate account. If it cannot be sent, the tray icon shows the failure and the app tries again.
 
