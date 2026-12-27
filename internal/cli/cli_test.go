@@ -39,6 +39,8 @@ func TestUsage(t *testing.T) {
 		{"restore latest x", 2, "--to"},
 		{"snapshots", 2, "<folder>"},
 		{"help", 0, "resume-cleanup"},
+		{"export", 2, "export <file>"},
+		{"import a b", 2, "import <file>"},
 		{"help restore", 0, "restore <snapshot> <path>"},
 		{"help nothing", 2, `"nothing"`},
 		{"help restore check", 2, "help [<command>]"},

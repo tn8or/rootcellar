@@ -33,7 +33,9 @@ type Program struct {
 	Out, Err io.Writer
 	Version  string
 
-	Secrets func(dir string) secrets.Store
+	// Secrets returns the store with its files in dir, if it has any. inFolder is set if
+	// dir is in a folder that the user chose, where all secrets must then be.
+	Secrets func(dir string, inFolder bool) secrets.Store
 	Restic  func(ctx context.Context, dir string) (path string, err error)
 	Mail    func(cfg config.Alert, password func() (string, error)) alert.Mailer
 }
@@ -82,6 +84,12 @@ var commands = []command{
 			f.BoolVar(&o.newRepository, "new-repository", false, "")
 			f.BoolVar(&o.mailPassword, "mail-password", false, "")
 		}, run: (*call).setup},
+	{name: "export", params: "<file>",
+		help:  "Write this setup to a new file with a password, for import\non another computer.",
+		least: 1, most: 1, run: (*call).export},
+	{name: "import", params: "<file>",
+		help:  "Set up this computer with a file from export.",
+		least: 1, most: 1, run: (*call).importSetup},
 	{name: "new-code", help: "Replace the recovery code.", run: (*call).newCode},
 	{name: "trust-server", help: "Approve that the backup server has a new key.", run: (*call).trustServer},
 	{name: "run", help: "Back up as the configuration says, until stopped.\nA changed configuration is used after a restart.", run: (*call).runEngine},

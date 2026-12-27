@@ -81,6 +81,7 @@ One person can make a setup ready and hand it over as one file, which works on m
 - **From the same system:** the configuration is copied as it is. A folder in the home folder must be written with `~`, as the name of the home folder differs, and export refuses it otherwise.
 - **From the other system:** folders and excludes do not carry over. The whole home folder is backed up instead, as often as the most frequent folder in the original, without the system's caches and files that are always locked. Target, retention and mail settings are kept. Only an SFTP target can cross.
 - **One file, one computer:** import gives the computer its own machine ID. Export asks first if the setup has already made backups, as two computers would then share keys. Import refuses to replace a setup that is there.
+- **If the import cannot prove that it works:** without a connection, or if the server rejects the login, the setup stays in place. If the key does not open the backups, or they are others than the file was made for, the file is no longer valid, and import removes what it has put in place, so that a new file can be used.
 - **After the import** the prepared folder should be deleted, as it can still open the backups. With `--data-dir`, all secrets are therefore files in that folder, also on macOS, and not in the Keychain. That also keeps the keys of two setups on one computer apart.
 
 ## Failures and mail

@@ -114,7 +114,7 @@ func TestSealPrepares(t *testing.T) {
 
 func TestSealTooLarge(t *testing.T) {
 	b := testBundle()
-	b.Config = strings.Repeat("#", maxSize)
+	b.Config = strings.Repeat("#", MaxSize)
 	if _, err := Seal(b, NewPassword()); err == nil {
 		t.Error("made a file that Open refuses")
 	}
@@ -141,7 +141,7 @@ func TestOpenRefuses(t *testing.T) {
 		"another key":        {sealText(t, "{}", identity.Recipient()), password, ErrNotOurs},
 		"other content":      {sealText(t, "a letter", passwordRecipient(t, password)), password, ErrNotOurs},
 		"other JSON":         {sealText(t, `{"name": "a letter"}`, passwordRecipient(t, password)), password, ErrNotOurs},
-		"too large":          {append(bytes.Clone(good), bytes.Repeat([]byte("\n"), maxSize)...), password, ErrNotOurs},
+		"too large":          {append(bytes.Clone(good), bytes.Repeat([]byte("\n"), MaxSize)...), password, ErrNotOurs},
 		"newer":              {sealText(t, `{"version": 2}`, passwordRecipient(t, password)), password, ErrNewer},
 		"newer, other types": {sealText(t, `{"version": 3, "config": {"text": ""}}`, passwordRecipient(t, password)), password, ErrNewer},
 		"too much work":      {sealText(t, "{}", costly{passwordRecipient(t, password)}), password, errDamaged},

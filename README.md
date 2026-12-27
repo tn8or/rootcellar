@@ -25,7 +25,25 @@ go build ./cmd/rootcellar
 ./rootcellar run        # backs up as the configuration says, until you stop it
 ```
 
-On Windows, write `.\rootcellar` instead. `rootcellar help` lists all commands. With `--data-dir <folder>`, everything but the keys in the macOS keychain stays in that folder.
+On Windows, write `.\rootcellar` instead. `rootcellar help` lists all commands. With `--data-dir <folder>`, everything stays in that folder, including the keys, which are otherwise in the Keychain on macOS.
+
+### Prepare a computer for someone else
+
+Make the setup on your own computer, in a folder of its own, and keep the recovery code:
+
+```sh
+./rootcellar setup --data-dir ~/for-anna     # as above, twice; write folders with ~, as in ~/Documents
+./rootcellar export ~/anna.rootcellar --data-dir ~/for-anna   # shows the password of the file once
+```
+
+Send the file, and send the password another way. On the other computer:
+
+```sh
+./rootcellar import anna.rootcellar   # asks for the password
+./rootcellar run
+```
+
+macOS and Windows can use each other's files if the backups go to a server. The whole home folder is then backed up, as the folders differ. When the import has worked, delete the file and the folder that you prepared. One file is for one computer.
 
 ## License
 

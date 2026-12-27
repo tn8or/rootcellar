@@ -122,8 +122,15 @@ type file struct {
 	*State
 }
 
-// Load reads the state. If there is no file, it returns an empty state with a
-// new machine ID, which is not fixed until it is saved. A damaged file is an
+// New returns an empty state with a new machine ID.
+func New() *State {
+	id := make([]byte, 16)
+	rand.Read(id) // never fails
+	return &State{MachineID: hex.EncodeToString(id), Folders: map[string]FolderState{}, Problems: map[string]Problem{}}
+}
+
+// Load reads the state. If there is no file, it returns a new one, whose
+// machine ID is not fixed until it is saved. A damaged file is an
 // error, as an empty state would hide problems and forget the machine's ID. So is one
 // from a newer version, which is ErrNewer.
 func Load(path string) (*State, error) {
@@ -131,9 +138,7 @@ func Load(path string) (*State, error) {
 	b, err := os.ReadFile(path)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		id := make([]byte, 16)
-		rand.Read(id) // never fails
-		s.MachineID = hex.EncodeToString(id)
+		return New(), nil
 	case err != nil:
 		return nil, err
 	default:

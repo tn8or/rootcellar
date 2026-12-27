@@ -73,8 +73,8 @@ func (c *call) setup() error {
 		return err
 	}
 	if c.join {
-		c.say("\nSetup is done.\n\nIf this computer replaces another one, restore your files first. Otherwise the next\nbackups are of folders where they are missing. For example:\n\n  rootcellar snapshots \"%s\"\n  rootcellar restore latest \"%[1]s\" --to \"%s\"\n\nWhen your files are back in place, start the backups with \"rootcellar run\".",
-			s.cfg.Folders[0].Path, filepath.Join(homeDir(), "restored"))
+		c.say("\nSetup is done.\n")
+		c.sayRestoreFirst(s.cfg.Folders[0].Path)
 	} else {
 		c.say("\nSetup is done. Start the backups with \"rootcellar run\".")
 	}
@@ -82,6 +82,13 @@ func (c *call) setup() error {
 		c.say("\n%s", warning)
 	}
 	return nil
+}
+
+// sayRestoreFirst is for a computer that may replace another one, which has backed up
+// folder.
+func (c *call) sayRestoreFirst(folder string) {
+	c.say("If this computer replaces another one, restore your files first. Otherwise the next\nbackups are of folders where they are missing. For example:\n\n  rootcellar snapshots \"%s\"\n  rootcellar restore latest \"%[1]s\" --to \"%s\"\n\nWhen your files are back in place, start the backups with \"rootcellar run\".",
+		folder, filepath.Join(homeDir(), "restored"))
 }
 
 // connect makes sure that the target can be used, after the user has approved the
@@ -257,24 +264,34 @@ func (s *session) makeCode() error {
 
 // askCode asks for the recovery code until use accepts it.
 func (s *session) askCode(question string, use func(ctx context.Context, typed string) error) error {
+	ask := func() (string, error) { return s.person.ask(s.ctx, question) }
+	return s.askAgain(ask, func(typed string) (wrong, err error) {
+		if strings.TrimSpace(typed) == "" {
+			return errors.New("no code was typed"), nil
+		}
+		err = use(s.ctx, typed)
+		if restic.KindOf(err) == restic.WrongPassword {
+			return errors.New("that is not the right recovery code"), nil
+		}
+		return nil, err
+	})
+}
+
+// askAgain asks until use does not say that the answer is wrong, but only so many times.
+func (c *call) askAgain(ask func() (string, error), use func(typed string) (wrong, err error)) error {
 	for left := codeTries - 1; ; left-- {
-		typed, err := s.person.ask(s.ctx, question)
+		typed, err := ask()
 		if err != nil {
 			return err
 		}
-		if strings.TrimSpace(typed) == "" {
-			err = errors.New("no code was typed")
-		} else if err = use(s.ctx, typed); err == nil {
-			return nil
-		} else if restic.KindOf(err) != restic.WrongPassword {
+		wrong, err := use(typed)
+		if wrong == nil {
 			return err
-		} else {
-			err = errors.New("that is not the right recovery code")
 		}
 		if left == 0 {
-			return fmt.Errorf("%w. Run the command again to start over", err)
+			return fmt.Errorf("%w. Run the command again to start over", wrong)
 		}
-		s.say("%s. You can try %s more.", capital(err.Error()), count(left, "time"))
+		c.say("%s. You can try %s more.", capital(wrong.Error()), count(left, "time"))
 	}
 }
 

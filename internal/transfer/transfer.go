@@ -41,7 +41,9 @@ var (
 
 const (
 	version = 1
-	maxSize = 1 << 20 // bytes of the file
+
+	// MaxSize is the most bytes that a file from Seal has.
+	MaxSize = 1 << 20
 
 	// maxWorkFactor keeps a hostile file from taking more than some seconds and
 	// 512 MB of memory. It leaves room for a higher default than the 18 of today.
@@ -76,7 +78,7 @@ func Seal(b Bundle, password string) ([]byte, error) {
 		recipient.SetWorkFactor(workFactor)
 	}
 	data, err := encrypt(plain, recipient)
-	if err == nil && len(data) > maxSize {
+	if err == nil && len(data) > MaxSize {
 		return nil, errors.New("the setup is too large to export")
 	}
 	return data, err
@@ -101,7 +103,7 @@ func encrypt(plain []byte, to age.Recipient) ([]byte, error) {
 // Open returns the content of a file from Seal. Its errors hold nothing from the file.
 func Open(data []byte, password string) (Bundle, error) {
 	data = bytes.TrimPrefix(data, []byte("\ufeff")) // from a program that saved it as text
-	if len(data) > maxSize || !bytes.HasPrefix(bytes.TrimSpace(data), []byte(armor.Header)) {
+	if len(data) > MaxSize || !bytes.HasPrefix(bytes.TrimSpace(data), []byte(armor.Header)) {
 		return Bundle{}, ErrNotOurs
 	}
 	password = NormalizePassword(password)

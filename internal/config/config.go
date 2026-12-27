@@ -112,7 +112,7 @@ func Load(path string) (*Config, error) {
 	}
 	c, err := Parse(b, home)
 	if err == nil {
-		err = c.checkOverlap()
+		err = c.CheckOverlap()
 	}
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)

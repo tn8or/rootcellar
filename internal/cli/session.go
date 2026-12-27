@@ -63,12 +63,17 @@ func (c *call) loadConfig() (*session, error) {
 	} else if err != nil {
 		return nil, err
 	}
+	return c.newSession(cfg)
+}
+
+// newSession returns a session with cfg and an empty state.
+func (c *call) newSession(cfg *config.Config) (*session, error) {
 	version := cfg.Fingerprint()
 	if err := leaveOut(cfg, string(c.dir)); err != nil {
 		return nil, err
 	}
 	return &session{call: c, cfg: cfg, version: version, state: &state.State{},
-		secrets: c.Secrets(c.dir.Secrets()), ssh: sshconf.Files{Dir: c.dir.SSH()}}, nil
+		secrets: c.Secrets(c.dir.Secrets(), c.dataDir != ""), ssh: sshconf.Files{Dir: c.dir.SSH()}}, nil
 }
 
 // load reads the configuration and the state. A command that changes the state must

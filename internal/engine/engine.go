@@ -384,7 +384,7 @@ func (e *Engine) countHeld(now time.Time) {
 func (p *pass) wait(ctx context.Context, run func() error) error {
 	done := make(chan error, 1)
 	target := p.Cfg.Target
-	go func() { done <- blameTarget(target, run()) }()
+	go func() { done <- BlameTarget(target, run()) }()
 	for {
 		select {
 		case err := <-done:
@@ -400,13 +400,13 @@ func (p *pass) wait(ctx context.Context, run func() error) error {
 	}
 }
 
-// blameTarget returns err as Offline if the target is a folder that is not there
+// BlameTarget returns err as Offline if the target is a folder that is not there
 // now, such as a disk that was unplugged or a share on another network. restic may
 // call that damage. Data that was read before and was wrong still is.
 //
 // If only the backups are gone, and not the disk, err becomes NoRepository. An empty
 // target counts as Offline, as a disk may be connected there when it is on.
-func blameTarget(target config.Target, err error) error {
+func BlameTarget(target config.Target, err error) error {
 	if err == nil || target.Host != "" || target.Path == "" {
 		return err
 	}

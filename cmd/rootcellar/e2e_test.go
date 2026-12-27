@@ -50,7 +50,7 @@ func TestMain(m *testing.M) {
 	}
 	if dir := os.Getenv(programEnv); dir != "" {
 		p := newProgram()
-		p.Secrets = func(string) secrets.Store { return files(dir) }
+		p.Secrets = func(string, bool) secrets.Store { return files(dir) }
 		p.Restic = testRestic
 		os.Exit(start(p, os.Args[1:]))
 	}
@@ -74,7 +74,12 @@ func (f files) Set(name, value string) error {
 	return os.WriteFile(filepath.Join(string(f), name), []byte(value), 0o600)
 }
 
-func (f files) Delete(name string) error { return os.Remove(filepath.Join(string(f), name)) }
+func (f files) Delete(name string) error {
+	if err := os.Remove(filepath.Join(string(f), name)); !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}
 
 // world is a computer with one folder, docs, and a person who uses the program.
 type world struct {
@@ -198,7 +203,7 @@ func (t *terminal) Read(b []byte) (int, error) {
 func (w *world) run(ctx context.Context, args ...string) (code int, output string) {
 	screen := &terminal{w: w}
 	p := cli.Program{In: screen, Out: screen, Err: screen, Version: "test",
-		Secrets: func(string) secrets.Store { return w.secrets }, Restic: w.restic,
+		Secrets: func(string, bool) secrets.Store { return w.secrets }, Restic: w.restic,
 		Mail: func(config.Alert, func() (string, error)) alert.Mailer { return w.mail }}
 	code = p.Main(ctx, append([]string{"--data-dir", string(w.data)}, args...))
 	return code, screen.String()
