@@ -3,9 +3,10 @@
 // Package alert sends mail about problems that need action: one when a problem
 // starts, and one when it is solved.
 //
-// What the user must act on is mailed at once. Other failures to back up are not
-// mailed by themselves. They are the reason in a mail about the folders that have
-// had no backup for too long.
+// There are three kinds of problems. The engine reports what the user must act on,
+// such as a rejected login, and that is mailed at once. What has not succeeded for
+// too long, which can be the backup of a folder or a part of the upkeep, is found by
+// looking at the state, and so are files that could not be read for days.
 package alert
 
 import (
@@ -38,19 +39,16 @@ const (
 	sendTimeout = 30 * time.Second
 
 	// These begin the keys in State.Problems for what the engine has no events
-	// about. The path of the folder follows.
-	filesProblem = "files:" // some files cannot be read
-	staleProblem = "stale:" // no backup for too long
-
-	filesName = "files-unreadable" // as Problem.Kind
-	staleName = "stale"
+	// about. The path of a folder follows.
+	filesProblem   = "files:"   // some files cannot be read
+	staleProblem   = "stale:"   // no backup for too long
+	overdueProblem = "overdue:" // the same for upkeep, with its name instead of a path
 )
 
 // sendAgainAfter has the waits after the first, second and later failures in a row
-// to send mail. The first is tried again at the next Flush. The longest is shorter
-// than the engine's 15 minutes when offline, as a mail about stale folders is only
-// sent just after an attempt to back up.
-var sendAgainAfter = []time.Duration{0, 2 * time.Minute, 4 * time.Minute, 14 * time.Minute}
+// to send mail. The first is tried again at the next Flush. As Flush
+// is called every minute, the longest is in effect 15 minutes.
+var sendAgainAfter = []time.Duration{0, 2 * time.Minute, 5 * time.Minute, 14 * time.Minute}
 
 // Mailer sends one mail in plain text.
 type Mailer interface {
@@ -76,28 +74,38 @@ func (a *Alerter) now() time.Time { return a.Now().Round(0) }
 
 // Report records an event from the engine, which saves the state afterwards.
 func (a *Alerter) Report(ev engine.Event) {
-	p, known := a.State.Problems[ev.Problem]
 	if ev.Solved {
-		switch {
-		case !known:
-		case p.MailedAt.IsZero():
-			delete(a.State.Problems, ev.Problem)
-		default:
-			p.Solved = a.now()
-			a.State.Problems[ev.Problem] = p
-		}
+		a.solve(ev.Problem, a.now())
 		return
 	}
+	p, known := a.State.Problems[ev.Problem]
 	if !known {
 		p.Since = a.now()
 	}
-	p.Solved = time.Time{}
-	// Damage is open until the user resumes the cleanup. A later failure, such as a
-	// lost connection, must not hide it.
-	if p.Kind != damagedName || !slices.Contains(a.State.Damage, ev.Problem) {
-		p.Kind, p.Text = nameOf(ev.Kind), shorten(ev.Text)
-	}
+	p.Kind, p.Text = ev.Kind.String(), shorten(ev.Text)
 	a.store(ev.Problem, p)
+}
+
+func (a *Alerter) store(problem string, p state.Problem) {
+	if a.State.Problems == nil {
+		a.State.Problems = map[string]state.Problem{}
+	}
+	a.State.Problems[problem] = p
+}
+
+// solve closes a problem. If it comes back it is a new one. The user is only told
+// if there was a mail about it.
+func (a *Alerter) solve(problem string, now time.Time) {
+	p := a.State.Problems[problem]
+	delete(a.State.Problems, problem)
+	if p.MailedAt.IsZero() {
+		return
+	}
+	p.Solved = now
+	if a.State.Solved == nil {
+		a.State.Solved = map[string]state.Problem{}
+	}
+	a.State.Solved[problem] = p
 }
 
 // Flush sends one mail about everything that is due, if there is anything. After
@@ -111,7 +119,7 @@ func (a *Alerter) Flush(ctx context.Context) error {
 	}
 	now := a.now()
 	a.tidy(now)
-	due := slices.Concat(a.dueProblems(now), a.dueStale(now), a.dueFiles(now))
+	due := slices.Concat(a.dueAtOnce(now), a.dueOverdue(now), a.dueFiles(now), a.dueSolved(now))
 	if len(due) == 0 || a.waiting(now) {
 		return nil
 	}
@@ -133,13 +141,6 @@ func (a *Alerter) Flush(ctx context.Context) error {
 	return nil
 }
 
-func (a *Alerter) store(problem string, p state.Problem) {
-	if a.State.Problems == nil {
-		a.State.Problems = map[string]state.Problem{}
-	}
-	a.State.Problems[problem] = p
-}
-
 // waiting tells whether it is too early to try again after a failure.
 func (a *Alerter) waiting(now time.Time) bool {
 	if a.failures == 0 || a.lastFailure.After(now) { // or the clock was set back
@@ -151,23 +152,26 @@ func (a *Alerter) waiting(now time.Time) bool {
 // tidy drops the problems of folders that are no longer backed up, and moves times
 // from before the clock was set back to now.
 func (a *Alerter) tidy(now time.Time) {
-	for key, p := range a.State.Problems {
-		if path, ok := folderOf(key); ok && !a.backsUp(path) {
-			delete(a.State.Problems, key)
-			continue
+	for _, problems := range []map[string]state.Problem{a.State.Problems, a.State.Solved} {
+		for key, p := range problems {
+			if path := folderOf(key); path != "" && !a.backsUp(path) {
+				delete(problems, key)
+				continue
+			}
+			p.Since, p.MailedAt, p.Solved = earliest(p.Since, now), earliest(p.MailedAt, now), earliest(p.Solved, now)
+			problems[key] = p
 		}
-		p.Since, p.MailedAt = earliest(p.Since, now), earliest(p.MailedAt, now)
-		a.State.Problems[key] = p
 	}
 }
 
-func folderOf(problem string) (path string, ok bool) {
+// folderOf returns the path of the folder that a problem is about, or "".
+func folderOf(problem string) string {
 	for _, prefix := range []string{engine.FolderProblem, filesProblem, staleProblem} {
-		if path, ok = strings.CutPrefix(problem, prefix); ok {
-			return path, true
+		if path, ok := strings.CutPrefix(problem, prefix); ok {
+			return path
 		}
 	}
-	return "", false
+	return ""
 }
 
 func (a *Alerter) backsUp(path string) bool {
@@ -198,78 +202,80 @@ type notice struct {
 	sent    func() // records in the state that the mail was sent
 }
 
-// dueProblems returns the notices about what the engine has reported.
-func (a *Alerter) dueProblems(now time.Time) []notice {
+// dueAtOnce returns the notices about what the engine has reported and the user must
+// act on. Each kind is mailed once while a problem is open.
+func (a *Alerter) dueAtOnce(now time.Time) []notice {
 	var due []notice
 	for key, p := range a.State.Problems {
-		if strings.HasPrefix(key, filesProblem) || strings.HasPrefix(key, staleProblem) {
-			continue
-		}
-		if !p.Solved.IsZero() {
-			kind := p.Kind
-			if len(p.Mailed) > 0 { // the one that the user knows about
-				kind = p.Mailed[len(p.Mailed)-1]
-			}
-			title := explain(key, kind).title
-			due = append(due, a.solvedNotice(key, title, p.Since, p.Solved, now))
-			continue
-		}
 		e := explain(key, p.Kind)
-		last := a.lastSuccess(key, now)
-		switch {
-		case e.atOnce && !slices.Contains(p.Mailed, p.Kind):
-		case !e.atOnce && !stopsBackups(key) && p.MailedAt.IsZero() && a.tooLong(p.Since, last, now):
-		default:
+		if !e.atOnce || slices.Contains(p.Mailed, p.Kind) {
 			continue
 		}
-		n := notice{problem: key, order: orderOther, title: e.title}
-		if p.Kind == damagedName {
-			n.order = orderDamage
-		} else if e.atOnce {
-			n.order = orderAtOnce
+		order := orderAtOnce
+		if key == engine.DamageProblem {
+			order = orderDamage
 		}
-		success := "none yet"
-		if !last.IsZero() {
-			success = date(last, now)
-		}
-		n.text = fmt.Sprintf("%s.\n\nWhat happened: %s\n\nSince: %s\nLast successful backup: %s\n\nWhat to do: %s\n\nTechnical message:\n%s\n",
-			sentence(e.title), e.happened, date(p.Since, now), success, e.todo, indent(p.Text))
-		p.MailedAt = now
-		p.Mailed = append(slices.Clone(p.Mailed), p.Kind)
-		n.sent = func() { a.store(key, p) }
-		due = append(due, n)
+		due = append(due, notice{
+			problem: key, order: order, title: e.title,
+			text: fmt.Sprintf("%s.\n\nWhat happened: %s\n\nSince: %s\nLast successful backup: %s\n\nWhat to do: %s\n\nTechnical message:\n%s\n",
+				sentence(e.title), e.happened, date(p.Since, now), a.lastBackup(folderOf(key), now), e.todo, indent(p.Text)),
+			sent: func() {
+				p.MailedAt = now
+				p.Mailed = append(slices.Clone(p.Mailed), p.Kind)
+				a.store(key, p)
+			},
+		})
 	}
 	return due
 }
 
-// stopsBackups tells whether a problem is a reason for having no backup, so that
-// the mail about stale folders tells about it.
-func stopsBackups(problem string) bool {
-	_, folder := folderOf(problem)
-	return folder || problem == engine.TargetProblem || problem == engine.LocalDiskProblem
-}
-
-// tooLong tells whether there has been no success for as long as the user accepts.
-// Backups can go on while the cleanup or the trial fails. Their success says
-// nothing about that problem, so it never counts from later than its start.
-func (a *Alerter) tooLong(since, lastSuccess, now time.Time) bool {
-	if !lastSuccess.IsZero() {
-		since = earliest(since, lastSuccess)
-	}
-	return now.Sub(since) >= a.Cfg.NoSuccessFor
-}
-
-// lastSuccess returns when the folder of a problem was last backed up, or any
-// folder if the problem is not about one. It is zero if that never happened.
-func (a *Alerter) lastSuccess(problem string, now time.Time) time.Time {
-	path, one := folderOf(problem)
+// lastBackup writes when the folder with this path was last backed up, or any
+// folder if path is "".
+func (a *Alerter) lastBackup(path string, now time.Time) string {
 	var last time.Time
 	for _, f := range a.Folders {
-		if at := a.State.Folders[f.Path].LastSuccess; (!one || f.Path == path) && at.After(last) {
+		if at := a.State.Folders[f.Path].LastSuccess; (path == "" || f.Path == path) && at.After(last) {
 			last = at
 		}
 	}
-	return earliest(last, now)
+	return dateOrNone(last, now)
+}
+
+// dueSolved returns the notices about problems that are solved.
+func (a *Alerter) dueSolved(now time.Time) []notice {
+	overdue := false // with a mail, and still open
+	for key, p := range a.State.Problems {
+		overdue = overdue || isOverdue(key) && !p.MailedAt.IsZero()
+	}
+	var due []notice
+	for key, p := range a.State.Solved {
+		if isOverdue(key) && overdue && now.Sub(p.Solved) < solvedTogether {
+			continue
+		}
+		var titles []string
+		switch {
+		case isOverdue(key):
+			titles = append(titles, overdueTitle([]string{key}))
+		case strings.HasPrefix(key, filesProblem):
+			titles = append(titles, filesTitle(folderOf(key)))
+		default:
+			for _, kind := range p.Mailed {
+				titles = append(titles, explain(key, kind).title)
+			}
+		}
+		title := strings.Join(titles, " and ")
+		due = append(due, notice{
+			problem: key, order: orderSolved, title: "solved: " + title,
+			text: fmt.Sprintf("Solved: %s.\n\nIt began on %s and was solved by %s. You do not need to do anything.\n",
+				title, date(p.Since, now), date(p.Solved, now)),
+			sent: func() { delete(a.State.Solved, key) },
+		})
+	}
+	return due
+}
+
+func filesTitle(path string) string {
+	return "some files in the folder " + quote(path) + " cannot be read"
 }
 
 // dueFiles returns the notices about files that could not be read for days, one
@@ -278,7 +284,7 @@ func (a *Alerter) dueFiles(now time.Time) []notice {
 	var due []notice
 	for _, f := range a.Folders {
 		key := filesProblem + f.Path
-		title := "some files in the folder " + quote(f.Path) + " cannot be read"
+		title := filesTitle(f.Path)
 		p, mailed := a.State.Problems[key]
 
 		failing := a.State.Folders[f.Path].FailingFiles
@@ -301,7 +307,7 @@ func (a *Alerter) dueFiles(now time.Time) []notice {
 		}
 		switch {
 		case mailed && len(old)+len(added) == 0:
-			due = append(due, a.solvedNotice(key, title, p.Since, now, now))
+			a.solve(key, now)
 			continue
 		case len(added) == 0, mailed && now.Sub(p.MailedAt) < filesEvery:
 			continue
@@ -321,20 +327,11 @@ func (a *Alerter) dueFiles(now time.Time) []notice {
 				"Since: %s\n\nWhat to do: Close the programs that use the files, and check that Rootcellar is allowed to read them. If you do not need them in the backup, exclude them in the configuration.\n\nFiles:\n%s",
 				sentence(title), date(since, now), &list),
 			sent: func() {
-				a.store(key, state.Problem{Since: since, MailedAt: now, Kind: filesName, Mailed: paths})
+				a.store(key, state.Problem{Since: since, MailedAt: now, Mailed: paths})
 			},
 		})
 	}
 	return due
-}
-
-func (a *Alerter) solvedNotice(problem, title string, since, solved, now time.Time) notice {
-	return notice{
-		problem: problem, order: orderSolved, title: "solved: " + title,
-		text: fmt.Sprintf("Solved: %s.\n\nIt began on %s and was solved by %s. You do not need to do anything.\n",
-			title, date(since, now), date(solved, now)),
-		sent: func() { delete(a.State.Problems, problem) },
-	}
 }
 
 func (a *Alerter) subject(due []notice) string {
@@ -356,6 +353,15 @@ func (a *Alerter) body(due []notice) string {
 // date writes t in the time zone of now.
 func date(t, now time.Time) string {
 	return t.In(now.Location()).Format("Monday 2 January 2006 at 15:04")
+}
+
+// dateOrNone is date for a time that may be zero, or from before the clock was set
+// back.
+func dateOrNone(t, now time.Time) string {
+	if t.IsZero() {
+		return "none yet"
+	}
+	return date(earliest(t, now), now)
 }
 
 // sentence returns s with a capital first letter.

@@ -57,10 +57,13 @@ func TestSaveAndLoad(t *testing.T) {
 		}},
 		LastForget: at, LastPrune: at.Add(1), LastTrial: at.Add(2), LastCheck: at.Add(4),
 		Prune:         Operation{LastAttempt: at, Failures: Failures{Count: 1, Problems: []string{"repository"}}},
-		CleanupPaused: true, Damage: []string{"trial"}, Reported: []string{"trial"}, TargetDown: true, TargetFull: true, LocalDiskFull: true,
-		Problems: map[string]Problem{"trial": {
-			Since: at, MailedAt: at.Add(3), Solved: at.Add(5), Kind: "damaged", Mailed: []string{"unknown", "damaged"}, Text: "damaged",
+		CleanupPaused: true, Reported: []string{"trial"}, TargetDown: true, TargetFull: []string{"prune"}, LocalDiskFull: true,
+		Running: time.Hour,
+		Problems: map[string]Problem{"target": {
+			Since: at, MailedAt: at.Add(3), Kind: "offline", Mailed: []string{"unknown", "offline"}, Text: "refused",
+			LastSuccess: at.Add(1), Running: time.Minute,
 		}},
+		Solved: map[string]Problem{"damage": {Since: at, Solved: at.Add(5)}},
 	}
 	if err := s.Save(path); err != nil {
 		t.Fatal(err)

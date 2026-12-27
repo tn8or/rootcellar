@@ -1,0 +1,408 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package alert
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/tn8or/rootcellar/internal/config"
+	"github.com/tn8or/rootcellar/internal/engine"
+	"github.com/tn8or/rootcellar/internal/restic"
+	"github.com/tn8or/rootcellar/internal/state"
+)
+
+// machine runs the real engine with an Alerter, on the clock of a synctest bubble.
+type machine struct {
+	t       *testing.T
+	folders []config.Folder
+	path    string
+	state   *state.State
+	mails   []sentMail
+	sentAt  []time.Time
+
+	mailWorks func() bool
+	backup    func(ctx context.Context, folder string) error
+	upkeep    func(name string) error
+}
+
+func simulate(t *testing.T, test func(t *testing.T, m *machine)) {
+	log.SetOutput(io.Discard) // the state is never saved, see below
+	defer log.SetOutput(os.Stderr)
+	synctest.Test(t, func(t *testing.T) {
+		file := filepath.Join(t.TempDir(), "file")
+		if err := os.WriteFile(file, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		test(t, &machine{
+			t:       t,
+			folders: []config.Folder{{Path: folderA, Every: 4 * time.Hour}},
+			// It cannot be written, as thousands of real saves take minutes on some
+			// systems. The tests of the engine show what is saved and when.
+			path:      filepath.Join(file, "state.json"),
+			state:     &state.State{MachineID: "m", RecoveryConfirmed: true},
+			mailWorks: func() bool { return true },
+			backup:    func(context.Context, string) error { return nil },
+			upkeep:    func(string) error { return nil },
+		})
+	})
+}
+
+func (m *machine) Send(_ context.Context, subject, body string) error {
+	if !m.mailWorks() {
+		return errors.New("no such host")
+	}
+	m.mails = append(m.mails, sentMail{subject, body})
+	m.sentAt = append(m.sentAt, time.Now())
+	return nil
+}
+
+// start returns the parts of the program after a restart of the machine.
+func (m *machine) start() *engine.Engine {
+	b, err := json.Marshal(m.state)
+	if err != nil {
+		m.t.Fatal(err)
+	}
+	m.state = &state.State{}
+	if err := json.Unmarshal(b, m.state); err != nil {
+		m.t.Fatal(err)
+	}
+	a := &Alerter{
+		State: m.state, Cfg: config.Alert{NoSuccessFor: 3 * day, MailTo: "me@example.com", SMTPHost: "mail.example.com"},
+		Folders: m.folders, Mail: m, Now: time.Now, Host: "laptop",
+	}
+	return &engine.Engine{
+		Cfg: &config.Config{Folders: m.folders}, State: m.state, StatePath: m.path, Repo: machineRepo{m}, Now: time.Now,
+		Report: a.Report, AfterTick: func(ctx context.Context) { a.Flush(ctx) },
+	}
+}
+
+// on starts the machine and shuts it down after d.
+func (m *machine) on(d time.Duration) {
+	ctx, cancel := context.WithTimeout(m.t.Context(), d)
+	defer cancel()
+	if err := m.start().Run(ctx); err != nil {
+		m.t.Fatal(err)
+	}
+}
+
+// want compares the subjects of all mails since the last call.
+func (m *machine) want(subjects ...string) {
+	m.t.Helper()
+	var got []string
+	for _, mail := range m.mails {
+		got = append(got, strings.TrimPrefix(mail.subject, "Rootcellar on laptop: "))
+	}
+	if !slices.Equal(got, subjects) {
+		m.t.Errorf("mails %q, want %q", got, subjects)
+	}
+	m.mails = nil
+}
+
+type machineRepo struct{ *machine }
+
+func (r machineRepo) Backup(ctx context.Context, folder string, _ []string) (restic.BackupResult, error) {
+	return restic.BackupResult{SnapshotID: "1"}, r.backup(ctx, folder)
+}
+func (r machineRepo) Forget(context.Context, int, int) error { return r.upkeep("forget") }
+func (r machineRepo) Prune(context.Context) error            { return r.upkeep("prune") }
+func (r machineRepo) Check(context.Context, int) error       { return r.upkeep("check") }
+func (r machineRepo) Snapshots(context.Context, string) ([]restic.Snapshot, error) {
+	return []restic.Snapshot{{ID: "1", Paths: []string{folderA}}}, r.upkeep("trial")
+}
+func (r machineRepo) List(context.Context, string) ([]restic.Node, error)   { return nil, nil }
+func (r machineRepo) Restore(context.Context, string, string, string) error { return nil }
+
+func broken(kind restic.Kind) error {
+	return &restic.Error{Kind: kind, ExitCode: 1, Message: "it failed"}
+}
+
+// takes is a backup that needs d, unless it is stopped.
+func takes(ctx context.Context, d time.Duration) error {
+	select {
+	case <-ctx.Done():
+		return broken(restic.Interrupted)
+	case <-time.After(d):
+		return nil
+	}
+}
+
+func TestConnectionAlwaysLost(t *testing.T) {
+	simulate(t, func(t *testing.T, m *machine) {
+		var down time.Time
+		m.mailWorks = func() bool { return !time.Now().Before(down) }
+		m.backup = func(ctx context.Context, _ string) error {
+			if err := takes(ctx, 8*time.Hour); err != nil {
+				return err
+			}
+			down = time.Now().Add(2 * time.Minute)
+			return broken(restic.Offline)
+		}
+		m.on(3 * day)
+		m.want()
+		m.on(9 * time.Hour)
+		if len(m.mails) != 1 || !strings.Contains(m.mails[0].body, "is running now") {
+			t.Errorf("body %q", m.mails)
+		}
+		m.want(aStale)
+	})
+}
+
+func TestBackupStoppedEveryDay(t *testing.T) {
+	simulate(t, func(t *testing.T, m *machine) {
+		m.backup = func(ctx context.Context, _ string) error { return takes(ctx, 100*day) }
+		for range 5 {
+			m.on(8 * time.Hour)
+			time.Sleep(16 * time.Hour)
+		}
+		m.want(aStale)
+	})
+}
+
+func TestLaptopAfterLongPause(t *testing.T) {
+	simulate(t, func(t *testing.T, m *machine) {
+		m.on(time.Hour)
+		time.Sleep(14 * day)
+		works := time.Now().Add(15 * time.Minute)
+		m.backup = func(context.Context, string) error {
+			if time.Now().Before(works) {
+				return broken(restic.Offline)
+			}
+			return nil
+		}
+		m.on(3 * time.Hour)
+		m.want()
+		if len(m.state.Problems) != 0 {
+			t.Errorf("left %+v", m.state.Problems)
+		}
+	})
+}
+
+func TestShortSessions(t *testing.T) {
+	for _, kind := range []restic.Kind{restic.Offline, restic.Locked, restic.LocalDiskFull} {
+		simulate(t, func(t *testing.T, m *machine) {
+			m.backup = func(context.Context, string) error { return broken(kind) }
+			for range 8 {
+				m.on(20 * time.Minute)
+				time.Sleep(day - 20*time.Minute)
+			}
+			m.want(aStale)
+		})
+	}
+}
+
+func TestSendIsRetriedDuringBackup(t *testing.T) {
+	simulate(t, func(t *testing.T, m *machine) {
+		m.backup = func(ctx context.Context, _ string) error { return takes(ctx, 100*day) }
+		works := time.Now().Add(3*day + 7*time.Hour)
+		m.mailWorks = func() bool { return !time.Now().Before(works) }
+		m.on(4 * day)
+		m.want(aStale)
+		if len(m.sentAt) > 0 && m.sentAt[0].Sub(works) > 15*time.Minute {
+			t.Errorf("sent %v after mail worked", m.sentAt[0].Sub(works))
+		}
+	})
+}
+
+func TestDamageAgainAfterResume(t *testing.T) {
+	for name, mailWorks := range map[string]bool{"mail works": true, "solved mail not sent": false} {
+		t.Run(name, func(t *testing.T) {
+			simulate(t, func(t *testing.T, m *machine) {
+				m.upkeep = func(name string) error {
+					if name == "check" {
+						return broken(restic.Damaged)
+					}
+					return nil
+				}
+				m.on(time.Hour)
+				m.want(damaged)
+				m.mailWorks = func() bool { return mailWorks }
+				if err := m.start().ResumeCleanup(); err == nil {
+					t.Error("the state cannot be saved here")
+				}
+				if mailWorks {
+					m.on(time.Hour)
+					m.want(solved + damaged)
+				}
+				m.on(7 * day)
+				m.mailWorks = func() bool { return true }
+				m.on(time.Hour)
+				if mailWorks {
+					m.want(damaged)
+				} else {
+					m.want(damaged + ", and 1 more") // the old one is solved
+				}
+				m.on(8 * day)
+				m.want()
+			})
+		})
+	}
+}
+
+// Damage does not hide that the backups have become unusable.
+func TestNoRepositoryDuringDamage(t *testing.T) {
+	simulate(t, func(t *testing.T, m *machine) {
+		m.upkeep = func(name string) error {
+			if name == "check" {
+				return broken(restic.Damaged)
+			}
+			return nil
+		}
+		m.on(time.Hour)
+		m.want(damaged)
+		m.backup = func(context.Context, string) error { return broken(restic.NoRepository) }
+		m.on(5 * time.Hour)
+		m.want("the backups are gone from the backup storage")
+		m.backup = func(context.Context, string) error { return nil }
+		m.on(5 * time.Hour)
+		m.want(solved + "the backups are gone from the backup storage")
+	})
+}
+
+func TestOneFolderIsFull(t *testing.T) {
+	simulate(t, func(t *testing.T, m *machine) {
+		m.folders = append(m.folders, config.Folder{Path: folderB, Every: time.Hour})
+		full := true
+		m.backup = func(_ context.Context, folder string) error {
+			if full && folder == folderA {
+				return broken(restic.TargetFull)
+			}
+			return nil
+		}
+		m.on(2 * day)
+		m.want(storageFull)
+		full = false
+		m.on(5 * time.Hour)
+		m.want(solved + storageFull)
+	})
+}
+
+func TestStaleWhenLoginFailureBecomesOffline(t *testing.T) {
+	simulate(t, func(t *testing.T, m *machine) {
+		kind := restic.AuthRejected
+		m.backup = func(context.Context, string) error { return broken(kind) }
+		m.on(4 * day)
+		m.want(loginRejected)
+		kind = restic.Offline
+		m.on(2 * time.Hour)
+		m.want(aStale)
+	})
+}
+
+// The parts of the upkeep are judged by themselves, whatever the backups do.
+func TestUpkeepOverdue(t *testing.T) {
+	for name, tc := range map[string]struct {
+		limit time.Duration
+		kinds []restic.Kind // fewer for the long ones, which are slow to simulate
+		title string
+	}{
+		"forget": {4 * day, []restic.Kind{restic.Offline, restic.LocalDiskFull, restic.Unknown}, "old backups have not been removed for too long"},
+		"prune":  {10 * day, []restic.Kind{restic.Offline, restic.LocalDiskFull}, "unused space has not been freed for too long"},
+		"check":  {10 * day, []restic.Kind{restic.Offline}, "the backups have not been checked for too long"},
+		"trial":  {33 * day, []restic.Kind{restic.LocalDiskFull}, "no trial restore has succeeded for too long"},
+	} {
+		for _, kind := range tc.kinds {
+			t.Run(name+" "+kind.String(), func(t *testing.T) {
+				simulate(t, func(t *testing.T, m *machine) {
+					m.folders[0].Every = day // or the trial takes long to simulate
+					fails := true
+					m.upkeep = func(part string) error {
+						if fails && part == name {
+							return broken(kind)
+						}
+						return nil
+					}
+					m.on(tc.limit)
+					m.want()
+					m.on(2 * time.Hour)
+					if len(m.mails) == 1 {
+						happened := explain("", kind.String()).happened
+						if body := m.mails[0].body; !strings.Contains(body, happened) || !strings.Contains(body, "it failed") {
+							t.Errorf("no reason in %q", body)
+						}
+					}
+					m.want(tc.title)
+					m.on(2 * day)
+					m.want()
+					fails = false
+					m.on(2 * time.Hour)
+					m.want(solved + tc.title)
+				})
+			})
+		}
+	}
+}
+
+func TestCleanupIsNotOverdueWhilePaused(t *testing.T) {
+	simulate(t, func(t *testing.T, m *machine) {
+		looks := 0
+		m.upkeep = func(name string) error {
+			if looks++; name == "check" && looks < 10 {
+				looks = 10
+				return broken(restic.Damaged)
+			}
+			return nil
+		}
+		m.on(20 * day)
+		m.want(damaged)
+		m.start().ResumeCleanup()
+		m.on(4 * time.Hour)
+		m.want(solved + damaged)
+	})
+}
+
+// A check that finds damage has run, so that is no news besides the damage.
+func TestDamageIsMailedOnce(t *testing.T) {
+	simulate(t, func(t *testing.T, m *machine) {
+		m.upkeep = func(name string) error {
+			if name == "check" || name == "trial" {
+				return broken(restic.Damaged)
+			}
+			return nil
+		}
+		m.on(20 * day)
+		m.want(damaged)
+	})
+}
+
+func TestThreeDaysOffline(t *testing.T) {
+	simulate(t, func(t *testing.T, m *machine) {
+		m.folders = []config.Folder{{Path: folderA, Every: 4 * time.Hour}, {Path: folderB, Every: day},
+			{Path: "/c", Every: 12 * time.Hour}, {Path: "/weekly", Every: 7 * day}}
+		m.on(day)
+		m.backup = func(context.Context, string) error { return broken(restic.Offline) }
+		m.upkeep = func(string) error { return broken(restic.Offline) }
+		m.on(6 * day)
+		if len(m.mails) != 1 {
+			t.Errorf("%d mails: %q", len(m.mails), m.mails)
+		}
+		m.mails = nil
+		m.backup = func(context.Context, string) error { return nil }
+		m.upkeep = func(string) error { return nil }
+		m.on(day)
+		if len(m.mails) != 1 || !strings.Contains(m.mails[0].subject, solved) || len(m.state.Problems) != 0 {
+			t.Errorf("mails %q, left %+v", m.mails, m.state.Problems)
+		}
+
+		// Only one folder never gets through.
+		m.mails = nil
+		m.backup = func(_ context.Context, folder string) error {
+			if folder == folderA {
+				return broken(restic.Offline)
+			}
+			return nil
+		}
+		m.on(6 * day)
+		m.want(aStale)
+	})
+}

@@ -31,6 +31,9 @@ const (
 	checkPercent = 5 // of the data, in each check
 
 	tickEvery = time.Minute
+	// longestStep is how much running time a Tick or beat may add. If more has
+	// passed since the one before, the machine was asleep.
+	longestStep = 2 * time.Minute
 	// pollEvery is how often Run looks at the clock. Timers can stand still while
 	// the machine sleeps, so a short one finds out soon after it wakes.
 	pollEvery = 10 * time.Second
@@ -47,10 +50,10 @@ const offlineRetryAfter = 15 * time.Minute
 
 // The values of Event.Problem that are not about one folder.
 const (
-	RepositoryProblem = "repository"
-	TargetProblem     = "target" // no connection, no access or no room
-	TrialProblem      = "trial"
+	TargetProblem     = "target"     // no connection, no access or no room
 	LocalDiskProblem  = "local-disk" // no room on this machine
+	RepositoryProblem = "repository" // it is not there, or our password is wrong
+	DamageProblem     = "damage"     // only ResumeCleanup solves it
 
 	FolderProblem = "folder:" // followed by the path
 )
@@ -69,11 +72,12 @@ type Repo interface {
 	Restore(ctx context.Context, snapshotID, item, targetDir string) error
 }
 
-// Event says that something failed, each time it does, or that it works again.
+// Event says that something failed, each time it does, or that it works again. There
+// is none when the upkeep fails for a reason of its own. That is in the state.
 type Event struct {
-	Problem string      // the same for every event about one problem
-	Kind    restic.Kind // a trial that shows damage has Damaged; other kinds mean that it could not run
-	Folder  string      // set if the problem is about one folder
+	Problem string // the same for every event about one problem
+	Kind    restic.Kind
+	Folder  string // set if the problem is about one folder
 	Text    string
 	Solved  bool // Kind and Text are not set
 }
@@ -88,11 +92,11 @@ type Engine struct {
 	Now       func() time.Time
 	Report    func(Event) // may change State.Problems, which is saved afterwards
 
-	// AfterTick is called after each Tick in Run. It must save the state itself if
-	// it changes it.
+	// AfterTick is called after each Tick in Run, and every minute while restic
+	// works. It must save the state itself if it changes it.
 	AfterTick func(ctx context.Context)
 
-	unsaved bool // the last save failed
+	counted time.Time // when running time was last added
 }
 
 // now returns the wall-clock time. The monotonic clock can stop while the machine
@@ -174,9 +178,9 @@ func (e *Engine) Tick(ctx context.Context) error {
 		return ErrNotConfirmed
 	}
 	p := e.newPass()
-	if e.unsaved {
-		p.save()
-	}
+	p.countRunning()
+	p.countFrom(p.now())
+	p.save()
 	p.run(ctx)
 	p.reportSolved()
 	return p.saveErr
@@ -187,6 +191,10 @@ func (e *Engine) Tick(ctx context.Context) error {
 func (e *Engine) ResumeCleanup() error {
 	p := e.newPass()
 	p.State.CleanupPaused = false
+	// The upkeep that had to wait, or found the damage, gets its full time again.
+	for _, u := range UpkeepOf(p.State) {
+		u.State.NoSuccessSince = p.now()
+	}
 	p.save()
 	p.reportSolved()
 	return p.saveErr
@@ -220,11 +228,64 @@ func stopped(ctx context.Context, err error) bool {
 	return err != nil && ctx.Err() != nil && restic.KindOf(err) != restic.Damaged
 }
 
+// countRunning adds the time since the last call to the running time.
+func (e *Engine) countRunning() {
+	now := e.now()
+	if step := now.Sub(e.counted); !e.counted.IsZero() && step > 0 {
+		e.State.Running += min(step, longestStep)
+	}
+	e.counted = now
+}
+
+// countFrom notes when what has never succeeded could first have run. A time from
+// before the clock was set back is replaced.
+func (p *pass) countFrom(now time.Time) {
+	valid := func(t time.Time) bool { return !t.IsZero() && !t.After(now) }
+	if p.State.Folders == nil {
+		p.State.Folders = map[string]state.FolderState{}
+	}
+	for _, f := range p.Cfg.Folders {
+		if s := p.State.Folders[f.Path]; !valid(s.NoSuccessSince) && !valid(s.LastSuccess) {
+			s.NoSuccessSince = now
+			p.State.Folders[f.Path] = s
+		}
+	}
+	if !p.hasBackup() {
+		return
+	}
+	for _, u := range UpkeepOf(p.State) {
+		if !valid(u.State.NoSuccessSince) && !valid(u.State.LastSuccess) {
+			u.State.NoSuccessSince = now
+		}
+	}
+}
+
+// wait runs restic in a goroutine and returns its error. Meanwhile it saves the
+// running time and calls AfterTick every minute, so that a backup that takes days
+// holds nothing up. run must not use the Engine or its State, which stay with the
+// goroutine that called Tick.
+func (p *pass) wait(ctx context.Context, run func() error) error {
+	done := make(chan error, 1)
+	target := p.Cfg.Target
+	go func() { done <- blameTarget(target, run()) }()
+	for {
+		select {
+		case err := <-done:
+			return err
+		case <-time.After(tickEvery):
+		}
+		p.countRunning()
+		p.save()
+		if p.AfterTick != nil && ctx.Err() == nil {
+			p.AfterTick(ctx)
+		}
+	}
+}
+
 // blameTarget returns err as Offline if the target is a folder that is not there
 // now, such as a disk that was unplugged or a share on another network. restic may
 // call that damage. Data that was read before and was wrong still is.
-func (p *pass) blameTarget(err error) error {
-	target := p.Cfg.Target
+func blameTarget(target config.Target, err error) error {
 	if err == nil || target.Host != "" || target.Path == "" {
 		return err
 	}
@@ -242,45 +303,39 @@ func (p *pass) backup(ctx context.Context, f config.Folder) bool {
 	if ctx.Err() != nil {
 		return false
 	}
+	job := FolderProblem + f.Path
 	started := p.now()
-	p.countFrom(f.Path, started)
-	result, err := p.Repo.Backup(ctx, f.Path, p.Cfg.ExcludesFor(f))
-	err = p.blameTarget(err)
+	s := p.State.Folders[f.Path]
+	s.LastAttempt = started
+	p.State.Folders[f.Path] = s
+	p.State.BackingUp = f.Path
+	p.save()
+
+	var result restic.BackupResult
+	repo, excludes := p.Repo, p.Cfg.ExcludesFor(f)
+	err := p.wait(ctx, func() (err error) {
+		result, err = repo.Backup(ctx, f.Path, excludes)
+		return err
+	})
+	p.State.BackingUp = ""
 	if stopped(ctx, err) {
 		return false
 	}
-	s := p.State.Folders[f.Path]
+	s = p.State.Folders[f.Path]
 	s.LastAttempt = p.now()
 	if err != nil {
-		p.failed(&s.Failures, FolderProblem+f.Path, err)
+		p.failed(&s.Failures, job, err)
 	} else {
 		// What changed after the start may be missing. If the machine slept for
 		// days in the middle, the next backup is due at once.
 		s.LastSuccess, s.NoSuccessSince = started, s.LastAttempt
 		s.FailingFiles = failingFiles(s.FailingFiles, result.Unreadable, s.LastAttempt)
 		s.Failures = state.Failures{}
-		p.State.TargetDown, p.State.TargetFull, p.State.LocalDiskFull = false, false, false
+		p.succeeded(job)
 	}
 	p.State.Folders[f.Path] = s
 	p.save()
 	return !concernsAll(restic.KindOf(err))
-}
-
-// countFrom saves the time of the first attempt to back up a folder, also if the
-// attempt never ends. A time from before the clock was set back is replaced.
-func (p *pass) countFrom(path string, now time.Time) {
-	if p.State.Folders == nil {
-		p.State.Folders = map[string]state.FolderState{}
-	}
-	s := p.State.Folders[path]
-	for _, t := range []time.Time{s.NoSuccessSince, s.LastSuccess} {
-		if !t.IsZero() && !t.After(now) {
-			return
-		}
-	}
-	s.NoSuccessSince = now
-	p.State.Folders[path] = s
-	p.save()
 }
 
 // concernsAll tells whether every other folder would fail in the same way.
@@ -320,40 +375,74 @@ func failingFiles(before map[string]time.Time, unreadable []restic.FileError, no
 	return files
 }
 
-// maintenance is something to do for the repository now and then.
-type maintenance struct {
-	due     func(now time.Time) bool
-	run     func(ctx context.Context) error
-	state   *state.Operation
-	last    *time.Time // success
-	problem string
-	looks   bool // for damage, so finding it completes the job
+// succeeded solves what a success of any job does. Only the job itself shows that
+// there is room for it on the target.
+func (p *pass) succeeded(job string) {
+	p.State.TargetDown, p.State.LocalDiskFull = false, false
+	p.State.TargetFull = slices.DeleteFunc(p.State.TargetFull, func(s string) bool { return s == job })
+	if len(p.State.TargetFull) == 0 {
+		p.State.TargetFull = nil
+	}
 }
 
-// maintenance returns everything but the backups, in order.
+// The names of what is done for the repository now and then.
+const (
+	ForgetJob = "forget"
+	PruneJob  = "prune"
+	CheckJob  = "check"
+	TrialJob  = "trial"
+)
+
+// Upkeep is something that is done for the repository now and then.
+type Upkeep struct {
+	Name  string
+	Every time.Duration
+	State *state.Operation
+}
+
+// UpkeepOf returns all upkeep, in order.
+func UpkeepOf(s *state.State) []Upkeep {
+	return []Upkeep{
+		{ForgetJob, forgetEvery, &s.Forget},
+		{PruneJob, pruneEvery, &s.Prune},
+		{CheckJob, checkEvery, &s.Check},
+		{TrialJob, trialEvery, &s.Trial},
+	}
+}
+
+// maintenance is how upkeep is done.
+type maintenance struct {
+	Upkeep
+	due   func(now time.Time) bool
+	run   func(ctx context.Context) error
+	last  *time.Time // when it was last completed
+	looks bool       // for damage, so finding it completes the job
+}
+
+// maintenance returns everything but the backups, in order. What run needs is read
+// here, as it must not use the Engine.
 func (p *pass) maintenance() []maintenance {
-	s := p.State
+	s, repo, keep := p.State, p.Repo, p.Cfg.Retention
+	all := UpkeepOf(s)
 	return []maintenance{{
+		Upkeep: all[0], last: &s.LastForget,
 		due: func(now time.Time) bool { return !s.CleanupPaused && passed(forgetEvery, s.LastForget, now) },
-		run: func(ctx context.Context) error {
-			return p.Repo.Forget(ctx, p.Cfg.Retention.KeepAllDays, p.Cfg.Retention.KeepMonthly)
-		},
-		state: &s.Forget, last: &s.LastForget, problem: RepositoryProblem,
+		run: func(ctx context.Context) error { return repo.Forget(ctx, keep.KeepAllDays, keep.KeepMonthly) },
 	}, {
-		due:   func(now time.Time) bool { return !s.CleanupPaused && passed(pruneEvery, s.LastPrune, now) },
-		run:   p.Repo.Prune,
-		state: &s.Prune, last: &s.LastPrune, problem: RepositoryProblem,
+		Upkeep: all[1], last: &s.LastPrune,
+		due: func(now time.Time) bool { return !s.CleanupPaused && passed(pruneEvery, s.LastPrune, now) },
+		run: repo.Prune,
 	}, {
+		Upkeep: all[2], last: &s.LastCheck, looks: true,
 		due: func(now time.Time) bool {
 			pruned := s.LastPrune.After(s.LastCheck) && !s.LastPrune.After(now)
 			return pruned || passed(checkEvery, s.LastCheck, now)
 		},
-		run:   func(ctx context.Context) error { return p.Repo.Check(ctx, checkPercent) },
-		state: &s.Check, last: &s.LastCheck, problem: RepositoryProblem, looks: true,
+		run: func(ctx context.Context) error { return repo.Check(ctx, checkPercent) },
 	}, {
-		due:   func(now time.Time) bool { return passed(trialEvery, s.LastTrial, now) },
-		run:   func(ctx context.Context) error { return Trial(ctx, p.Repo, rand.IntN, "") },
-		state: &s.Trial, last: &s.LastTrial, problem: TrialProblem, looks: true,
+		Upkeep: all[3], last: &s.LastTrial, looks: true,
+		due: func(now time.Time) bool { return passed(trialEvery, s.LastTrial, now) },
+		run: func(ctx context.Context) error { return Trial(ctx, repo, rand.IntN, "") },
 	}}
 }
 
@@ -361,27 +450,29 @@ func (p *pass) maintenance() []maintenance {
 // pass. That goes for every failure: the next pass goes on with the others.
 func (p *pass) maintain(ctx context.Context, m maintenance) bool {
 	now := p.now()
-	if !m.due(now) || waiting(m.state.Failures, m.state.LastAttempt, now) || !p.hasBackup() {
+	if !m.due(now) || waiting(m.State.Failures, m.State.LastAttempt, now) || !p.hasBackup() {
 		return true
 	}
 	if ctx.Err() != nil {
 		return false
 	}
-	err := p.blameTarget(m.run(ctx))
+	m.State.LastAttempt = now
+	p.save()
+	err := p.wait(ctx, func() error { return m.run(ctx) })
 	if stopped(ctx, err) {
 		return false
 	}
 	now = p.now()
-	m.state.LastAttempt = now
+	m.State.LastAttempt = now
 	if err == nil || m.looks && restic.KindOf(err) == restic.Damaged {
 		*m.last = now
 	}
 	if err != nil {
-		p.failed(&m.state.Failures, m.problem, err)
+		p.failed(&m.State.Failures, m.Name, err)
 	} else {
-		m.state.Failures = state.Failures{}
-		p.State.LocalDiskFull = false
-		p.State.TargetDown = false // but only a backup shows that there is room
+		m.State.LastSuccess, m.State.NoSuccessSince = now, now
+		m.State.Failures = state.Failures{}
+		p.succeeded(m.Name)
 	}
 	p.save()
 	return err == nil
@@ -397,38 +488,42 @@ func (p *pass) hasBackup() bool {
 	return false
 }
 
-// failed records and reports a failure. problem is what it counts as, unless the
-// target, the repository or this machine's disk is to blame.
-func (p *pass) failed(f *state.Failures, problem string, err error) {
+// failed records a failure of job, which is the problem of a folder or the name of
+// upkeep, and reports it if it has a problem.
+func (p *pass) failed(f *state.Failures, job string, err error) {
 	kind := restic.KindOf(err)
 	if kind == restic.Offline {
 		f.Offline++
 	} else {
 		f.Count, f.Offline = f.Count+1, 0
 	}
+	problem := ""
 	switch kind {
 	case restic.Offline, restic.AuthRejected, restic.HostKeyChanged:
 		problem = TargetProblem
 		p.State.TargetDown = true
 	case restic.TargetFull:
 		problem = TargetProblem
-		p.State.TargetFull = true
+		p.State.TargetFull = with(p.State.TargetFull, job)
 	case restic.LocalDiskFull:
 		problem = LocalDiskProblem
 		p.State.LocalDiskFull = true
 	case restic.Damaged:
-		if problem != TrialProblem {
-			problem = RepositoryProblem
-		}
+		problem = DamageProblem
 		p.State.CleanupPaused = true
-		p.State.Damage = with(p.State.Damage, problem)
-	default:
-		if kind == restic.WrongPassword || kind == restic.NoRepository {
-			problem = RepositoryProblem
-		}
+	case restic.WrongPassword, restic.NoRepository:
+		problem = RepositoryProblem
 		f.Problems = with(f.Problems, problem)
+	default:
+		if folderOf(job) != "" {
+			problem = job
+			f.Problems = with(f.Problems, problem)
+		}
 	}
-	f.Newest, f.Text = problem, err.Error()
+	f.Newest, f.Kind, f.Text = problem, kind.String(), err.Error()
+	if problem == "" {
+		return
+	}
 	p.State.Reported = with(p.State.Reported, problem)
 	if !p.reported[problem] {
 		p.reported[problem] = true
@@ -456,16 +551,17 @@ func folderOf(problem string) string {
 // open returns the problems that are not solved.
 func (p *pass) open() []string {
 	var open []string
-	for path, f := range p.State.Folders {
-		// A folder that is no longer backed up will never succeed again.
-		if slices.ContainsFunc(p.Cfg.Folders, func(c config.Folder) bool { return c.Path == path }) {
-			open = append(open, f.Failures.Problems...)
-		}
+	full := false
+	// A folder that is no longer backed up will never succeed again.
+	for _, f := range p.Cfg.Folders {
+		open = append(open, p.State.Folders[f.Path].Failures.Problems...)
+		full = full || slices.Contains(p.State.TargetFull, FolderProblem+f.Path)
 	}
-	for _, m := range p.maintenance() {
-		open = append(open, m.state.Failures.Problems...)
+	for _, u := range UpkeepOf(p.State) {
+		open = append(open, u.State.Failures.Problems...)
+		full = full || slices.Contains(p.State.TargetFull, u.Name)
 	}
-	if p.State.TargetDown || p.State.TargetFull {
+	if p.State.TargetDown || full {
 		open = append(open, TargetProblem)
 	}
 	if p.State.LocalDiskFull {
@@ -473,7 +569,7 @@ func (p *pass) open() []string {
 	}
 	// The next check or trial looks at other data, so only the user can tell.
 	if p.State.CleanupPaused {
-		open = append(open, p.State.Damage...)
+		open = append(open, DamageProblem)
 	}
 	return open
 }
@@ -481,9 +577,6 @@ func (p *pass) open() []string {
 // reportSolved reports the problems that are no longer open. They are in the
 // state until then, so that none is forgotten if the machine stops in between.
 func (p *pass) reportSolved() {
-	if !p.State.CleanupPaused {
-		p.State.Damage = nil
-	}
 	open := p.open()
 	var left, solved []string
 	for _, problem := range p.State.Reported {
@@ -503,11 +596,10 @@ func (p *pass) reportSolved() {
 	p.save()
 }
 
-// save saves the state. A failure does not stop the pass, and the next one tries
+// save saves the state. A failure does not stop the pass, and the next one saves
 // again.
 func (p *pass) save() {
 	err := p.State.Save(p.StatePath)
-	p.unsaved = err != nil
 	if err != nil && p.saveErr == nil {
 		p.saveErr = fmt.Errorf("the state was not saved: %w", err)
 	}

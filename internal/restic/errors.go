@@ -33,6 +33,21 @@ const (
 	LocalDiskFull // on this machine, not on the target
 )
 
+// kindNames are stored in the state, so they must never change.
+var kindNames = map[Kind]string{
+	Unknown: "unknown", Offline: "offline", AuthRejected: "auth-rejected", HostKeyChanged: "host-key-changed",
+	TargetFull: "target-full", WrongPassword: "wrong-password", NoRepository: "no-repository", Locked: "locked",
+	SourceMissing: "source-missing", SourceUnreadable: "source-unreadable", SourceExcluded: "source-excluded",
+	Damaged: "damaged", Interrupted: "interrupted", NotInSnapshot: "not-in-snapshot", LocalDiskFull: "local-disk-full",
+}
+
+func (k Kind) String() string {
+	if name, ok := kindNames[k]; ok {
+		return name
+	}
+	return kindNames[Unknown]
+}
+
 const sshLimit = 1 << 10
 
 // sshPrefix is how restic marks a line that ssh wrote to stderr.

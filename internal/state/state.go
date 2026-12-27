@@ -32,13 +32,16 @@ type State struct {
 
 	Forget, Prune, Check, Trial Operation
 
+	Running   time.Duration // how long the engine has run in total, without sleep
+	BackingUp string        `json:"-"` // the folder whose backup runs now
+
 	Reported      []string // problems that were reported, but not yet as solved
-	Damage        []string // those among them that paused the cleanup
 	TargetDown    bool     // it could not be reached or used since the last success
-	TargetFull    bool     // since the last successful backup
+	TargetFull    []string // the jobs that found it full and have not succeeded since
 	LocalDiskFull bool     // on this machine, since the last success
 
-	Problems map[string]Problem
+	Problems map[string]Problem // that are open
+	Solved   map[string]Problem // that were mailed about, but not yet as solved
 }
 
 // FolderState is about one folder. FailingFiles has the time when each file
@@ -46,17 +49,19 @@ type State struct {
 type FolderState struct {
 	LastSuccess, LastAttempt time.Time
 	// NoSuccessSince is when the last successful backup ended or, before there is
-	// one, when the first attempt began. LastSuccess is when it began.
+	// one, when the first could have begun. LastSuccess is when it began.
 	NoSuccessSince time.Time
 	FailingFiles   map[string]time.Time
 	Failures       Failures
 }
 
-// Operation is about the attempts at something other than a backup. A success is
-// in State.LastForget and so on.
+// Operation is about the attempts at something other than a backup. When it is due
+// depends on State.LastForget and so on, which for a check or trial is also when it
+// found damage.
 type Operation struct {
-	LastAttempt time.Time
-	Failures    Failures
+	LastAttempt, LastSuccess time.Time
+	NoSuccessSince           time.Time // as for a folder
+	Failures                 Failures
 }
 
 // Failures is about what has failed since the last success.
@@ -64,19 +69,24 @@ type Failures struct {
 	Count    int      // without those from having no connection
 	Offline  int      // from having no connection, since the last other one
 	Problems []string // that a success solves
-	Newest   string   // the problem that the last failure was reported as
-	Text     string   // the message of the last failure
+	Newest   string   // what the last failure was reported as; empty if it was not
+	Kind     string   // of the last failure
+	Text     string   // its message
 }
 
-// Problem is a problem that is open, or solved with a mail about that still to be
-// sent. MailedAt is zero until a mail about it was sent.
+// Problem is something to send mail about.
 type Problem struct {
-	Since, MailedAt time.Time
-	Solved          time.Time // zero while it is open
-	Kind            string    // the newest one, by its name in package alert
-	Mailed          []string  // the kinds that a mail was sent about, or the files
-	Text            string    // the newest message from restic
-	Tried           time.Time // the last attempt to back up that was looked at, if it is about having no backup
+	Since    time.Time
+	Kind     string    // the newest one
+	Text     string    // the newest message from restic
+	MailedAt time.Time // zero until a mail about it was sent
+	Mailed   []string  // the kinds that a mail was sent about, or the files
+	Solved   time.Time // only set in State.Solved
+
+	// If it is about something that is overdue, these are its last success and
+	// State.Running when the time to catch up began.
+	LastSuccess time.Time
+	Running     time.Duration
 }
 
 // Load reads the state. If there is no file, it returns an empty state with a

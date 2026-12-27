@@ -1,0 +1,208 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package alert
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/tn8or/rootcellar/internal/engine"
+	"github.com/tn8or/rootcellar/internal/state"
+)
+
+// runningFor is how long the computer must have run, in total, since something
+// became overdue, or since the user was last told of the reason, before there is a
+// mail. So there is time to catch up when it was off for weeks.
+const runningFor = time.Hour
+
+// job is something that must succeed now and then.
+type job struct {
+	key                         string        // in State.Problems when it is overdue
+	limit                       time.Duration // without a success
+	lastSuccess, noSuccessSince time.Time
+	failures                    state.Failures
+	paused                      bool
+}
+
+// jobs returns the backup of each folder, then the upkeep.
+func (a *Alerter) jobs() []job {
+	var jobs []job
+	for _, f := range a.Folders {
+		limit := a.Cfg.NoSuccessFor
+		if f.Every > limit {
+			limit += f.Every
+		}
+		s := a.State.Folders[f.Path]
+		jobs = append(jobs, job{staleProblem + f.Path, limit, s.LastSuccess, s.NoSuccessSince, s.Failures, false})
+	}
+	for _, u := range engine.UpkeepOf(a.State) {
+		paused := a.State.CleanupPaused && (u.Name == engine.ForgetJob || u.Name == engine.PruneJob)
+		jobs = append(jobs, job{
+			overdueProblem + u.Name, u.Every + a.Cfg.NoSuccessFor, u.State.LastSuccess, u.State.NoSuccessSince, u.State.Failures, paused,
+		})
+	}
+	return jobs
+}
+
+func isOverdue(problem string) bool {
+	return strings.HasPrefix(problem, staleProblem) || strings.HasPrefix(problem, overdueProblem)
+}
+
+// since returns when the time without a success began. Times from before the clock
+// was set back count as now.
+func (j job) since(now time.Time) time.Time {
+	var since time.Time
+	for _, t := range []time.Time{j.lastSuccess, j.noSuccessSince} {
+		if t.After(since) && !t.After(now) {
+			since = t
+		}
+	}
+	if since.IsZero() {
+		return now
+	}
+	return since
+}
+
+// dueOverdue finds what is overdue or no longer is. It returns the notices about
+// what has been so for long enough, one for each reason.
+func (a *Alerter) dueOverdue(now time.Time) []notice {
+	byReason := map[string][]job{}
+	for _, j := range a.jobs() {
+		p, known := a.State.Problems[j.key]
+		if known && !p.LastSuccess.Equal(j.lastSuccess) {
+			a.solve(j.key, now)
+			p, known = state.Problem{}, false
+		}
+		since := j.since(now)
+		if known && !p.MailedAt.IsZero() {
+			continue
+		}
+		if j.paused || now.Sub(since) < j.limit {
+			delete(a.State.Problems, j.key)
+			continue
+		}
+		if !known {
+			p = state.Problem{Since: since, LastSuccess: j.lastSuccess, Running: a.State.Running}
+			a.store(j.key, p)
+		}
+		reason := a.reason(j)
+		if a.told(reason) {
+			// When the reason goes away, the job needs time to catch up too. But the
+			// failure of another job must not keep one that fails differently waiting.
+			if own := j.failures.Kind; own == "" || own == a.State.Problems[reason].Kind {
+				p.Running = a.State.Running
+				a.store(j.key, p)
+			}
+			continue
+		}
+		if a.State.Running-p.Running < runningFor {
+			continue
+		}
+		if reason == "" {
+			reason = j.key // a notice of its own
+		}
+		byReason[reason] = append(byReason[reason], j)
+	}
+	var due []notice
+	for reason, jobs := range byReason {
+		due = append(due, a.overdueNotice(reason, jobs, now))
+	}
+	return due
+}
+
+// reason returns the open problem that keeps a job from succeeding, or "".
+func (a *Alerter) reason(j job) string {
+	for _, problem := range []string{j.failures.Newest, engine.TargetProblem, engine.LocalDiskProblem} {
+		if _, ok := a.State.Problems[problem]; ok {
+			return problem
+		}
+	}
+	return ""
+}
+
+// told tells whether the user knows the reason, and that nothing can succeed before
+// it is solved: from a mail at once, which may be this one, or from one about
+// another folder that was sent while the target or the local disk had the problem.
+func (a *Alerter) told(reason string) bool {
+	p, ok := a.State.Problems[reason]
+	if !ok {
+		return false
+	}
+	if explain(reason, p.Kind).atOnce {
+		return true
+	}
+	if reason != engine.TargetProblem && reason != engine.LocalDiskProblem {
+		return false
+	}
+	return slices.ContainsFunc(a.jobs(), func(j job) bool {
+		other := a.State.Problems[j.key]
+		return folderOf(j.key) != "" && !other.MailedAt.IsZero() && !other.MailedAt.Before(p.Since) && a.reason(j) == reason
+	})
+}
+
+// overdueTitle returns the title for the keys of some jobs. Folders matter most.
+func overdueTitle(keys []string) string {
+	folders := slices.DeleteFunc(slices.Clone(keys), func(key string) bool { return folderOf(key) == "" })
+	switch {
+	case len(folders) == 1:
+		return "the folder " + quote(folderOf(folders[0])) + " has not been backed up for too long"
+	case len(folders) > 1:
+		return fmt.Sprintf("%d folders have not been backed up for too long", len(folders))
+	case len(keys) == 1:
+		return upkeep[strings.TrimPrefix(keys[0], overdueProblem)].title
+	}
+	return fmt.Sprintf("%d parts of the upkeep have not succeeded for too long", len(keys))
+}
+
+func (a *Alerter) overdueNotice(reason string, jobs []job, now time.Time) notice {
+	var keys []string
+	var list strings.Builder
+	message := ""
+	for _, j := range jobs {
+		keys = append(keys, j.key)
+		if message == "" {
+			message = j.failures.Text
+		}
+		name := upkeep[strings.TrimPrefix(j.key, overdueProblem)].work
+		path := folderOf(j.key)
+		if path != "" {
+			name = "the backup of the folder " + quote(path)
+		}
+		fmt.Fprintf(&list, "%s:\n  Last success: %s\n", sentence(name), dateOrNone(j.lastSuccess, now))
+		if j.lastSuccess.IsZero() {
+			fmt.Fprintf(&list, "  Waiting since: %s\n", date(j.since(now), now))
+		}
+		if path != "" && path == a.State.BackingUp {
+			list.WriteString("  A backup of it is running now.\n")
+		}
+	}
+
+	why := noCause
+	if p, ok := a.State.Problems[reason]; ok && !isOverdue(reason) {
+		why = explain(reason, p.Kind)
+	} else if folderOf(reason) == "" && jobs[0].failures.Kind != "" {
+		why = explain(reason, jobs[0].failures.Kind)
+	}
+	happened := why.happened
+	if why.title != "" {
+		happened = sentence(why.title) + ". " + happened
+	}
+	if message == "" {
+		message = "none"
+	}
+	title := overdueTitle(keys)
+	return notice{
+		problem: reason, order: orderOther, title: title,
+		text: fmt.Sprintf("%s.\n\n%s\nWhat happened: %s\n\nWhat to do: %s\n\nTechnical message:\n%s\n",
+			sentence(title), &list, happened, why.todo, indent(shorten(message))),
+		sent: func() {
+			for _, key := range keys {
+				p := a.State.Problems[key]
+				p.MailedAt = now
+				a.store(key, p)
+			}
+		},
+	}
+}

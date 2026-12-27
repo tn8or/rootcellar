@@ -477,13 +477,12 @@ func TestEvents(t *testing.T) {
 	folderA := Event{Problem: "folder:/a", Kind: restic.SourceMissing, Folder: "/a"}
 	b.repo.errs["backup /a"] = failure(restic.SourceMissing)
 	b.repo.errs["forget"] = failure(restic.Unknown)
-	forget := Event{Problem: "repository", Kind: restic.Unknown}
-	b.wantEvents(0, folderA, forget)
+	b.wantEvents(0, folderA) // and nothing about the cleanup, which is only in the state
 	if text := b.events[0].Text; !strings.Contains(text, "it failed") {
 		t.Errorf("text %q", text)
 	}
 	b.wantEvents(time.Minute)
-	b.wantEvents(5*time.Minute, folderA, forget)
+	b.wantEvents(5*time.Minute, folderA)
 
 	// The folder now has another problem. Neither is solved until it is backed up.
 	b.repo.errs["backup /a"] = failure(restic.NoRepository)
@@ -518,18 +517,14 @@ func TestTargetEvents(t *testing.T) {
 			b.State.LastForget = time.Time{}
 			b.State.Forget = state.Operation{}
 			delete(b.repo.errs, "forget")
-			if kind == restic.TargetFull { // which removing snapshots does not show
+			if kind == restic.TargetFull && name != "forget" { // it only has room for this one
 				b.wantEvents(time.Minute)
-				b.State.LastCheck = time.Time{}
-				b.State.Check = state.Operation{}
+				b.State.LastForget, b.State.LastPrune, b.State.LastCheck, b.State.LastTrial = time.Time{}, time.Time{}, time.Time{}, time.Time{}
 				clear(b.repo.errs)
-				b.wantEvents(2 * time.Minute)
-				b.State.Folders["/b"] = state.FolderState{}
-				b.State.Folders["/a"] = state.FolderState{LastSuccess: b.now}
-				b.wantEvents(3*time.Minute, solved)
-			} else {
-				b.wantEvents(time.Minute, solved)
+				b.wantEvents(time.Hour, solved)
+				continue
 			}
+			b.wantEvents(time.Minute, solved)
 			b.maintained()
 			b.wantEvents(4 * time.Minute)
 		}
@@ -543,7 +538,7 @@ func TestTargetEvents(t *testing.T) {
 	b.wantEvents(5*time.Minute, Event{Problem: "target", Kind: restic.Offline})
 	b.State.LastForget = time.Time{}
 	b.wantEvents(6 * time.Minute)
-	if b.State.TargetDown || !b.State.TargetFull {
+	if b.State.TargetDown || len(b.State.TargetFull) != 1 {
 		t.Errorf("target down %v, full %v", b.State.TargetDown, b.State.TargetFull)
 	}
 
@@ -590,49 +585,9 @@ func TestLocalDiskEvents(t *testing.T) {
 	b.wantEvents(time.Minute, Event{Problem: "local-disk", Solved: true})
 }
 
-// These are what the mail about a folder without backups needs.
-func TestNoSuccessSince(t *testing.T) {
-	b := newBench(t, every4h("/a")).maintained()
-	want := func(since time.Time, newest string) {
-		t.Helper()
-		f := b.saved().Folders["/a"]
-		if !f.NoSuccessSince.Equal(since) || f.Failures.Newest != newest || (f.Failures.Text != "") != (newest != "") {
-			t.Errorf("saved %+v, want since %v and newest %q", f, since, newest)
-		}
-	}
-	// The first attempt is saved when it begins, as the machine may stop before it ends.
-	b.repo.errs["backup /a"] = failure(restic.Offline)
-	b.repo.during = func(string) {
-		want(start, "")
-		b.now = b.now.Add(time.Hour)
-	}
-	b.tick(0)
-	want(start, "target")
-	b.repo.during = nil
-	b.repo.errs["backup /a"] = failure(restic.SourceMissing)
-	b.tick(2 * time.Hour)
-	want(start, "folder:/a")
-
-	delete(b.repo.errs, "backup /a")
-	b.repo.during = func(string) { b.now = b.now.Add(96 * time.Hour) }
-	b.tick(4 * time.Hour)
-	b.repo.during = nil
-	ended := start.Add(100 * time.Hour)
-	want(ended, "")
-	b.repo.errs["backup /a"] = failure(restic.Unknown)
-	b.maintained().tick(101 * time.Hour)
-	want(ended, "folder:/a")
-
-	// The clock is set back.
-	b.tick(time.Hour)
-	want(start.Add(time.Hour), "folder:/a")
-	b.tick(10 * time.Hour)
-	want(start.Add(time.Hour), "folder:/a")
-}
-
 func TestTrialEvents(t *testing.T) {
 	for kind, want := range map[restic.Kind]string{
-		restic.Unknown: "trial", restic.LocalDiskFull: "local-disk", restic.Offline: "target",
+		restic.LocalDiskFull: "local-disk", restic.Offline: "target", restic.Damaged: "damage",
 		restic.WrongPassword: "repository", restic.NoRepository: "repository",
 	} {
 		b := newBench(t, every4h("/a")).succeeded("/a").maintained()
@@ -640,6 +595,10 @@ func TestTrialEvents(t *testing.T) {
 		b.repo.errs["snapshots"] = failure(kind)
 		b.wantEvents(0, Event{Problem: want, Kind: kind})
 		delete(b.repo.errs, "snapshots")
+		if kind == restic.Damaged {
+			b.wantEvents(time.Hour)
+			continue
+		}
 		b.wantEvents(time.Hour, Event{Problem: want, Solved: true})
 	}
 }
@@ -647,9 +606,8 @@ func TestTrialEvents(t *testing.T) {
 // Damage does not go away because the next look at some of the data finds none.
 func TestDamageStaysOpenUntilResumed(t *testing.T) {
 	const day = 24 * time.Hour
-	for name, problem := range map[string]string{
-		"backup /a": "repository", "forget": "repository", "prune": "repository", "check 5": "repository", "snapshots": "trial",
-	} {
+	const problem = "damage"
+	for _, name := range []string{"backup /a", "forget", "prune", "check 5", "snapshots"} {
 		b := newBench(t, every4h("/a"))
 		if name != "backup /a" {
 			b.succeeded("/a")
@@ -681,7 +639,7 @@ func TestDamageStaysOpenUntilResumed(t *testing.T) {
 	b.repo.errs["backup /b"] = failure(restic.WrongPassword)
 	b.tick(0)
 	b.events = nil
-	if err := b.ResumeCleanup(); err != nil || len(b.events) != 0 {
+	if err := b.ResumeCleanup(); err != nil || !slices.Equal(b.events, []Event{{Problem: problem, Solved: true}}) {
 		t.Errorf("events %+v, error %v", b.events, err)
 	}
 	clear(b.repo.errs)
@@ -702,22 +660,22 @@ func TestOneEventPerProblemAndPass(t *testing.T) {
 	b := newBench(t, every4h("/a"), every4h("/b")).maintained()
 	b.repo.errs["backup /a"] = failure(restic.Damaged)
 	b.repo.errs["backup /b"] = failure(restic.Damaged)
-	b.wantEvents(0, Event{Problem: "repository", Kind: restic.Damaged})
+	b.wantEvents(0, Event{Problem: "damage", Kind: restic.Damaged})
 	delete(b.repo.errs, "backup /a")
-	b.wantEvents(5*time.Minute, Event{Problem: "repository", Kind: restic.Damaged})
+	b.wantEvents(5*time.Minute, Event{Problem: "damage", Kind: restic.Damaged})
 	delete(b.repo.errs, "backup /b")
 	b.wantEvents(20 * time.Minute)
 
 	// One part of the cleanup works again, and the next one fails.
 	b = newBench(t, every4h("/a")).succeeded("/a").maintained()
 	b.State.LastForget, b.State.LastPrune = time.Time{}, time.Time{}
-	b.repo.errs["forget"] = failure(restic.Unknown)
+	b.repo.errs["forget"] = failure(restic.NoRepository)
 	b.State.Prune.Failures = state.Failures{Count: 1}
 	b.State.Prune.LastAttempt = start
-	b.wantEvents(0, Event{Problem: "repository", Kind: restic.Unknown})
+	b.wantEvents(0, Event{Problem: "repository", Kind: restic.NoRepository})
 	delete(b.repo.errs, "forget")
-	b.repo.errs["prune"] = failure(restic.Locked)
-	b.wantEvents(5*time.Minute, Event{Problem: "repository", Kind: restic.Locked})
+	b.repo.errs["prune"] = failure(restic.WrongPassword)
+	b.wantEvents(5*time.Minute, Event{Problem: "repository", Kind: restic.WrongPassword})
 	delete(b.repo.errs, "prune")
 	b.wantEvents(20*time.Minute, Event{Problem: "repository", Solved: true})
 }
@@ -783,7 +741,7 @@ func TestLocalTargetGone(t *testing.T) {
 		b := newBench(t, every4h("/a"))
 		b.Cfg.Target = target
 		b.repo.errs["backup /a"] = failure(restic.Damaged)
-		b.wantEvents(0, Event{Problem: "repository", Kind: restic.Damaged})
+		b.wantEvents(0, Event{Problem: "damage", Kind: restic.Damaged})
 	}
 }
 
@@ -951,14 +909,6 @@ func TestReportSeesAndChangesState(t *testing.T) {
 	b.tick(0)
 	if p := b.saved().Problems["folder:/a"]; !p.Since.Equal(start) {
 		t.Errorf("what Report changed was not saved: %+v", p)
-	}
-}
-
-func TestIdlePassSavesNothing(t *testing.T) {
-	b := newBench(t, every4h("/a")).succeeded("/a").maintained()
-	b.tick(time.Minute)
-	if _, err := os.Stat(b.StatePath); !os.IsNotExist(err) {
-		t.Errorf("the state was saved: %v", err)
 	}
 }
 

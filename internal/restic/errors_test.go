@@ -143,3 +143,16 @@ func TestClassifyMessageKeepsSSHLines(t *testing.T) {
 		t.Errorf("message of %d bytes: %q", len(got), got)
 	}
 }
+
+func TestKindNames(t *testing.T) {
+	seen := map[string]bool{}
+	for kind := Unknown; kind <= LocalDiskFull; kind++ {
+		if seen[kind.String()] {
+			t.Errorf("kind %d has the name %s of another one", kind, kind)
+		}
+		seen[kind.String()] = true
+	}
+	if got := (LocalDiskFull + 100).String(); got != "unknown" {
+		t.Errorf("no kind: %q", got)
+	}
+}
