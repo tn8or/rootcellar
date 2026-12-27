@@ -1,24 +1,42 @@
 // SPDX-License-Identifier: MPL-2.0
 
-package sshconf
+package atomicfile
 
-import "golang.org/x/sys/windows"
+import (
+	"slices"
 
-// restrict gives the current user and SYSTEM, and nobody else, access to the
+	"golang.org/x/sys/windows"
+)
+
+// UserOnly gives the current user and SYSTEM, and nobody else, access to the
 // file. The mode bits do not do that on Windows, and its ssh refuses a key that
 // others can read.
-func restrict(path string) error {
+func UserOnly(path string) error {
+	return restrict(path, windows.WinLocalSystemSid)
+}
+
+// UserAndAdministrators gives the current user, SYSTEM and Administrators, and
+// nobody else, access to the file.
+func UserAndAdministrators(path string) error {
+	return restrict(path, windows.WinLocalSystemSid, windows.WinBuiltinAdministratorsSid)
+}
+
+// restrict gives the current user and others, and nobody else, access to the file.
+func restrict(path string, others ...windows.WELL_KNOWN_SID_TYPE) error {
 	user, err := windows.GetCurrentProcessToken().GetTokenUser()
 	if err != nil {
 		return err
 	}
-	system, err := windows.CreateWellKnownSid(windows.WinLocalSystemSid)
-	if err != nil {
-		return err
-	}
 	sids := []*windows.SID{user.User.Sid}
-	if !user.User.Sid.Equals(system) {
-		sids = append(sids, system)
+	for _, other := range others {
+		sid, err := windows.CreateWellKnownSid(other)
+		if err != nil {
+			return err
+		}
+		// The current user may be SYSTEM.
+		if !slices.ContainsFunc(sids, sid.Equals) {
+			sids = append(sids, sid)
+		}
 	}
 	var entries []windows.EXPLICIT_ACCESS
 	for _, sid := range sids {

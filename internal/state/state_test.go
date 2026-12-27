@@ -1,0 +1,104 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package state
+
+import (
+	"os"
+	"path/filepath"
+	"reflect"
+	"regexp"
+	"runtime"
+	"testing"
+	"time"
+)
+
+func load(t *testing.T, path string) *State {
+	t.Helper()
+	s, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func TestMissingFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.json")
+	s := load(t, path)
+	if !regexp.MustCompile("^[0-9a-f]{32}$").MatchString(s.MachineID) {
+		t.Errorf("machine ID %q", s.MachineID)
+	}
+	if other := load(t, path); other.MachineID == s.MachineID {
+		t.Error("two machines got the same ID")
+	}
+	if s.Folders == nil || s.Problems == nil {
+		t.Error("a map is nil")
+	}
+	want := &State{MachineID: s.MachineID, Folders: map[string]FolderState{}, Problems: map[string]Problem{}}
+	if !reflect.DeepEqual(s, want) {
+		t.Errorf("state %+v is not empty", s)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Errorf("Load wrote the file: %v", err)
+	}
+}
+
+func TestSaveAndLoad(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "folder", "state.json")
+	at := time.Date(2026, 12, 27, 10, 0, 0, 123, time.UTC)
+	s := &State{
+		MachineID:         "0123456789abcdef0123456789abcdef",
+		RecoveryConfirmed: true,
+		Folders: map[string]FolderState{"/data/My Folder": {
+			LastSuccess: at, LastAttempt: at.Add(time.Hour),
+			FailingFiles: map[string]time.Time{"/data/My Folder/æ": at},
+		}},
+		LastForget: at, LastPrune: at.Add(1), LastTrial: at.Add(2),
+		CleanupPaused: true,
+		Problems:      map[string]Problem{"trial": {Since: at, MailedAt: at.Add(3), Text: "damaged"}},
+	}
+	if err := s.Save(path); err != nil {
+		t.Fatal(err)
+	}
+	if got := load(t, path); !reflect.DeepEqual(got, s) {
+		t.Errorf("loaded %+v, want %+v", got, s)
+	}
+	if info, err := os.Stat(path); err != nil {
+		t.Error(err)
+	} else if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
+		t.Errorf("mode %v, want 0600", info.Mode())
+	}
+}
+
+func TestLoadMakesMaps(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.json")
+	if err := (&State{MachineID: "a"}).Save(path); err != nil {
+		t.Fatal(err)
+	}
+	if s := load(t, path); s.Folders == nil || s.Problems == nil {
+		t.Error("a map is nil")
+	}
+}
+
+func TestStateSurvivesDamage(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.json")
+	if err := load(t, path).Save(path); err != nil {
+		t.Fatal(err)
+	}
+	whole, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, content := range map[string]string{
+		"cut off":       string(whole[:len(whole)/2]),
+		"empty":         "",
+		"no machine ID": "{}",
+		"null":          "null",
+	} {
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if s, err := Load(path); err == nil {
+			t.Errorf("%s: loaded %+v", name, s)
+		}
+	}
+}

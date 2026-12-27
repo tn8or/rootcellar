@@ -24,6 +24,7 @@ import (
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/knownhosts"
 
+	"github.com/tn8or/rootcellar/internal/atomicfile"
 	"github.com/tn8or/rootcellar/internal/config"
 )
 
@@ -221,35 +222,8 @@ func (f Files) path(name string) string {
 }
 
 // write replaces the file name in Dir with one that only we can read.
-func (f Files) write(name string, data []byte) (err error) {
-	if err := os.MkdirAll(f.Dir, 0o700); err != nil {
-		return err
-	}
-	// CreateTemp makes the file with mode 0600.
-	tmp, err := os.CreateTemp(f.Dir, name+".*")
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if err != nil {
-			tmp.Close()
-			os.Remove(tmp.Name())
-		}
-	}()
-	// Restricted while still empty, so that others can never read it.
-	if err := restrict(tmp.Name()); err != nil {
-		return err
-	}
-	if _, err := tmp.Write(data); err != nil {
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), f.path(name))
+func (f Files) write(name string, data []byte) error {
+	return atomicfile.Write(f.path(name), data, atomicfile.UserOnly)
 }
 
 // knownHost is how known_hosts names a server: host, or [host]:port.
