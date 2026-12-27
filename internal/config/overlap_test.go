@@ -30,13 +30,13 @@ func TestTargetOverlap(t *testing.T) {
 	}
 	for target, refused := range tests {
 		c := &Config{Target: Target{Path: target}, Folders: []Folder{{Path: folder}}}
-		err := c.checkOverlap()
+		err := c.CheckOverlap()
 		if (err != nil) != refused || err != nil && !strings.Contains(err.Error(), folder) {
 			t.Errorf("target %s: %v, want refused %v", target, err, refused)
 		}
 	}
 	c := &Config{Target: Target{Host: "example.com", Path: folder}, Folders: []Folder{{Path: folder}}}
-	if err := c.checkOverlap(); err != nil {
+	if err := c.CheckOverlap(); err != nil {
 		t.Errorf("a path on a server: %v", err)
 	}
 }

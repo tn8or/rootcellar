@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
 
-//go:build !darwin
-
 package secrets
 
 import (
@@ -18,8 +16,8 @@ import (
 // say how the content is encrypted on each system.
 type fileStore struct{ dir string }
 
-// Default returns this system's store, with its files in dir.
-func Default(dir string) Store { return fileStore{dir} }
+// InFolder returns a store with its files in dir, on every system.
+func InFolder(dir string) Store { return fileStore{dir} }
 
 func (f fileStore) path(name string) string { return filepath.Join(f.dir, name) }
 

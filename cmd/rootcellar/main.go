@@ -26,12 +26,19 @@ func newProgram() cli.Program {
 	}
 	return cli.Program{
 		In: os.Stdin, Out: os.Stdout, Err: os.Stderr, Version: version,
-		Secrets: secrets.Default,
+		Secrets: secretStore,
 		Restic:  bundle.Ensure,
 		Mail: func(cfg config.Alert, password func() (string, error)) alert.Mailer {
 			return alert.SMTP{Cfg: cfg, Password: password}
 		},
 	}
+}
+
+func secretStore(dir string, inFolder bool) secrets.Store {
+	if inFolder {
+		return secrets.InFolder(dir)
+	}
+	return secrets.Default(dir)
 }
 
 // start runs the program until it is done or asked to stop. A second signal ends it

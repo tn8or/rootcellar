@@ -90,3 +90,16 @@ func TestTimeout(t *testing.T) {
 		}
 	}
 }
+
+func TestInFolderUsesNoKeychain(t *testing.T) {
+	old := securityTool
+	t.Cleanup(func() { securityTool = old })
+	securityTool = filepath.Join(t.TempDir(), "missing")
+
+	s := InFolder(t.TempDir())
+	set(t, s, RepoKey, "secret")
+	want(t, s, RepoKey, "secret")
+	if err := s.Delete(RepoKey); err != nil {
+		t.Error(err)
+	}
+}

@@ -63,12 +63,17 @@ func (c *call) loadConfig() (*session, error) {
 	} else if err != nil {
 		return nil, err
 	}
+	return c.newSession(cfg)
+}
+
+// newSession returns a session with cfg and an empty state.
+func (c *call) newSession(cfg *config.Config) (*session, error) {
 	version := cfg.Fingerprint()
 	if err := leaveOut(cfg, string(c.dir)); err != nil {
 		return nil, err
 	}
 	return &session{call: c, cfg: cfg, version: version, state: &state.State{},
-		secrets: c.Secrets(c.dir.Secrets()), ssh: sshconf.Files{Dir: c.dir.SSH()}}, nil
+		secrets: c.Secrets(c.dir.Secrets(), c.dataDir != ""), ssh: sshconf.Files{Dir: c.dir.SSH()}}, nil
 }
 
 // load reads the configuration and the state. A command that changes the state must
@@ -216,7 +221,7 @@ func (s *session) noMail() string {
 		case err != nil && !errors.Is(err, secrets.ErrNotFound):
 			return fmt.Sprintf("The password for the mail server cannot be read, so nobody will be told when a backup fails: %v", err)
 		case password == "":
-			return `The password for the mail server is not stored, so no mail can be sent and nobody will be told when a backup fails. Run "rootcellar setup --mail-password".`
+			return `The password for the mail server is not stored, so no mail can be sent and nobody will be told when a backup fails. To store it, run: ` + s.command("setup --mail-password")
 		}
 		return ""
 	}

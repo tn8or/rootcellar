@@ -39,6 +39,8 @@ func TestUsage(t *testing.T) {
 		{"restore latest x", 2, "--to"},
 		{"snapshots", 2, "<folder>"},
 		{"help", 0, "resume-cleanup"},
+		{"export", 2, "export <file>"},
+		{"import a b", 2, "import <file>"},
 		{"help restore", 0, "restore <snapshot> <path>"},
 		{"help nothing", 2, `"nothing"`},
 		{"help restore check", 2, "help [<command>]"},
@@ -80,6 +82,32 @@ func TestFlagsAnywhere(t *testing.T) {
 			t.Errorf("%q: %v", args, err)
 		} else if got.to != "x" || string(got.dir) != dir || !slices.Equal(got.args, []string{"a", "-b"}) {
 			t.Errorf("%q: to %q, folder %q, arguments %q", args, got.to, got.dir, got.args)
+		}
+	}
+}
+
+func TestCommandText(t *testing.T) {
+	for folder, want := range map[string]string{
+		"":               "rootcellar run",
+		"/data/anna-1.x": "rootcellar run --data-dir /data/anna-1.x",
+		"/data/bo's $x":  `rootcellar run --data-dir '/data/bo'\''s $x'`,
+		"/data/a;b":      "rootcellar run --data-dir '/data/a;b'",
+	} {
+		if runtime.GOOS == "windows" {
+			want = strings.NewReplacer("'/", `"/`, `'\''`, "'").Replace(want)
+			if strings.HasSuffix(want, "'") {
+				want = want[:len(want)-1] + `"`
+			}
+		}
+		c := &call{options: options{dataDir: folder}}
+		if got := c.command("run"); got != want {
+			t.Errorf("%q: %s, want %s", folder, got, want)
+		}
+	}
+	if runtime.GOOS == "windows" {
+		c := &call{options: options{dataDir: `C:\Users\bo`}}
+		if got := c.command("run"); got != `rootcellar run --data-dir C:\Users\bo` {
+			t.Error(got)
 		}
 	}
 }

@@ -77,24 +77,26 @@ const (
 // file is the layout of the YAML file, before validation.
 type file struct {
 	Target    string   `yaml:"target"`
-	Exclude   []string `yaml:"exclude"`
+	Exclude   []string `yaml:"exclude,omitempty"`
 	Retention struct {
-		KeepAll     string `yaml:"keep_all"`
-		KeepMonthly *int   `yaml:"keep_monthly"`
-	} `yaml:"retention"`
-	Folders []struct {
-		Path    yaml.Node `yaml:"path"`
-		Every   string    `yaml:"every"`
-		Exclude []string  `yaml:"exclude"`
-	} `yaml:"folders"`
-	Alert struct {
-		NoSuccessFor string `yaml:"no_success_for"`
-		MailTo       string `yaml:"mail_to"`
-		MailFrom     string `yaml:"mail_from"`
-		SMTPHost     string `yaml:"smtp_host"`
-		SMTPPort     int    `yaml:"smtp_port"`
-		SMTPUser     string `yaml:"smtp_user"`
-	} `yaml:"alert"`
+		KeepAll     string `yaml:"keep_all,omitempty"`
+		KeepMonthly *int   `yaml:"keep_monthly,omitempty"`
+	} `yaml:"retention,omitempty"`
+	Folders []folder `yaml:"folders"`
+	Alert   struct {
+		NoSuccessFor string `yaml:"no_success_for,omitempty"`
+		MailTo       string `yaml:"mail_to,omitempty"`
+		MailFrom     string `yaml:"mail_from,omitempty"`
+		SMTPHost     string `yaml:"smtp_host,omitempty"`
+		SMTPPort     int    `yaml:"smtp_port,omitempty"`
+		SMTPUser     string `yaml:"smtp_user,omitempty"`
+	} `yaml:"alert,omitempty"`
+}
+
+type folder struct {
+	Path    yaml.Node `yaml:"path"`
+	Every   string    `yaml:"every,omitempty"`
+	Exclude []string  `yaml:"exclude,omitempty"`
 }
 
 // Load reads the configuration file at path, and refuses a target that overlaps with
@@ -110,7 +112,7 @@ func Load(path string) (*Config, error) {
 	}
 	c, err := Parse(b, home)
 	if err == nil {
-		err = c.checkOverlap()
+		err = c.CheckOverlap()
 	}
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
@@ -121,12 +123,9 @@ func Load(path string) (*Config, error) {
 // Parse validates the configuration in b. A leading "~/" in a path means home, and
 // so does "~" as the path of a folder.
 func Parse(b []byte, home string) (*Config, error) {
-	var f file
-	dec := yaml.NewDecoder(bytes.NewReader(b))
-	dec.KnownFields(true)
-	// An empty file gives io.EOF, and is then reported as a missing target.
-	if err := dec.Decode(&f); err != nil && !errors.Is(err, io.EOF) {
-		return nil, explain(err)
+	f, err := decode(b)
+	if err != nil {
+		return nil, err
 	}
 
 	c := &Config{
@@ -139,7 +138,6 @@ func Parse(b []byte, home string) (*Config, error) {
 			SMTPUser: f.Alert.SMTPUser,
 		},
 	}
-	var err error
 	if c.Target, err = parseTarget(f.Target, home); err != nil {
 		return nil, fmt.Errorf("target: %w", err)
 	}
@@ -216,6 +214,17 @@ func Parse(b []byte, home string) (*Config, error) {
 	return c, nil
 }
 
+func decode(b []byte) (file, error) {
+	var f file
+	dec := yaml.NewDecoder(bytes.NewReader(b))
+	dec.KnownFields(true)
+	// An empty file gives io.EOF, and is then reported as a missing target.
+	if err := dec.Decode(&f); err != nil && !errors.Is(err, io.EOF) {
+		return file{}, explain(err)
+	}
+	return f, nil
+}
+
 var unknownSetting = regexp.MustCompile(`^(line \d+: )field (.*) not found in type (?s:.*)$`)
 
 // explain writes what is wrong with the YAML for someone who does not know our types.
@@ -273,7 +282,7 @@ func parseTarget(s, home string) (Target, error) {
 	if s == "" {
 		return Target{}, errors.New("missing")
 	}
-	if !strings.Contains(s, "://") {
+	if !isURL(s) {
 		path := ExpandHome(s, home)
 		// A UNC path is only absolute on Windows. Elsewhere it names a local
 		// file, so it must not pass.
@@ -319,6 +328,9 @@ func parseTarget(s, home string) (Target, error) {
 	}
 	return t, nil
 }
+
+// isURL tells whether a target is a URL, and not a path.
+func isURL(target string) bool { return strings.Contains(target, "://") }
 
 func safeForSSHConfig(s string) bool {
 	return !strings.HasPrefix(s, "-") && !strings.ContainsFunc(s, func(r rune) bool {

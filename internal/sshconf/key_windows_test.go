@@ -12,10 +12,22 @@ import (
 )
 
 func TestKeyAccessList(t *testing.T) {
-	f := Files{Dir: t.TempDir()}
-	if _, err := f.EnsureKey(); err != nil {
+	made, set := Files{Dir: t.TempDir()}, Files{Dir: t.TempDir()}
+	if _, err := made.EnsureKey(); err != nil {
 		t.Fatal(err)
 	}
+	key, err := made.PrivateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := set.SetPrivateKey(key); err != nil {
+		t.Fatal(err)
+	}
+	t.Run("made", func(t *testing.T) { testAccessList(t, made) })
+	t.Run("set", func(t *testing.T) { testAccessList(t, set) })
+}
+
+func testAccessList(t *testing.T, f Files) {
 	sd, err := windows.GetNamedSecurityInfo(filepath.Join(f.Dir, keyFile), windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
 	if err != nil {
 		t.Fatal(err)

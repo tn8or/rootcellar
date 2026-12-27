@@ -8,9 +8,9 @@ import (
 	"github.com/tn8or/rootcellar/internal/paths"
 )
 
-// checkOverlap refuses a local target in a folder that is backed up, as each backup
+// CheckOverlap refuses a local target in a folder that is backed up, as each backup
 // would then hold the ones before, and the other way around.
-func (c *Config) checkOverlap() error {
+func (c *Config) CheckOverlap() error {
 	if c.Target.Host != "" {
 		return nil
 	}

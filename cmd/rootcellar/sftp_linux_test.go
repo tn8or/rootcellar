@@ -3,6 +3,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/user"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/tn8or/rootcellar/internal/sshconf"
 	"github.com/tn8or/rootcellar/internal/sshtest"
+	"github.com/tn8or/rootcellar/internal/transfer"
 )
 
 func TestEndToEndSFTP(t *testing.T) {
@@ -76,4 +78,65 @@ func TestEndToEndSFTP(t *testing.T) {
 	if strings.Contains(output, "cut short") {
 		t.Errorf("without a connection:\n%s", output)
 	}
+}
+
+func TestExportImportSFTP(t *testing.T) {
+	w := newPreparer(t)
+	server := sshtest.Start(t)
+	me, err := user.Current()
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.configure(fmt.Sprintf("target: sftp://%s@127.0.0.1:%d/backup\nfolders: [{path: ~/Documents}]\n", me.Username, server.Port))
+	publicKey := regexp.MustCompile(`ssh-ed25519 \S+`)
+	allowed := ""
+	w.onAnswer = func(question string) {
+		if key := publicKey.FindString(question); key != "" {
+			allowed = key + "\n"
+			w.write(server.AuthorizedKeys, allowed)
+		}
+	}
+	w.answers = []string{"", "yes"}
+	w.setUp()
+	w.onAnswer = nil
+	file, password := w.export()
+
+	w.moveTo("bo")
+	letter := filepath.Join(w.docs, "letter")
+	w.write(letter, "dear me")
+	w.write(server.AuthorizedKeys, "")
+	w.answers = []string{password}
+	w.want(1, []string{"import", file}, "The setup is in place", "not finished", "list of allowed keys", "import the same file again")
+	w.write(server.AuthorizedKeys, allowed)
+	w.answers = []string{password}
+	output := w.want(0, []string{"import", file}, "It works")
+	if strings.Contains(output, "fingerprint") || strings.Contains(output, "ssh-ed25519") || strings.Contains(output, "Enter") {
+		t.Errorf("import asks about SSH:\n%s", output)
+	}
+	w.want(0, words("backup"), "1 new")
+	restored := filepath.Join(w.dir, "restored")
+	w.want(0, []string{"restore", "latest", letter, "--to", restored})
+	w.wantFile(filepath.Join(restored, "letter"), "dear me")
+
+	// Of a file that is no longer valid, nothing is left, but what was there is.
+	sealed, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, err := transfer.Open(sealed, password)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old.RepoKey = "revoked"
+	file, password = w.seal(old)
+	w.moveTo("eve")
+	if err := errors.Join(w.data.Create(), os.Mkdir(w.data.SSH(), 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	known := filepath.Join(w.data.SSH(), "known_hosts")
+	w.write(known, "example.com "+old.HostKey+"\n")
+	w.answers = []string{password}
+	w.want(1, []string{"import", file}, "no longer valid")
+	w.wantFile(known, "example.com "+old.HostKey+"\n")
+	wantGone(t, filepath.Join(w.data.SSH(), "id_ed25519"))
 }
