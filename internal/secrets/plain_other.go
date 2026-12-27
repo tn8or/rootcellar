@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: MPL-2.0
 
-//go:build !darwin && !windows
+//go:build !windows
 
 package secrets
 
-// Rootcellar supports macOS and Windows only. Elsewhere, such as on Linux, the
-// secrets are in plain text in files with mode 0600. That is for development and
-// tests only.
+// Outside Windows, the secrets in files are in plain text with mode 0600. On macOS that
+// is only for InFolder. Other systems, such as Linux, are for development and tests.
 
 func protect(b []byte) ([]byte, error)   { return b, nil }
 func unprotect(b []byte) ([]byte, error) { return b, nil }

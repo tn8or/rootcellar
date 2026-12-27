@@ -27,7 +27,11 @@ func set(t *testing.T, s Store, name, value string) {
 func unmistakable() string { return rand.Text() }
 
 func TestStoreRoundTrip(t *testing.T) {
-	s := testStore(t)
+	t.Run("default", func(t *testing.T) { testRoundTrip(t, testStore(t)) })
+	t.Run("in folder", func(t *testing.T) { testRoundTrip(t, InFolder(t.TempDir())) })
+}
+
+func testRoundTrip(t *testing.T, s Store) {
 	if _, err := s.Get(RepoKey); !errors.Is(err, ErrNotFound) {
 		t.Errorf("Get before Set: %v, want ErrNotFound", err)
 	}

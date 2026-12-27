@@ -87,6 +87,70 @@ func TestEnsureKeyKeepsDamagedKey(t *testing.T) {
 	}
 }
 
+func TestSetPrivateKey(t *testing.T) {
+	from := Files{Dir: t.TempDir()}
+	if key, err := from.PrivateKey(); err == nil {
+		t.Errorf("PrivateKey without a key: %q", key)
+	}
+	public, err := from.EnsureKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := from.PrivateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	to := Files{Dir: filepath.Join(t.TempDir(), "new")}
+	path := filepath.Join(to.Dir, keyFile)
+	for _, when := range []string{"first", "again"} {
+		if err := to.SetPrivateKey(key); err != nil {
+			t.Fatalf("%s: %v", when, err)
+		}
+		if got, err := to.EnsureKey(); err != nil || got != public {
+			t.Errorf("%s: public key %q, %v, want %q", when, got, err, public)
+		}
+		if info, err := os.Stat(path); err != nil {
+			t.Error(err)
+		} else if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
+			t.Errorf("%s: mode %v, want 0600", when, info.Mode())
+		}
+	}
+
+	other := Files{Dir: t.TempDir()}
+	if _, err := other.EnsureKey(); err != nil {
+		t.Fatal(err)
+	}
+	otherKey, err := other.PrivateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, refused := range map[string]string{"another key": otherKey, "no key": "", "damaged": key[:len(key)/2]} {
+		if err := to.SetPrivateKey(refused); err == nil {
+			t.Errorf("%s: no error", name)
+		}
+		if got := read(t, path); got != key {
+			t.Errorf("%s: the key was replaced", name)
+		}
+	}
+
+	empty := Files{Dir: t.TempDir()}
+	if err := empty.SetPrivateKey("damaged"); err == nil {
+		t.Error("a damaged key: no error")
+	}
+	if entries, err := os.ReadDir(empty.Dir); err != nil || len(entries) != 0 {
+		t.Errorf("a damaged key left %v, %v", entries, err)
+	}
+
+	// A key that cannot be read may still be somebody's only one.
+	if err := os.WriteFile(path, []byte("damaged"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := to.SetPrivateKey(key); err == nil || read(t, path) != "damaged" {
+		t.Errorf("a damaged key that is there was replaced, error %v", err)
+	}
+}
+
 // serve accepts connections and hands each to handle.
 func serve(t *testing.T, handle func(net.Conn)) (port int) {
 	t.Helper()

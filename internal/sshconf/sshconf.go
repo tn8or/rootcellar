@@ -97,6 +97,31 @@ func (f Files) newKey() ([]byte, error) {
 	return b, f.write(keyFile, b)
 }
 
+// PrivateKey returns the private key as SetPrivateKey takes it. There must be one.
+func (f Files) PrivateKey() (pem string, err error) {
+	b, err := os.ReadFile(f.path(keyFile))
+	return string(b), err
+}
+
+// SetPrivateKey puts a key from PrivateKey in place. It never replaces another key.
+func (f Files) SetPrivateKey(pem string) error {
+	key, err := ssh.ParsePrivateKey([]byte(pem))
+	if err != nil {
+		return fmt.Errorf("the new SSH key: %w", err)
+	}
+	if _, err := os.Stat(f.path(keyFile)); errors.Is(err, fs.ErrNotExist) {
+		return f.write(keyFile, []byte(pem))
+	}
+	there, err := f.EnsureKey()
+	if err != nil {
+		return err
+	}
+	if there != publicLine(key.PublicKey()) {
+		return fmt.Errorf("there is another SSH key in %s", f.path(keyFile))
+	}
+	return nil
+}
+
 // protectKey keeps other users from the private key, if there is one. ssh does not use
 // a key that they can read, and the server then seems to reject the login. On Windows
 // the mode says nothing.

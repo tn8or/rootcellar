@@ -10,11 +10,9 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"regexp"
 	"slices"
-	"strings"
-	"unicode"
 
+	"github.com/tn8or/rootcellar/internal/code"
 	"github.com/tn8or/rootcellar/internal/restic"
 	"github.com/tn8or/rootcellar/internal/secrets"
 	"github.com/tn8or/rootcellar/internal/state"
@@ -27,11 +25,7 @@ const (
 	dailyUser    = "daily"
 )
 
-const (
-	base32     = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
-	codeLength = 28 // characters without dashes, of 5 bits each
-	groupSize  = 4
-)
+var recoveryCode = code.Format{Groups: 7}
 
 // Setup prepares a machine for backups. An interrupted step is finished by
 // running it again.
@@ -48,43 +42,12 @@ type Setup struct {
 
 // NewRecoveryCode returns 140 random bits as 7 groups of 4 characters. The code
 // is a restic password as it is, dashes included.
-func NewRecoveryCode() string {
-	b := make([]byte, codeLength)
-	rand.Read(b) // never fails
-	for i := range b {
-		// 256 is a multiple of 32, so every character is equally likely.
-		b[i] = base32[int(b[i])%len(base32)]
-	}
-	return group(string(b))
-}
-
-func group(code string) string {
-	var groups []string
-	for g := range slices.Chunk([]byte(code), groupSize) {
-		groups = append(groups, string(g))
-	}
-	return strings.Join(groups, "-")
-}
-
-var bareCode = regexp.MustCompile(fmt.Sprintf("^[%s]{%d}$", base32, codeLength))
+func NewRecoveryCode() string { return recoveryCode.New() }
 
 // NormalizeCode returns a typed or pasted code as NewRecoveryCode wrote it.
 // Letter case, white space and dashes of any kind do not matter. What cannot be
 // a code is returned without surrounding white space, and opens nothing.
-func NormalizeCode(input string) string {
-	bare := strings.Map(func(r rune) rune {
-		// Cf has the soft hyphen and characters without width. The minus sign
-		// is not among the dashes.
-		if unicode.IsSpace(r) || unicode.In(r, unicode.Pd, unicode.Cf) || r == '\u2212' {
-			return -1
-		}
-		return unicode.ToUpper(r)
-	}, input)
-	if !bareCode.MatchString(bare) {
-		return strings.TrimSpace(input)
-	}
-	return group(bare)
-}
+func NormalizeCode(input string) string { return recoveryCode.Normalize(input) }
 
 // Begin makes the repository if there is none, and a new recovery code. An
 // earlier code that is confirmed keeps working until Confirm has got the new one,

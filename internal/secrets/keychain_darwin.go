@@ -39,7 +39,7 @@ type keychain struct {
 	path string // the keychain file; empty means the user's default keychain
 }
 
-// Default returns this system's store. It keeps nothing in dir.
+// Default returns this system's store, the Keychain. It keeps nothing in dir.
 func Default(dir string) Store { return keychain{} }
 
 func (k keychain) Get(name string) (string, error) {
