@@ -24,6 +24,7 @@ type job struct {
 	lastSuccess, noSuccessSince time.Time
 	failures                    state.Failures
 	paused                      bool
+	failing                     bool // for upkeep: the newest attempt ended with a failure
 }
 
 // jobs returns the backup of each folder, then the upkeep.
@@ -35,12 +36,13 @@ func (a *Alerter) jobs() []job {
 			limit += f.Every
 		}
 		s := a.State.Folders[f.Path]
-		jobs = append(jobs, job{staleProblem + f.Path, limit, s.LastSuccess, s.NoSuccessSince, s.Failures, false})
+		jobs = append(jobs, job{staleProblem + f.Path, limit, s.LastSuccess, s.NoSuccessSince, s.Failures, false, false})
 	}
 	for _, u := range engine.UpkeepOf(a.State) {
 		paused := a.State.CleanupPaused && (u.Name == engine.ForgetJob || u.Name == engine.PruneJob)
 		jobs = append(jobs, job{
 			overdueProblem + u.Name, u.Every + a.Cfg.NoSuccessFor, u.State.LastSuccess, u.State.NoSuccessSince, u.State.Failures, paused,
+			u.State.Failures.Kind != "" && !u.State.LastAttempt.After(u.State.Failures.At),
 		})
 	}
 	return jobs
@@ -88,7 +90,7 @@ func (a *Alerter) dueOverdue(now time.Time) []notice {
 			a.store(j.key, p)
 		}
 		reason := a.reason(j)
-		if a.told(reason, now) {
+		if a.told(j, reason, now) {
 			// When the reason goes away, the job needs time to catch up too.
 			p.Running = a.State.Running
 			a.store(j.key, p)
@@ -124,21 +126,24 @@ func (a *Alerter) reason(j job) string {
 	return ""
 }
 
-// told tells whether the user knows the reason: from a mail at once, which may be
-// this one, or from one about another folder that was sent while a shared problem
-// was open. The first only counts for a while. The user may have solved it since,
-// without a backup that shows it, and otherwise needs a reminder.
-func (a *Alerter) told(reason string, now time.Time) bool {
+// told tells whether the user knows the reason why a job has no success: from a mail at
+// once, which may be this one, or from one about another folder that was sent while a
+// shared problem was open. Both only count for a while. The reason may have gone away
+// since, without a success that shows it. Only upkeep that still fails for the same
+// reason stays silent, as the mail about the folder says what matters.
+func (a *Alerter) told(late job, reason string, now time.Time) bool {
 	p, ok := a.State.Problems[reason]
 	if !ok {
 		return false
 	}
-	if explain(reason, p.Kind).atOnce && (p.MailedAt.IsZero() || now.Sub(p.MailedAt) < a.Cfg.NoSuccessFor) {
+	recent := func(mailed time.Time) bool { return now.Sub(mailed) < a.Cfg.NoSuccessFor }
+	if explain(reason, p.Kind).atOnce && (p.MailedAt.IsZero() || recent(p.MailedAt)) {
 		return true
 	}
 	return slices.Contains(shared, reason) && slices.ContainsFunc(a.jobs(), func(j job) bool {
-		other := a.State.Problems[j.key]
-		return folderOf(j.key) != "" && !other.MailedAt.IsZero() && !other.MailedAt.Before(p.Since) && a.reason(j) == reason
+		mailed := a.State.Problems[j.key].MailedAt
+		return folderOf(j.key) != "" && !mailed.IsZero() && !mailed.Before(p.Since) &&
+			(recent(mailed) || late.failing) && a.reason(j) == reason
 	})
 }
 

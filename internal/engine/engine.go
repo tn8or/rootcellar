@@ -522,7 +522,7 @@ func (p *pass) failed(f *state.Failures, job string, err error) {
 			f.Problems = with(f.Problems, problem)
 		}
 	}
-	f.Newest, f.Kind, f.Text = problem, kind.String(), err.Error()
+	f.Newest, f.Kind, f.Text, f.At = problem, kind.String(), err.Error(), p.now()
 	if problem == "" {
 		return
 	}

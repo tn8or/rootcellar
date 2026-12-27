@@ -81,7 +81,7 @@ One mail per problem, and one when it is solved. A problem that comes back is a 
 The mails about a missing success follow from the saved state, not from single failures, so one folder that never gets through is not hidden by others that do:
 
 - The computer must also have run for an hour in total since the time was up. A laptop that was closed for weeks can back up before it complains, and one that is only open for minutes a day still gets the mail.
-- They wait while the user knows the reason: a problem that was mailed at once is open, for at most `no_success_for` after that mail, or another folder was mailed about while the target or the local disk had the same problem. The hour then starts over.
+- They wait while the user knows the reason: a problem that was mailed at once is open, or another folder was mailed about while the target, the repository or the local disk had the same problem. That counts for `no_success_for` after the mail, and longer only for upkeep that still fails for the same reason. The hour then starts over.
 - The engine adds up the running time and sends mail every minute, also while a backup runs.
 
 Mail goes through ordinary SMTP with a separate account. If it cannot be sent, the tray icon shows the failure and the app tries again.

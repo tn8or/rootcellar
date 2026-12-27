@@ -166,6 +166,25 @@ func TestNoSuccessSince(t *testing.T) {
 	want(b.saved().Check.NoSuccessSince, start.Add(30*time.Minute))
 }
 
+// An attempt that was stopped is newer than the last failure.
+func TestTimeOfFailure(t *testing.T) {
+	b := newBench(t, every4h("/a")).succeeded("/a").maintained()
+	b.State.LastPrune = time.Time{}
+	b.repo.errs["prune"] = failure(restic.Offline)
+	b.repo.during = func(string) { b.now = b.now.Add(time.Minute) }
+	b.tick(0)
+	if s := b.saved().Prune; !s.Failures.At.Equal(start.Add(time.Minute)) || !s.LastAttempt.Equal(s.Failures.At) {
+		t.Errorf("failed: %+v", s)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	b.repo.during = func(string) { cancel() }
+	b.now = start.Add(time.Hour)
+	b.Tick(ctx)
+	if s := b.saved().Prune; !s.Failures.At.Equal(start.Add(time.Minute)) || !s.LastAttempt.Equal(b.now) {
+		t.Errorf("stopped: %+v", s)
+	}
+}
+
 func TestNewestFailure(t *testing.T) {
 	b := newBench(t, every4h("/a")).succeeded("/a")
 	b.State.Folders["/a"] = state.FolderState{LastSuccess: start.Add(-5 * time.Hour)}

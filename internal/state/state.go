@@ -66,12 +66,13 @@ type Operation struct {
 
 // Failures is about what has failed since the last success.
 type Failures struct {
-	Count    int      // without those from having no connection
-	Offline  int      // from having no connection, since the last other one
-	Problems []string // that a success solves
-	Newest   string   // what the last failure was reported as; empty if it was not
-	Kind     string   // of the last failure
-	Text     string   // its message
+	Count    int       // without those from having no connection
+	Offline  int       // from having no connection, since the last other one
+	Problems []string  // that a success solves
+	Newest   string    // what the last failure was reported as; empty if it was not
+	Kind     string    // of the last failure
+	Text     string    // its message
+	At       time.Time // when it was; before LastAttempt if a later attempt did not end
 }
 
 // Problem is something to send mail about.

@@ -390,7 +390,7 @@ func TestThreeDaysOffline(t *testing.T) {
 		m.on(day)
 		m.backup = func(context.Context, string) error { return broken(restic.Offline) }
 		m.upkeep = func(string) error { return broken(restic.Offline) }
-		m.on(6 * day)
+		m.on(4 * day)
 		if len(m.mails) != 1 {
 			t.Errorf("%d mails: %q", len(m.mails), m.mails)
 		}
@@ -512,5 +512,61 @@ func TestFullTargetDoesNotHideUpkeep(t *testing.T) {
 		}
 		m.on(60 * day)
 		m.want(storageFull, aStale, "unused space has not been freed for too long")
+	})
+}
+
+// One folder always finds the target full. That says nothing for ever about another
+// one, which worked and then is never completed.
+func TestMailAboutOtherFolderHoldsBackForAWhile(t *testing.T) {
+	for name, everyNight := range map[string]bool{"stopped every evening": true, "never ends": false} {
+		t.Run(name, func(t *testing.T) {
+			simulate(t, func(t *testing.T, m *machine) {
+				m.folders = append(m.folders, config.Folder{Path: folderB, Every: day})
+				works := true
+				m.backup = func(ctx context.Context, folder string) error {
+					switch {
+					case folder == folderA:
+						return broken(restic.TargetFull)
+					case works:
+						return nil
+					}
+					return takes(ctx, 100*day)
+				}
+				m.on(10 * day)
+				m.want(storageFull, aStale)
+				works = false
+				if !everyNight {
+					m.on(30 * day)
+				} else {
+					for range 30 {
+						m.on(8 * time.Hour)
+						time.Sleep(16 * time.Hour)
+					}
+				}
+				if len(m.mails) == 0 || !strings.Contains(m.mails[0].subject, bStale) {
+					t.Errorf("mails %q", m.mails)
+				}
+				for _, mail := range m.mails[min(1, len(m.mails)):] { // the upkeep has to wait for B
+					if strings.Contains(mail.subject, "the folder") {
+						t.Errorf("another mail %q", mail.subject)
+					}
+				}
+			})
+		})
+	}
+}
+
+func TestLongOutage(t *testing.T) {
+	simulate(t, func(t *testing.T, m *machine) {
+		m.folders = []config.Folder{{Path: folderA, Every: 4 * time.Hour}, {Path: folderB, Every: day},
+			{Path: "/c", Every: 12 * time.Hour}, {Path: "/weekly", Every: 7 * day}}
+		m.on(23 * time.Hour)
+		m.backup = func(context.Context, string) error { return broken(restic.Offline) }
+		m.upkeep = func(string) error { return broken(restic.Offline) }
+		m.on(5 * day)
+		m.want(bStale)
+		m.on(15 * day)
+		// Those that were held back share one. The last one is overdue much later.
+		m.want("2 folders have not been backed up for too long", `the folder "/weekly" has not been backed up for too long`)
 	})
 }
