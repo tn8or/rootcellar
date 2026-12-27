@@ -268,7 +268,7 @@ type Engine struct{ Cfg *config.Config; State *state.State; StatePath string; Re
 func (e *Engine) Due(now time.Time) []config.Folder  // longest overdue first
 func (e *Engine) Tick(ctx context.Context) error     // one pass: due backups, then cleanup, then trial
 func (e *Engine) Run(ctx context.Context) error      // Tick every minute until ctx ends, each followed by AfterTick
-func (e *Engine) ResumeCleanup() error               // after damage; reports it as solved
+func (e *Engine) ResumeCleanup(anyway bool) error    // after damage, if a check has read all data or anyway; reports it as solved
 func Trial(ctx context.Context, r Repo, pick func(n int) int, tmp string) error
 var ErrNotConfirmed error
 ```
