@@ -602,7 +602,7 @@ func TestMailErrorInStatus(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for version, asked := range map[string]int{"another": 0, cfg.Fingerprint(): 1} {
+	for asked, version := range []string{"another", cfg.Fingerprint()} { // the first gets no request
 		lock, err := w.data.Lock("run")
 		if err != nil {
 			t.Fatal(err)
@@ -770,7 +770,15 @@ func TestRestoreWithoutState(t *testing.T) {
 	w.want(1, restore("3"), "setup --join")
 	w.want(1, []string{"snapshots", w.docs}, "setup --join")
 	w.want(0, words("setup --join"), "Setup is done")
-	w.want(0, restore("3"))
+	// Each lost state gave the computer a new ID, so it looks like several.
+	w.want(1, restore("3"), "Nothing was restored", "another computer")
+	if _, err := os.Stat(filepath.Join(w.dir, "3")); err == nil {
+		t.Error("something was restored")
+	}
+	byID := restore("3")
+	byID[1] = shortID.FindString(w.want(0, []string{"snapshots", w.docs}))
+	w.want(0, byID, "1 file")
+	w.wantFile(filepath.Join(w.dir, "3", "a"), "a")
 	w.want(0, words("backup"))
 }
 
