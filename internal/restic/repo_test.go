@@ -328,7 +328,7 @@ func TestUnreadableFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(res.Unreadable) != 1 || !samePath(res.Unreadable[0].Path, secret) || res.Unreadable[0].Message == "" {
-		t.Errorf("unreadable %+v", res.Unreadable)
+		t.Errorf("result %+v, want one unreadable file", res)
 	}
 	find(t, list(t, r, res.SnapshotID), "/open.txt")
 }
@@ -339,11 +339,14 @@ func TestUnreadableRoot(t *testing.T) {
 	dir := t.TempDir()
 	src, link := filepath.Join(dir, "src"), filepath.Join(dir, "link")
 	write(t, src, "a.txt")
+	folders := []string{src, src + string(filepath.Separator)}
 	if err := os.Symlink(src, link); err != nil {
-		t.Skip("cannot make a symbolic link here:", err)
+		t.Log("not tested through a symbolic link:", err)
+	} else {
+		folders = append(folders, link)
 	}
 	lockOut(t, src)
-	for _, folder := range []string{src, src + string(filepath.Separator), link} {
+	for _, folder := range folders {
 		_, err := r.Backup(t.Context(), folder, nil)
 		wantError(t, err, SourceUnreadable)
 	}
