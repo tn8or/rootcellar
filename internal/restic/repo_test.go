@@ -64,12 +64,14 @@ func backupAt(t *testing.T, r *Repo, folder string, at time.Time) {
 }
 
 // backupAtAll makes a snapshot for each time. restic spends most of a second on
-// the password, so it runs several at once.
+// the password, so it runs several at once. The first one runs alone, as restic
+// can fail to read a new cache that another restic is still making.
 func backupAtAll(t *testing.T, r *Repo, folder string, times []time.Time) {
 	t.Helper()
+	backupAt(t, r, folder, times[0])
 	var wg sync.WaitGroup
 	slots := make(chan struct{}, runtime.NumCPU())
-	for _, at := range times {
+	for _, at := range times[1:] {
 		slots <- struct{}{}
 		wg.Go(func() {
 			defer func() { <-slots }()
