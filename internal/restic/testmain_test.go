@@ -86,6 +86,21 @@ func fake(mode string) int {
 	case "leak":
 		fmt.Fprintln(os.Stderr, "something about "+os.Getenv("RESTIC_PASSWORD"))
 		return 1
+	case "ssh-log", "ssh-log-long":
+		f, err := os.OpenFile(os.Getenv("ROOTCELLAR_FAKE_LOG"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+		if err != nil {
+			return 3
+		}
+		if mode == "ssh-log-long" {
+			fmt.Fprintf(f, "connection refused\n%s", strings.Repeat("Load key: no\r\n", 20000))
+		} else {
+			fmt.Fprintf(f, "saw %s\r\nu@h: Permission denied (publickey).\r\n", os.Getenv("RESTIC_PASSWORD"))
+		}
+		f.Close()
+		fallthrough
+	case "no-session":
+		fmt.Fprintln(os.Stderr, `{"message_type":"exit_error","code":1,"message":"Fatal: unable to start the sftp session"}`)
+		return 1
 	case "leak-ssh":
 		fmt.Fprintln(os.Stderr, "subprocess ssh: saw "+os.Getenv("RESTIC_PASSWORD"))
 		fmt.Fprintln(os.Stderr, `{"message_type":"exit_error","code":1,"message":"Fatal: no session"}`)

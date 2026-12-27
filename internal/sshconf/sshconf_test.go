@@ -289,9 +289,16 @@ func TestResticArgs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{`sftp.args=-F "` + filepath.ToSlash(f.Dir) + `/ssh_config"`}
+	want := []string{`sftp.args=-F "` + filepath.ToSlash(f.Dir) + `/ssh_config" -E "` + filepath.ToSlash(f.LogPath()) + `"`}
 	if !slices.Equal(fields, want) {
 		t.Errorf("got %q, want %q", fields, want)
+	}
+}
+
+func TestLogPath(t *testing.T) {
+	dir := t.TempDir()
+	if got, want := (Files{Dir: dir}).LogPath(), filepath.Join(dir, "ssh.log"); got != want {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }
 

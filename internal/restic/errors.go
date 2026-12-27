@@ -33,6 +33,9 @@ const (
 
 const sshLimit = 1 << 10
 
+// sshPrefix is how restic marks a line that ssh wrote to stderr.
+const sshPrefix = "subprocess ssh: "
+
 // Error is a failed restic run.
 type Error struct {
 	Kind     Kind
@@ -169,7 +172,7 @@ func sshLines(plain []string) string {
 	var kept []string
 	size := 0
 	for _, line := range slices.Backward(plain) {
-		if !strings.HasPrefix(line, "subprocess ssh: ") {
+		if !strings.HasPrefix(line, sshPrefix) {
 			continue
 		}
 		// A line is never cut, as that could leave part of a password.

@@ -34,6 +34,7 @@ type Runner struct {
 	Password string
 	CacheDir string   // empty means restic's default
 	SFTPArgs []string // options that come before the command; empty for local targets
+	SSHLog   string   // file that SFTPArgs make ssh log to; read when restic fails; empty if there is none
 }
 
 // Run runs restic and calls onLine, which may be nil, with each complete line of
@@ -42,6 +43,7 @@ type Runner struct {
 // stream arrive in order; the two streams may interleave in any way. A failure
 // is an *Error.
 func (r *Runner) Run(ctx context.Context, onLine func([]byte), args ...string) error {
+	oldLog := r.clearSSHLog()
 	cmd := exec.CommandContext(ctx, r.Bin, slices.Concat(r.SFTPArgs, args)...)
 	cmd.Env = r.env()
 	lines := &lineQueue{ready: make(chan struct{}, 1)}
@@ -85,7 +87,7 @@ func (r *Runner) Run(ctx context.Context, onLine func([]byte), args ...string) e
 			if text == "" && final == "" && waitErr != nil {
 				text = waitErr.Error()
 			}
-			return r.failure(ctx, code, final, text)
+			return r.failure(ctx, code, final, text+"\n"+r.readSSHLog(oldLog))
 		}
 	}
 }
@@ -133,6 +135,43 @@ func start(cmd *exec.Cmd, stdout, stderr io.Writer) (wait func() error, err erro
 		<-copied
 		return err
 	}, nil
+}
+
+// clearSSHLog removes the log of an earlier run. It returns the size of what it
+// could not remove, as on Windows an ssh that is still running holds the file.
+func (r *Runner) clearSSHLog() (left int64) {
+	if r.SSHLog == "" {
+		return 0
+	}
+	os.Remove(r.SSHLog)
+	if info, err := os.Stat(r.SSHLog); err == nil {
+		left = info.Size()
+	}
+	return left
+}
+
+// readSSHLog returns the end of what ssh logged after the first skip bytes. The
+// lines look like those that restic relays when ssh writes to stderr. restic may
+// exit before it has relayed them, but ssh logs before it lets go of restic.
+func (r *Runner) readSSHLog(skip int64) string {
+	if r.SSHLog == "" {
+		return ""
+	}
+	f, err := os.Open(r.SSHLog)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	if _, err := f.Seek(skip, io.SeekStart); err != nil {
+		return ""
+	}
+	log := &tail{limit: stderrLimit}
+	io.Copy(log, f)
+	var b strings.Builder
+	for line := range strings.Lines(log.String()) {
+		b.WriteString(sshPrefix + line)
+	}
+	return b.String()
 }
 
 func (r *Runner) failure(ctx context.Context, code int, stdout, stderr string) error {

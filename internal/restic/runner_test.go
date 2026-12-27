@@ -299,6 +299,43 @@ func TestRunNoPasswordInSSHLines(t *testing.T) {
 	}
 }
 
+func TestRunReadsSSHLog(t *testing.T) {
+	const final = "Fatal: unable to start the sftp session"
+	run := func(t *testing.T, mode, old string) *Error {
+		t.Helper()
+		log := filepath.Join(t.TempDir(), "ssh.log")
+		if old != "" {
+			if err := os.WriteFile(log, []byte(old), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		t.Setenv("ROOTCELLAR_FAKE_LOG", log)
+		r := fakeRunner(t, mode)
+		r.SSHLog = log
+		var e *Error
+		if !errors.As(r.Run(t.Context(), nil), &e) {
+			t.Fatal("want *Error")
+		}
+		return e
+	}
+
+	e := run(t, "ssh-log", "Host key verification failed.\n")
+	if want := final + "\nsubprocess ssh: saw ***\nsubprocess ssh: u@h: Permission denied (publickey)."; e.Kind != AuthRejected || e.Message != want {
+		t.Errorf("got kind %d, message %q", e.Kind, e.Message)
+	}
+	// ssh did not write this time, so an old message must not count.
+	if e := run(t, "no-session", "Host key verification failed.\n"); e.Kind != Unknown || e.Message != final {
+		t.Errorf("old log: got kind %d, message %q", e.Kind, e.Message)
+	}
+	if e := run(t, "no-session", ""); e.Kind != Unknown || e.Message != final {
+		t.Errorf("no log: got kind %d, message %q", e.Kind, e.Message)
+	}
+	// Only the end is read, like stderr.
+	if e := run(t, "ssh-log-long", ""); e.Kind != Unknown || len(e.Message) > len(final)+1100 || !strings.Contains(e.Message, "Load key") {
+		t.Errorf("long log: got kind %d, %d bytes", e.Kind, len(e.Message))
+	}
+}
+
 func TestRunPassesJSONFromStderr(t *testing.T) {
 	var out, errs int
 	for _, l := range output(t, fakeRunner(t, "both")) {
@@ -320,13 +357,10 @@ func TestRunBackupUnreadableFile(t *testing.T) {
 	r := realRunner(t)
 	src := t.TempDir()
 	file := filepath.Join(src, "connection lost.txt")
-	if err := os.WriteFile(file, []byte("x"), 0); err != nil {
+	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if f, err := os.Open(file); err == nil {
-		f.Close()
-		t.Skip("cannot make a file unreadable here (Windows, or running as root)")
-	}
+	lockOut(t, file)
 	if err := r.Run(context.Background(), nil, "init", "--json"); err != nil {
 		t.Fatal(err)
 	}

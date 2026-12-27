@@ -23,7 +23,7 @@ The final message can quote a path, so only the reason at its end says what went
 | Target full | 1 | `no space left on device` (on a tmpfs; a Storage Box quota may word it differently) |
 | Every source folder missing | 1 | `all source directories/files do not exist` |
 
-**All SSH failures share exit code 1 and the same final message.** Only the lines from `ssh` on stderr separate a rejected key from a missing network, so the engine must read stderr.
+**All SSH failures share exit code 1 and the same final message.** Only the lines from `ssh` on stderr separate a rejected key from a missing network, so the engine must read stderr. restic may exit before it has relayed those lines: under CPU load the reason was often lost. So ssh writes them to a file with `-E`, which the engine reads after restic has exited. `Connection closed by remote host` is then not written anywhere, but restic itself says `connection lost`.
 
 **An unreadable source folder still produces a snapshot.** When restic could not open the chosen folder itself, it saved an empty snapshot and exited with code 3, the same as for a single unreadable file. The engine must treat an error on the folder's own path as a failed backup. Each unreadable path is reported twice, with `"during":"scan"` and `"during":"archival"`.
 

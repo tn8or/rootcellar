@@ -32,6 +32,7 @@ const (
 	keyFile        = "id_ed25519"
 	knownHostsFile = "known_hosts"
 	configFile     = "ssh_config"
+	logFile        = "ssh.log"
 	hostAlias      = "rootcellar"
 )
 
@@ -192,15 +193,21 @@ func (f Files) pinnedAlgorithms(host string, port int) ([]string, error) {
 	return nil, fmt.Errorf("no host key is pinned for %s", name)
 }
 
-// ResticArgs returns the options that make restic use our ssh_config.
+// ResticArgs returns the options that make restic use our ssh_config, and ssh
+// write its messages to LogPath.
 func (f Files) ResticArgs() []string {
 	// restic reads the value of -o as CSV, and then splits it like a shell does.
 	var b strings.Builder
 	w := csv.NewWriter(&b)
 	// Writing to a strings.Builder cannot fail.
-	w.Write([]string{`sftp.args=-F "` + filepath.ToSlash(f.path(configFile)) + `"`})
+	w.Write([]string{`sftp.args=-F "` + filepath.ToSlash(f.path(configFile)) + `" -E "` + filepath.ToSlash(f.LogPath()) + `"`})
 	w.Flush()
 	return []string{"-o", strings.TrimSuffix(b.String(), "\n")}
+}
+
+// LogPath returns the file that ssh writes its messages to, for restic.Runner.
+func (f Files) LogPath() string {
+	return f.path(logFile)
 }
 
 // RepoURL returns the restic repository for t. A path on an SFTP server stays
