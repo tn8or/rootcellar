@@ -1,0 +1,274 @@
+// SPDX-License-Identifier: MPL-2.0
+
+// Package config reads and validates the YAML configuration file.
+package config
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"math"
+	"net/url"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"go.yaml.in/yaml/v3"
+)
+
+// Config is a validated configuration.
+type Config struct {
+	Target    Target
+	Exclude   []string // applies to every folder
+	Retention Retention
+	Folders   []Folder
+	Alert     Alert
+}
+
+// Target is where the backups go. Host == "" means a local or network path.
+type Target struct {
+	User, Host string
+	Port       int
+	Path       string // on an SFTP server, relative to the login folder unless it starts with "/"
+}
+
+// Retention says how long snapshots are kept.
+type Retention struct {
+	KeepAllDays, KeepMonthly int
+}
+
+// Folder is one folder to back up.
+type Folder struct {
+	Path    string
+	Every   time.Duration
+	Exclude []string // applies to this folder only
+}
+
+// Alert says when to send mail and how.
+type Alert struct {
+	NoSuccessFor               time.Duration
+	MailTo, MailFrom, SMTPHost string
+	SMTPUser                   string
+	SMTPPort                   int
+}
+
+const (
+	day = 24 * time.Hour
+
+	defaultKeepAll      = 90 * day
+	defaultKeepMonthly  = 12
+	defaultEvery        = day
+	defaultNoSuccessFor = 3 * day
+	defaultSFTPPort     = 22
+)
+
+// file is the layout of the YAML file, before validation.
+type file struct {
+	Target    string   `yaml:"target"`
+	Exclude   []string `yaml:"exclude"`
+	Retention struct {
+		KeepAll     string `yaml:"keep_all"`
+		KeepMonthly *int   `yaml:"keep_monthly"`
+	} `yaml:"retention"`
+	Folders []struct {
+		Path    string   `yaml:"path"`
+		Every   string   `yaml:"every"`
+		Exclude []string `yaml:"exclude"`
+	} `yaml:"folders"`
+	Alert struct {
+		NoSuccessFor string `yaml:"no_success_for"`
+		MailTo       string `yaml:"mail_to"`
+		MailFrom     string `yaml:"mail_from"`
+		SMTPHost     string `yaml:"smtp_host"`
+		SMTPPort     int    `yaml:"smtp_port"`
+		SMTPUser     string `yaml:"smtp_user"`
+	} `yaml:"alert"`
+}
+
+// Load reads the configuration file at path.
+func Load(path string) (*Config, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil, err
+	}
+	c, err := Parse(b, home)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	return c, nil
+}
+
+// Parse validates the configuration in b. A leading "~/" in a path means home.
+func Parse(b []byte, home string) (*Config, error) {
+	var f file
+	dec := yaml.NewDecoder(bytes.NewReader(b))
+	dec.KnownFields(true)
+	// An empty file gives io.EOF, and is then reported as a missing target.
+	if err := dec.Decode(&f); err != nil && !errors.Is(err, io.EOF) {
+		return nil, err
+	}
+
+	c := &Config{
+		Exclude: expandAll(f.Exclude, home),
+		Alert: Alert{
+			MailTo:   f.Alert.MailTo,
+			MailFrom: f.Alert.MailFrom,
+			SMTPHost: f.Alert.SMTPHost,
+			SMTPPort: f.Alert.SMTPPort,
+			SMTPUser: f.Alert.SMTPUser,
+		},
+	}
+	var err error
+	if c.Target, err = parseTarget(f.Target, home); err != nil {
+		return nil, fmt.Errorf("target: %w", err)
+	}
+
+	keepAll, err := parseDuration(f.Retention.KeepAll, defaultKeepAll)
+	if err != nil {
+		return nil, fmt.Errorf("retention.keep_all: %w", err)
+	}
+	if keepAll%day != 0 {
+		return nil, errors.New("retention.keep_all: must be whole days, such as 90d")
+	}
+	c.Retention = Retention{KeepAllDays: int(keepAll / day), KeepMonthly: defaultKeepMonthly}
+	if n := f.Retention.KeepMonthly; n != nil {
+		if *n < 0 {
+			return nil, errors.New("retention.keep_monthly: must not be negative")
+		}
+		c.Retention.KeepMonthly = *n
+	}
+
+	if len(f.Folders) == 0 {
+		return nil, errors.New("folders: at least one folder is needed")
+	}
+	seen := make(map[string]bool)
+	for i, in := range f.Folders {
+		path := expandHome(in.Path, home)
+		if !filepath.IsAbs(path) {
+			return nil, fmt.Errorf("folders[%d].path: %q is not an absolute path", i, in.Path)
+		}
+		path = filepath.Clean(path)
+		if seen[path] {
+			return nil, fmt.Errorf("folders[%d].path: %q is listed twice", i, in.Path)
+		}
+		seen[path] = true
+
+		every, err := parseDuration(in.Every, defaultEvery)
+		if err != nil {
+			return nil, fmt.Errorf("folders[%d].every: %w", i, err)
+		}
+		c.Folders = append(c.Folders, Folder{Path: path, Every: every, Exclude: expandAll(in.Exclude, home)})
+	}
+
+	if c.Alert.NoSuccessFor, err = parseDuration(f.Alert.NoSuccessFor, defaultNoSuccessFor); err != nil {
+		return nil, fmt.Errorf("alert.no_success_for: %w", err)
+	}
+	if c.Alert.SMTPPort < 0 || c.Alert.SMTPPort > math.MaxUint16 {
+		return nil, errors.New("alert.smtp_port: not a port number")
+	}
+	return c, nil
+}
+
+// ExcludesFor returns the global rules followed by those of f, without duplicates.
+func (c *Config) ExcludesFor(f Folder) []string {
+	var all []string
+	for _, rule := range slices.Concat(c.Exclude, f.Exclude) {
+		if !slices.Contains(all, rule) {
+			all = append(all, rule)
+		}
+	}
+	return all
+}
+
+// parseTarget reads an sftp:// URL or an absolute local or network path.
+// Its errors never repeat the value, which may hold a password.
+func parseTarget(s, home string) (Target, error) {
+	if s == "" {
+		return Target{}, errors.New("missing")
+	}
+	if !strings.Contains(s, "://") {
+		path := expandHome(s, home)
+		// A UNC path is only absolute to filepath on Windows.
+		if !filepath.IsAbs(path) && !strings.HasPrefix(path, `\\`) {
+			return Target{}, errors.New("must be an sftp:// URL or an absolute path")
+		}
+		return Target{Path: path}, nil
+	}
+
+	u, err := url.Parse(s)
+	if err != nil || u.Scheme != "sftp" {
+		return Target{}, errors.New("not a valid sftp:// URL")
+	}
+	if _, ok := u.User.Password(); ok {
+		return Target{}, errors.New("must not contain a password, as login is by SSH key")
+	}
+	if strings.ContainsAny(s, "?#") {
+		return Target{}, errors.New("write ? as %3F and # as %23")
+	}
+	t := Target{
+		User: u.User.Username(),
+		Host: u.Hostname(),
+		Port: defaultSFTPPort,
+		// The first "/" only separates the path from the host.
+		Path: strings.TrimPrefix(u.Path, "/"),
+	}
+	if t.User == "" || t.Host == "" || t.Path == "" {
+		return Target{}, errors.New("needs a user, a host and a path: sftp://user@host/path")
+	}
+	if p := u.Port(); p != "" {
+		n, err := strconv.ParseUint(p, 10, 16)
+		if err != nil || n == 0 {
+			return Target{}, errors.New("not a port number")
+		}
+		t.Port = int(n)
+	}
+	return t, nil
+}
+
+// parseDuration reads Go syntax or whole days ("90d"). Empty gives def.
+func parseDuration(s string, def time.Duration) (time.Duration, error) {
+	if s == "" {
+		return def, nil
+	}
+	var d time.Duration
+	if days, ok := strings.CutSuffix(s, "d"); ok {
+		n, err := strconv.ParseInt(days, 10, 64)
+		if err != nil || n > int64(math.MaxInt64/day) {
+			return 0, fmt.Errorf("%q is not a number of days", s)
+		}
+		d = time.Duration(n) * day
+	} else {
+		var err error
+		if d, err = time.ParseDuration(s); err != nil {
+			return 0, fmt.Errorf("%q is not a duration, such as 4h or 3d", s)
+		}
+	}
+	if d <= 0 {
+		return 0, fmt.Errorf("%q must be more than zero", s)
+	}
+	return d, nil
+}
+
+// expandHome replaces a leading "~/" with home.
+func expandHome(path, home string) string {
+	if rest, ok := strings.CutPrefix(path, "~/"); ok {
+		return filepath.Join(home, rest)
+	}
+	return path
+}
+
+func expandAll(paths []string, home string) []string {
+	var out []string
+	for _, p := range paths {
+		out = append(out, expandHome(p, home))
+	}
+	return out
+}
