@@ -50,8 +50,9 @@ const (
 	RepositoryProblem = "repository"
 	TargetProblem     = "target" // no connection, no access or no room
 	TrialProblem      = "trial"
+	LocalDiskProblem  = "local-disk" // no room on this machine
 
-	folderProblem = "folder:" // followed by the path
+	FolderProblem = "folder:" // followed by the path
 )
 
 // ErrNotConfirmed means that nothing runs yet.
@@ -250,27 +251,28 @@ func (p *pass) backup(ctx context.Context, f config.Folder) bool {
 	s := p.State.Folders[f.Path]
 	s.LastAttempt = p.now()
 	if err != nil {
-		p.failed(&s.Failures, folderProblem+f.Path, err)
+		p.failed(&s.Failures, FolderProblem+f.Path, err)
 	} else {
 		// What changed after the start may be missing. If the machine slept for
 		// days in the middle, the next backup is due at once.
 		s.LastSuccess = started
 		s.FailingFiles = failingFiles(s.FailingFiles, result.Unreadable, s.LastAttempt)
 		s.Failures = state.Failures{}
-		p.State.TargetDown, p.State.TargetFull = false, false
+		p.State.TargetDown, p.State.TargetFull, p.State.LocalDiskFull = false, false, false
 	}
 	if p.State.Folders == nil {
 		p.State.Folders = map[string]state.FolderState{}
 	}
 	p.State.Folders[f.Path] = s
 	p.save()
-	return !concernsTarget(restic.KindOf(err))
+	return !concernsAll(restic.KindOf(err))
 }
 
-// concernsTarget tells whether every other folder would fail in the same way.
-func concernsTarget(kind restic.Kind) bool {
+// concernsAll tells whether every other folder would fail in the same way.
+func concernsAll(kind restic.Kind) bool {
 	switch kind {
-	case restic.Offline, restic.AuthRejected, restic.HostKeyChanged, restic.TargetFull, restic.WrongPassword, restic.NoRepository:
+	case restic.Offline, restic.AuthRejected, restic.HostKeyChanged, restic.TargetFull,
+		restic.WrongPassword, restic.NoRepository, restic.LocalDiskFull:
 		return true
 	}
 	return false
@@ -363,6 +365,7 @@ func (p *pass) maintain(ctx context.Context, m maintenance) bool {
 		p.failed(&m.state.Failures, m.problem, err)
 	} else {
 		m.state.Failures = state.Failures{}
+		p.State.LocalDiskFull = false
 		p.State.TargetDown = false // but only a backup shows that there is room
 	}
 	p.save()
@@ -380,7 +383,7 @@ func (p *pass) hasBackup() bool {
 }
 
 // failed records and reports a failure. problem is what it counts as, unless the
-// target or the repository is to blame.
+// target, the repository or this machine's disk is to blame.
 func (p *pass) failed(f *state.Failures, problem string, err error) {
 	kind := restic.KindOf(err)
 	if kind == restic.Offline {
@@ -395,6 +398,9 @@ func (p *pass) failed(f *state.Failures, problem string, err error) {
 	case restic.TargetFull:
 		problem = TargetProblem
 		p.State.TargetFull = true
+	case restic.LocalDiskFull:
+		problem = LocalDiskProblem
+		p.State.LocalDiskFull = true
 	case restic.Damaged:
 		if problem != TrialProblem {
 			problem = RepositoryProblem
@@ -424,7 +430,7 @@ func with(list []string, s string) []string {
 
 // folderOf returns the folder that a problem is about, or "".
 func folderOf(problem string) string {
-	path, _ := strings.CutPrefix(problem, folderProblem)
+	path, _ := strings.CutPrefix(problem, FolderProblem)
 	if path == problem {
 		return ""
 	}
@@ -445,6 +451,9 @@ func (p *pass) open() []string {
 	}
 	if p.State.TargetDown || p.State.TargetFull {
 		open = append(open, TargetProblem)
+	}
+	if p.State.LocalDiskFull {
+		open = append(open, LocalDiskProblem)
 	}
 	// The next check or trial looks at other data, so only the user can tell.
 	if p.State.CleanupPaused {

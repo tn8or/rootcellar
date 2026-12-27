@@ -32,10 +32,11 @@ type State struct {
 
 	Forget, Prune, Check, Trial Operation
 
-	Reported   []string // problems that were reported, but not yet as solved
-	Damage     []string // those among them that paused the cleanup
-	TargetDown bool     // it could not be reached or used since the last success
-	TargetFull bool     // since the last successful backup
+	Reported      []string // problems that were reported, but not yet as solved
+	Damage        []string // those among them that paused the cleanup
+	TargetDown    bool     // it could not be reached or used since the last success
+	TargetFull    bool     // since the last successful backup
+	LocalDiskFull bool     // on this machine, since the last success
 
 	Problems map[string]Problem
 }

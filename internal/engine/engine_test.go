@@ -331,7 +331,7 @@ func TestClockSetBack(t *testing.T) {
 
 func TestOfflineStopsPass(t *testing.T) {
 	for _, kind := range []restic.Kind{restic.Offline, restic.AuthRejected, restic.HostKeyChanged,
-		restic.TargetFull, restic.WrongPassword, restic.NoRepository} {
+		restic.TargetFull, restic.WrongPassword, restic.NoRepository, restic.LocalDiskFull} {
 		b := newBench(t, every4h("/a"), every4h("/b"), every4h("/c")).succeeded("/c")
 		b.repo.errs["backup /a"] = failure(kind)
 		b.wantCalls(0, "backup /a")
@@ -559,9 +559,40 @@ func TestTargetEvents(t *testing.T) {
 	b.wantEvents(20*time.Minute, Event{Problem: "folder:/a", Folder: "/a", Solved: true})
 }
 
+// This machine's disk is one problem too, and any success shows that it has room.
+func TestLocalDiskEvents(t *testing.T) {
+	failed := Event{Problem: "local-disk", Kind: restic.LocalDiskFull}
+	for _, name := range []string{"backup /a", "forget", "prune", "check 5", "snapshots"} {
+		b := newBench(t, every4h("/a"), every4h("/b")).succeeded("/b")
+		if name != "backup /a" {
+			b.succeeded("/a")
+		}
+		b.repo.errs[name] = failure(restic.LocalDiskFull)
+		b.wantEvents(0, failed)
+		if last := b.repo.calls[len(b.repo.calls)-1]; last != name {
+			t.Errorf("the pass went on with %s after %s", last, name)
+		}
+		b.State = b.saved()
+		b.maintained()
+		b.wantEvents(time.Minute)
+
+		// Another operation gets through.
+		b.State.Folders["/b"] = state.FolderState{}
+		b.wantEvents(2*time.Minute, Event{Problem: "local-disk", Solved: true})
+		b.wantEvents(3 * time.Minute)
+	}
+
+	b := newBench(t, every4h("/a")).maintained()
+	b.repo.errs["backup /a"] = failure(restic.LocalDiskFull)
+	b.wantEvents(0, failed)
+	b.succeeded("/a")
+	b.State.LastForget = time.Time{}
+	b.wantEvents(time.Minute, Event{Problem: "local-disk", Solved: true})
+}
+
 func TestTrialEvents(t *testing.T) {
 	for kind, want := range map[restic.Kind]string{
-		restic.Unknown: "trial", restic.LocalDiskFull: "trial", restic.Offline: "target",
+		restic.Unknown: "trial", restic.LocalDiskFull: "local-disk", restic.Offline: "target",
 		restic.WrongPassword: "repository", restic.NoRepository: "repository",
 	} {
 		b := newBench(t, every4h("/a")).succeeded("/a").maintained()
