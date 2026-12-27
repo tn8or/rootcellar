@@ -586,6 +586,91 @@ func TestImportOfOldFile(t *testing.T) {
 	w.want(0, words("backup"))
 }
 
+// Import tells the person to change the configuration and to import the file again.
+func TestImportAfterEdit(t *testing.T) {
+	w := newPreparer(t)
+	w.setUp()
+	key, err := w.secrets.Get(secrets.RepoKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain := w.localConfig()
+	missing := filepath.Join(w.dir, "Not here")
+	b := transfer.Bundle{System: runtime.GOOS, RepoKey: key, SMTPPassword: "from the file",
+		RepositoryID: w.state().RepositoryID, RecoveryKey: w.state().RecoveryKey}
+	b.Config = strings.Replace(plain, "{path: ~/Documents}", "{path: ~/Documents}, {path: '"+missing+"'}", 1)
+	revoked := b
+	revoked.RepoKey = "revoked"
+	disk := filepath.Join(w.dir, "disk")
+	file, password := "", ""
+	again := func(code int, texts ...string) string {
+		t.Helper()
+		w.answers = []string{password}
+		return w.want(code, []string{"import", file}, texts...)
+	}
+	online := func(user string, b transfer.Bundle, edit func()) {
+		t.Helper()
+		if err := os.Rename(disk, disk+"2"); err != nil {
+			t.Fatal(err)
+		}
+		w.moveTo(user)
+		file, password = w.seal(b)
+		again(1, "not finished", missing, "change the configuration")
+		edit()
+		if err := os.Rename(disk+"2", disk); err != nil {
+			t.Fatal(err)
+		}
+	}
+	refuse := func(config string, texts ...string) {
+		t.Helper()
+		w.write(w.data.Config(), config)
+		before := w.contents()
+		output := again(1, append(texts, w.data.Config(), "Nothing was changed", "import the same file again")...)
+		if strings.Contains(output, "move the folder") || !maps.Equal(before, w.contents()) {
+			t.Errorf("before %q, after %q, output:\n%s", before, w.contents(), output)
+		}
+	}
+
+	removed := "# mine\n" + plain
+	online("bo", b, func() {
+		refuse(plain+"folder: x\n", `unknown setting "folder"`)
+		elsewhere := filepath.Join(w.dir, "elsewhere")
+		refuse(strings.Replace(plain, filepath.Join(disk, "backup"), elsewhere, 1), "another target", elsewhere, filepath.Join(disk, "backup"))
+		w.write(w.data.Config(), removed)
+	})
+	if output := again(0, "It works", "Start the backups", "rootcellar run"); strings.Contains(output, missing) {
+		t.Errorf("it is not about the configuration that is there:\n%s", output)
+	}
+	w.wantFile(w.data.Config(), removed)
+
+	mail := plain + "alert: {mail_to: me@example.com, smtp_host: mail.example.com, smtp_user: me}\n"
+	online("eve", b, func() {
+		w.write(w.data.Config(), mail)
+		if err := w.secrets.Delete(secrets.SMTPPassword); err != nil {
+			t.Fatal(err)
+		}
+	})
+	for _, stored := range []string{"from the file", "my own"} {
+		if output := again(0, "It works", "Start the backups"); strings.Contains(output, "nobody will be told") {
+			t.Errorf("it says:\n%s", output)
+		}
+		w.wantFile(w.data.Config(), mail)
+		if stored == "my own" {
+			w.wantFile(filepath.Join(string(w.secrets), secrets.SMTPPassword), stored)
+		} else if err := w.secrets.Set(secrets.SMTPPassword, "my own"); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// What the person has written is kept when the file turns out to be old.
+	online("kim", revoked, func() { w.write(w.data.Config(), removed) })
+	again(1, "no longer valid", "new file", w.data.Config()+".old")
+	wantGone(t, w.data.Config())
+	w.wantFile(w.data.Config()+".old", removed)
+	file, password = w.seal(b)
+	again(0, "It works")
+}
+
 func TestImportNamesMissingFolders(t *testing.T) {
 	w := newWorld(t)
 	b := serverSetup(t)

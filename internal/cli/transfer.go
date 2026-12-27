@@ -9,6 +9,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 
@@ -18,6 +19,7 @@ import (
 	"github.com/tn8or/rootcellar/internal/atomicfile"
 	"github.com/tn8or/rootcellar/internal/config"
 	"github.com/tn8or/rootcellar/internal/engine"
+	"github.com/tn8or/rootcellar/internal/paths"
 	"github.com/tn8or/rootcellar/internal/restic"
 	"github.com/tn8or/rootcellar/internal/secrets"
 	"github.com/tn8or/rootcellar/internal/state"
@@ -239,7 +241,7 @@ func (c *call) importSetup() error {
 		return err
 	}
 	defer lock.Unlock()
-	finished, err := s.compare(b, text)
+	finished, edited, err := s.compare(b, text)
 	if err != nil {
 		return err
 	}
@@ -251,9 +253,9 @@ func (c *call) importSetup() error {
 	}
 	others, err := s.prove(b.RepositoryID)
 	if errors.Is(err, errOldFile) {
-		return s.takeBack(b, mailBefore, err)
+		return s.takeBack(b, mailBefore, edited, err)
 	}
-	s.sayImported(b)
+	s.sayImported(b.System != runtime.GOOS && !edited)
 	if err != nil {
 		note := "No backups are made yet."
 		if hasBackedUp(s.state) {
@@ -353,18 +355,19 @@ func parseHostKey(line string) (ssh.PublicKey, error) {
 }
 
 // compare gives s the state for the setup in b. Another setup on this computer is an
-// error. finished means that an earlier import of b has got to its end.
-func (s *session) compare(b transfer.Bundle, text string) (finished bool, err error) {
+// error. finished means that an earlier import of b has got to its end. edited means that
+// the person has changed the configuration since, and s then uses that one.
+func (s *session) compare(b transfer.Bundle, text string) (finished, edited bool, err error) {
 	var others []string
 	there, err := os.ReadFile(s.dir.Config())
 	switch {
 	case errors.Is(err, fs.ErrNotExist) || err == nil && bytes.Equal(there, example):
 	case err != nil:
-		return false, err
+		return false, false, err
 	case string(there) == text:
 		finished = true
 	default:
-		others = append(others, "the configuration "+s.dir.Config())
+		edited = true // or it is from another setup
 	}
 
 	s.state, err = state.Load(s.dir.State())
@@ -380,19 +383,25 @@ func (s *session) compare(b transfer.Bundle, text string) (finished bool, err er
 	otherKey := false
 	key, err := s.secrets.Get(secrets.RepoKey)
 	if err != nil && !errors.Is(err, secrets.ErrNotFound) {
-		return false, fmt.Errorf("the key to the backups: %w", err)
+		return false, false, fmt.Errorf("the key to the backups: %w", err)
 	} else if err == nil && key != b.RepoKey {
 		otherKey = true
 		others = append(others, "a key to other backups")
 	}
 	private, err := s.ssh.PrivateKey()
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return false, err
+		return false, false, err
 	} else if err == nil && private != b.SSHKey {
 		others = append(others, "another SSH key in "+s.dir.SSH())
 	}
+	if edited {
+		if len(others) == 0 && s.state.RecoveryConfirmed && key == b.RepoKey && private == b.SSHKey {
+			return true, true, s.useEdited()
+		}
+		others = append([]string{"the configuration " + s.dir.Config()}, others...)
+	}
 	if len(others) == 0 {
-		return finished, nil
+		return finished, false, nil
 	}
 
 	note := unchanged + " This was found:\n\n  " + strings.Join(others, "\n  ") + "\n\nAsk the person who made the file what to do."
@@ -401,7 +410,30 @@ func (s *session) compare(b transfer.Bundle, text string) (finished bool, err er
 	} else {
 		note += " If you are sure that the old setup is no\nlonger needed, move the folder\n\n  " + string(s.dir) + "\n\nto another place, and import the file again."
 	}
-	return false, notedError{errors.New("this computer already has a setup, which is not replaced"), note}
+	return false, false, notedError{errors.New("this computer already has a setup, which is not replaced"), note}
+}
+
+// useEdited makes s use the configuration that is there instead of the one in the file.
+func (s *session) useEdited() error {
+	const again = " and import the same file again."
+	there, err := s.loadConfig()
+	if err != nil {
+		return notedError{fmt.Errorf("the configuration cannot be used: %w", err), unchanged + " Correct " + s.dir.Config() + "\n" + again[1:]}
+	}
+	if !sameTarget(there.cfg.Target, s.cfg.Target) {
+		return notedError{fmt.Errorf("the configuration %s has another target than the file", s.dir.Config()),
+			fmt.Sprintf("%s The configuration has the target\n\n  %s\n\nand the file is for\n\n  %s\n\nWrite the target of the file in the configuration%s\nIf the other target is right, ask the person who made the file for help.",
+				unchanged, address(there.cfg.Target), address(s.cfg.Target), again)}
+	}
+	s.cfg, s.version = there.cfg, there.version
+	return nil
+}
+
+func sameTarget(a, b config.Target) bool {
+	if a.Host == "" && b.Host == "" {
+		return paths.Same(filepath.Clean(a.Path), filepath.Clean(b.Path))
+	}
+	return strings.EqualFold(a.Host, b.Host) && a.Port == b.Port && a.User == b.User && a.Path == b.Path
 }
 
 // putInPlace writes the setup in b. The configuration is last, as it shows that the rest
@@ -493,16 +525,27 @@ func (s *session) prove(id string) (others *restic.Snapshot, err error) {
 
 // takeBack removes what this and earlier imports have written from a file that is no
 // longer valid, so that a new one can be imported. All of it is still in the file. A mail
-// password that was replaced is put back. A setup that has made backups is kept.
-func (s *session) takeBack(b transfer.Bundle, mailBefore string, why error) error {
+// password that was replaced is put back. A configuration that the person has edited gets
+// another name. A setup that has made backups is kept.
+func (s *session) takeBack(b transfer.Bundle, mailBefore string, edited bool, why error) error {
 	if hasBackedUp(s.state) {
 		return notedError{why, "This computer has made backups with this setup, so it is kept as it was.\nAsk the person who made the file for the recovery code, and run this, which asks for\nit:\n\n  " + s.command("setup --join")}
 	}
 	const ask = "Ask the person who made the file for a new file."
-	if err := s.removeImport(b, mailBefore); err != nil {
+	kept := ""
+	var err error
+	if edited {
+		old := s.dir.Config() + ".old"
+		kept = "\n\nYour changed configuration is now " + old
+		err = os.Rename(s.dir.Config(), old)
+	}
+	if err == nil {
+		err = s.removeImport(b, mailBefore)
+	}
+	if err != nil {
 		return notedError{why, fmt.Sprintf("%s What was put in place could not be removed again, so\nmove the folder %s to another place before you import that: %v", ask, s.dir, err)}
 	}
-	return notedError{why, ask + " What this one had put in place was removed again, so you\ncan import the new file in the same way."}
+	return notedError{why, ask + " What this one had put in place was removed again, so you\ncan import the new file in the same way." + kept}
 }
 
 func (s *session) removeImport(b transfer.Bundle, mailBefore string) error {
@@ -536,8 +579,9 @@ func removeIfThere(path string) error {
 	return nil
 }
 
-// sayImported tells what is in place now, whether it was shown to work or not.
-func (s *session) sayImported(b transfer.Bundle) {
+// sayImported tells what is in place now, whether it was shown to work or not. converted
+// means that the configuration was made for this system from that of another.
+func (s *session) sayImported(converted bool) {
 	s.say("\nThe setup is in place, to back up\n")
 	var missing []string
 	for _, f := range s.cfg.Folders {
@@ -547,7 +591,7 @@ func (s *session) sayImported(b transfer.Bundle) {
 		}
 	}
 	s.say("\nto\n\n  %s\n\nas this configuration says:\n\n  %s", address(s.cfg.Target), s.dir.Config())
-	if b.System != runtime.GOOS {
+	if converted {
 		s.say("\nThe setup was made on another system than this one, so the folders and exclude rules\nthat were chosen there cannot be used. The whole home folder is backed up instead,\nwithout caches and files that are always locked.")
 	}
 	if missing != nil {
