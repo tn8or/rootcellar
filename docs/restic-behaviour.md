@@ -17,7 +17,7 @@ The final message can quote a path, so only the reason at its end says what went
 | Wrong password | 12 | |
 | Interrupted with SIGINT | 130 | The lock is removed |
 | SSH key rejected | 1 | stderr: `Permission denied (publickey` |
-| Server host key changed | 1 | stderr: `Host key verification failed.` |
+| Server host key changed | 1 | stderr: `Host key verification failed.`, or `no matching host key type found` if the server no longer has a key of the pinned type |
 | Server unreachable | 1 | stderr: `Connection refused` (other network errors have their own ssh text) |
 | Connection dropped mid-backup | 1 | stderr: `connection lost` |
 | Target full | 1 | `no space left on device` (on a tmpfs; a Storage Box quota may word it differently) |
@@ -33,7 +33,7 @@ The final message can quote a path, so only the reason at its end says what went
 - **Connections:** one restic process opened one `ssh` process during a 400 MB backup.
 - **Locks:** `forget` and `prune` are refused while a backup runs. Two backups can run at once. A killed backup leaves a lock, which does not stop later backups but does stop `prune`. `restic unlock` removed it, as the process was gone.
 - **Retention:** `--keep-within 90d` counts from the newest snapshot in the group, not from today, so nothing expires while a machine is off.
-- **Monthly snapshots:** `--keep-monthly 12` includes the months already covered by the 90 days, which gives 12 months in total. It counts only months with snapshots, and keeps the oldest snapshot too while the count is not used up. `--keep-within-monthly 12m90d` counts from the newest snapshot instead, so one backup after years away removed all the old ones. The engine uses `--keep-within 90d --keep-monthly 16`: up to 4 calendar months are covered by the 90 days, which leaves at least 12.
+- **Monthly snapshots:** `--keep-monthly 12` includes the months already covered by the 90 days, which gives 12 months in total. It counts only months with snapshots, and keeps the oldest snapshot too while the count is not used up. `--keep-within-monthly 12m90d` counts from the newest snapshot instead, so one backup after years away removed all the old ones. The engine uses `--keep-within 90d --keep-monthly 17`: the 90 days touch up to 5 calendar months (31 January to 1 May), which leaves at least 12.
 - **Keys:** a second password can be added, used and removed. restic refuses to remove the key in use.
 - **Check:** plain `check` did not notice a pack file with overwritten bytes. `check --read-data-subset 100%` did. Plain `check` did notice a missing pack file.
 - **Restore:** a damaged file gives an `error` line and exit code 1, and the remaining files are restored.

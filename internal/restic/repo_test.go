@@ -61,6 +61,22 @@ func backupAt(t *testing.T, r *Repo, folder string, at time.Time) {
 	}
 }
 
+// backupAtAll makes a snapshot for each time. restic spends most of a second on
+// the password, so it runs several at once.
+func backupAtAll(t *testing.T, r *Repo, folder string, times []time.Time) {
+	t.Helper()
+	var wg sync.WaitGroup
+	slots := make(chan struct{}, runtime.NumCPU())
+	for _, at := range times {
+		slots <- struct{}{}
+		wg.Go(func() {
+			defer func() { <-slots }()
+			backupAt(t, r, folder, at)
+		})
+	}
+	wg.Wait()
+}
+
 func snapshots(t *testing.T, r *Repo, folder string) []Snapshot {
 	t.Helper()
 	s, err := r.Snapshots(t.Context(), folder)
@@ -417,10 +433,21 @@ func TestBackupRootError(t *testing.T) {
 		{"root-empty", SourceUnreadable, "incomplete metadata"},
 		{"root-empty-kept", SourceUnreadable, "could not be removed"},
 		{"root-empty-stuck", SourceUnreadable, "could not be removed"},
+		{"root-empty-unlisted", SourceUnreadable, fakeSnapshot + " was kept"},
+		{"root-empty-other", SourceUnreadable, fakeSnapshot + " was kept"},
 	} {
 		t.Run(tc.mode, func(t *testing.T) {
 			src := t.TempDir()
 			write(t, src, "a")
+			stored, err := resolve(src)
+			if err != nil {
+				t.Fatal(err)
+			}
+			node := "/" + strings.Join(snapshotPath(stored)[:2], "/")
+			if tc.mode == "root-empty-other" {
+				node += "x"
+			}
+			t.Setenv("ROOTCELLAR_FAKE_NODE", node)
 			r := &Repo{R: fakeRunner(t, tc.mode), Machine: "m"}
 			res, err := r.Backup(t.Context(), src, nil)
 			if len(res.Unreadable) != 1 || !samePath(res.Unreadable[0].Path, src) {
@@ -443,6 +470,29 @@ func TestBackupRootError(t *testing.T) {
 				t.Error("returned a snapshot that is not usable")
 			}
 		})
+	}
+}
+
+// The user must be able to find a snapshot that may be empty.
+func TestBackupNamesSnapshotThatCannotBeListed(t *testing.T) {
+	src := t.TempDir()
+	write(t, src, "a")
+	res, err := (&Repo{R: fakeRunner(t, "root-list-fails"), Machine: "m"}).Backup(t.Context(), src, nil)
+	wantError(t, err, Unknown)
+	if !strings.Contains(err.Error(), fakeSnapshot) || res.SnapshotID != "" {
+		t.Errorf("result %+v, error %v", res, err)
+	}
+}
+
+func TestSnapshotPath(t *testing.T) {
+	tests := map[string][]string{"/": nil, "/a": {"a"}, "/a b/c": {"a b", "c"}}
+	if runtime.GOOS == "windows" {
+		tests = map[string][]string{`C:\`: {"C"}, `C:\a b\c`: {"C", "a b", "c"}, `\\server\share\a`: {`\\server\share`, "a"}}
+	}
+	for folder, want := range tests {
+		if got := snapshotPath(folder); !slices.Equal(got, want) {
+			t.Errorf("snapshotPath(%q) = %q, want %q", folder, got, want)
+		}
 	}
 }
 
@@ -546,17 +596,7 @@ func TestForgetKeeps90DaysThen12Months(t *testing.T) {
 	for days := 0; days <= 600; days += 5 {
 		all = append(all, newest.AddDate(0, 0, -days))
 	}
-	// restic spends most of a second on the password, so run several at once.
-	var wg sync.WaitGroup
-	slots := make(chan struct{}, runtime.NumCPU())
-	for _, at := range all {
-		slots <- struct{}{}
-		wg.Go(func() {
-			defer func() { <-slots }()
-			backupAt(t, r, src, at)
-		})
-	}
-	wg.Wait()
+	backupAtAll(t, r, src, all)
 	if got := len(snapshots(t, r, src)); got != len(all) {
 		t.Fatalf("made %d snapshots, want %d", got, len(all))
 	}
@@ -591,6 +631,31 @@ func TestForgetKeeps90DaysThen12Months(t *testing.T) {
 		if n > 1 {
 			t.Errorf("kept %d snapshots from %s, want 1", n, month)
 		}
+	}
+}
+
+// The 90 days before 1 May start on 31 January, so they touch 5 months.
+func TestForgetWhen90DaysTouch5Months(t *testing.T) {
+	t.Parallel()
+	r := newRepo(t)
+	src := t.TempDir()
+	noon := func(year int, month time.Month, day int) time.Time {
+		return time.Date(year, month, day, 12, 0, 0, 0, time.Local)
+	}
+	all := []time.Time{noon(2026, time.May, 1), noon(2026, time.January, 31).Add(2 * time.Hour)}
+	for _, month := range []time.Month{time.February, time.March, time.April} {
+		all = append(all, noon(2026, month, 10))
+	}
+	for month := range 13 {
+		all = append(all, noon(2024, time.December+time.Month(month), 10))
+	}
+	backupAtAll(t, r, src, all)
+	if err := r.Forget(t.Context(), 90, 12); err != nil {
+		t.Fatal(err)
+	}
+	left := snapshots(t, r, src)
+	if len(left) != 17 || !left[0].Time.Equal(noon(2025, time.January, 10)) {
+		t.Errorf("%d snapshots left, want 5 and one from each month of 2025: %+v", len(left), left)
 	}
 }
 

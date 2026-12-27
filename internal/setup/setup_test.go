@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -505,11 +506,27 @@ func TestBeginKeepsUnknownCode(t *testing.T) {
 	wantKind(t, m.Repo(first).Open(t.Context()), restic.WrongPassword)
 }
 
+// A state that names a confirmed code that is not in the repository, such as one
+// from a restored disk image, does not know which codes the user has.
+func TestBeginKeepsPendingCodeWithoutConfirmedOne(t *testing.T) {
+	t.Parallel()
+	m := newMachine(t, repoDir(t))
+	first := m.begin(t)
+	m.State.RecoveryKey = strings.Repeat("0", 64)
+	m.begin(t)
+	m.wantOpens(t, first)
+}
+
 func TestMissingRepository(t *testing.T) {
 	t.Parallel()
 	for name, used := range map[string]state.State{
 		"confirmed code": {RecoveryKey: "id 1", PendingKey: "id 2", RecoveryConfirmed: true},
-		"backup":         {Folders: map[string]state.FolderState{"/a": {}, "/b": {LastSuccess: time.Now()}}},
+		"backup": {
+			Folders:    map[string]state.FolderState{"/a": {}, "/b": {LastSuccess: time.Now()}},
+			LastForget: time.Now(), LastPrune: time.Now(), LastTrial: time.Now(),
+			CleanupPaused: true,
+			Problems:      map[string]state.Problem{"trial": {Since: time.Now(), Text: "damaged"}},
+		},
 	} {
 		m := newMachine(t, repoDir(t))
 		used.MachineID = m.State.MachineID
@@ -531,6 +548,15 @@ func TestMissingRepository(t *testing.T) {
 		wantKind(t, err, restic.Offline)
 		m.wantConfirmed(t, false)
 		m.wantKeys(t, "", "")
+		// Nothing about the old repository is true for the new one.
+		saved, err := state.Load(m.StatePath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		empty := &state.State{MachineID: used.MachineID, Folders: map[string]state.FolderState{}, Problems: map[string]state.Problem{}}
+		if !reflect.DeepEqual(m.State, empty) || !reflect.DeepEqual(saved, empty) {
+			t.Errorf("%s: state %+v, saved as %+v, want only the machine ID", name, m.State, saved)
+		}
 		restore()
 		m.confirm(t, m.begin(t))
 		m.wantConfirmed(t, true)

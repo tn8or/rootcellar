@@ -154,11 +154,15 @@ func (s *Setup) usedRepository() bool {
 	return false
 }
 
-// create makes the repository. What the state says about the keys of an earlier
-// one no longer holds.
+// create makes the repository. What the state says about an earlier one, such as
+// its keys and the last backups, no longer holds.
 func (s *Setup) create(ctx context.Context, repo *restic.Repo, daily string, stored bool) error {
 	err := s.update(func(st *state.State) {
-		st.RecoveryKey, st.PendingKey, st.RecoveryConfirmed = "", "", false
+		*st = state.State{
+			MachineID: st.MachineID,
+			Folders:   map[string]state.FolderState{},
+			Problems:  map[string]state.Problem{},
+		}
 	})
 	if err != nil {
 		return err
@@ -173,14 +177,16 @@ func (s *Setup) create(ctx context.Context, repo *restic.Repo, daily string, sto
 }
 
 // isLeftover tells whether k is from a Begin that was not confirmed, or an old
-// code that Confirm could not revoke. Without the confirmed key among keys, for
-// example because the state was lost, any other key may be the user's only code.
+// code that Confirm could not revoke. If the state is wrong about the confirmed
+// key, or was lost, any other key may be the user's only code.
 func (s *Setup) isLeftover(k restic.Key, keys []restic.Key) bool {
 	if k.User != recoveryUser || k.Current || k.ID == s.State.RecoveryKey {
 		return false
 	}
-	return k.ID == s.State.PendingKey ||
-		slices.ContainsFunc(keys, func(k restic.Key) bool { return k.ID == s.State.RecoveryKey })
+	if s.State.RecoveryKey == "" {
+		return k.ID == s.State.PendingKey
+	}
+	return slices.ContainsFunc(keys, func(k restic.Key) bool { return k.ID == s.State.RecoveryKey })
 }
 
 // Confirm checks that the code that the user typed is the one from the last

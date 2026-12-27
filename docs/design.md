@@ -45,7 +45,7 @@ alert: { no_success_for: 3d, mail_to: me@example.com }
 ```
 
 - **Excludes:** global and local rules are added together. The UI shows what a rule leaves out before it is saved. A rule cannot start with `!`, and one that leaves out everything in a folder makes its backup fail.
-- **Retention:** everything for 90 days, then one snapshot a month for at least 12 months. **Changed:** the 90 days count from the newest snapshot, and only months with snapshots count, so nothing expires while the machine is off, and old history thins out slowly after a long pause.
+- **Retention:** everything for 90 days, then one snapshot a month for at least 12 months more. **Changed:** the 90 days touch up to 5 calendar months, so 17 monthly snapshots are kept in all. The 90 days count from the newest snapshot, and only months with snapshots count, so nothing expires while the machine is off, and old history thins out slowly after a long pause.
 - **Deleted files:** can be restored for at least 90 days after the last backup that held them. A file created and deleted between two runs is never backed up.
 - **Missed runs:** are caught up when the machine is awake and online.
 - **Cleanup:** old snapshots are removed daily. Space is freed weekly, followed by a check of the repository.

@@ -182,7 +182,7 @@ func (r *Repo) List(ctx context.Context, snapshotID string) ([]Node, error)
 func (r *Repo) Restore(ctx context.Context, snapshotID, path, targetDir string) error
 ```
 
-- `Forget` runs `--group-by host,paths --keep-within <A>d --keep-monthly <M + ceil(A/30) + 1>`. Changed in review: `--keep-within-monthly` would delete all older history after a long pause.
+- `Forget` runs `--group-by host,paths --keep-within <A>d --keep-monthly <M + ceil(A/30) + 2>`, as 90 days can touch 5 calendar months. Changed in review: `--keep-within-monthly` would delete all older history after a long pause.
 - `Forget` and `Prune` on `Locked`: run `restic unlock` once and try once more. It only removes stale locks.
 - `Backup` on exit code 3 returns the result with `Unreadable` filled from `during == "archival"` lines and a nil error. If one of those paths is `folder` itself, it returns `SourceUnreadable`.
 - `Backup` returns `SourceMissing` without starting restic when the folder does not exist.

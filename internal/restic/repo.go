@@ -163,16 +163,20 @@ func (r *Repo) Backup(ctx context.Context, folder string, excludes []string) (Ba
 	// Without files, the snapshot may still hold folders.
 	nodes, err := r.List(ctx, res.SnapshotID)
 	if err != nil {
-		return BackupResult{}, err
+		return BackupResult{}, fmt.Errorf("the new snapshot %s may be empty, but could not be listed: %w", res.SnapshotID, err)
 	}
-	if slices.ContainsFunc(nodes, func(n Node) bool { return strings.Count(n.Path, "/") > snapshotDepth(folder) }) {
+	stored := snapshotPath(folder)
+	if slices.ContainsFunc(nodes, func(n Node) bool { return strings.Count(n.Path, "/") > len(stored) }) {
 		return res, nil
 	}
 	cause := whyEmpty(folder, res.Unreadable)
 	if cause == nil {
 		return res, nil
 	}
-	if err := r.removeSnapshot(ctx, res.SnapshotID); err != nil {
+	// A listing without the folder or one above it may not be the whole truth.
+	if !slices.ContainsFunc(nodes, func(n Node) bool { return leadsTo(n.Path, stored) }) {
+		cause.Message += fmt.Sprintf("; the snapshot %s was kept, as it does not show the folder", res.SnapshotID)
+	} else if err := r.removeSnapshot(ctx, res.SnapshotID); err != nil {
 		cause.Message += fmt.Sprintf("; the empty snapshot %s could not be removed: %v", res.SnapshotID, err)
 	}
 	return BackupResult{Unreadable: res.Unreadable}, cause
@@ -209,18 +213,25 @@ func whyEmpty(folder string, unreadable []FileError) *Error {
 	return notReported(SourceUnreadable, "nothing in %s was saved: %s", folder, first.Message)
 }
 
-// snapshotDepth is the number of path elements that folder has in a snapshot,
-// where the volume on Windows is one element.
-func snapshotDepth(folder string) int {
+// snapshotPath returns the elements of the path that folder has in a snapshot.
+// The volume on Windows is one element.
+func snapshotPath(folder string) []string {
+	var elements []string
 	volume := filepath.VolumeName(folder)
-	depth := 0
 	if volume != "" {
-		depth++
+		elements = append(elements, strings.TrimSuffix(volume, ":"))
 	}
 	if rest := strings.Trim(filepath.ToSlash(folder[len(volume):]), "/"); rest != "" {
-		depth += strings.Count(rest, "/") + 1
+		elements = append(elements, strings.Split(rest, "/")...)
 	}
-	return depth
+	return elements
+}
+
+// leadsTo tells whether the path of a node is that of folder, from snapshotPath,
+// or of a folder above it.
+func leadsTo(node string, folder []string) bool {
+	elements := strings.Split(strings.Trim(node, "/"), "/")
+	return len(elements) <= len(folder) && slices.EqualFunc(elements, folder[:len(elements)], sameName)
 }
 
 // removeSnapshot removes one snapshot, given its full ID.
@@ -274,9 +285,9 @@ func (r *Repo) Forget(ctx context.Context, keepAllDays, keepMonthly int) error {
 	if err := r.needMachine(); err != nil {
 		return err
 	}
-	// restic also counts the months that keepAllDays covers, with a part of a
-	// month at either end.
-	covered := (keepAllDays+29)/30 + 1
+	// restic also counts the months that keepAllDays touches. With February among
+	// them, 90 days can touch 5: three whole ones and a part of one at either end.
+	covered := (keepAllDays+29)/30 + 2
 	return r.runUnlocked(ctx, nil, "forget", "--json", "--host="+r.Machine, "--group-by=host,paths",
 		fmt.Sprintf("--keep-within=%dd", keepAllDays),
 		fmt.Sprintf("--keep-monthly=%d", keepMonthly+covered))
@@ -511,6 +522,9 @@ func resolve(folder string) (string, error) {
 }
 
 func samePath(a, b string) bool {
-	a, b = filepath.Clean(a), filepath.Clean(b)
+	return sameName(filepath.Clean(a), filepath.Clean(b))
+}
+
+func sameName(a, b string) bool {
 	return a == b || ignoreCase && strings.EqualFold(a, b)
 }

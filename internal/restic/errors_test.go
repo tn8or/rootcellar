@@ -29,6 +29,7 @@ func TestClassify(t *testing.T) {
 		{"interrupted", 130, "", Interrupted},
 		{"key rejected", 1, ssh("u@h: Permission denied (publickey)."), AuthRejected},
 		{"host key changed", 1, ssh("Host key verification failed."), HostKeyChanged},
+		{"host key type changed", 1, ssh("Unable to negotiate with 192.0.2.1 port 23: no matching host key type found. Their offer: ssh-rsa"), HostKeyChanged},
 		{"refused", 1, ssh("ssh: connect to host h port 23: Connection refused"), Offline},
 		{"no such host", 1, ssh("ssh: Could not resolve hostname h: Name or service not known"), Offline},
 		{"timed out", 1, ssh("ssh: connect to host h port 23: Connection timed out"), Offline},

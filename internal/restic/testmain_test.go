@@ -46,7 +46,13 @@ func fakeRootError(mode string) int {
 		fmt.Printf(`{"message_type":"summary","total_files_processed":%d,"snapshot_id":%q}`+"\n", files, fakeSnapshot)
 		return 3
 	case "ls":
-		fmt.Println(`{"message_type":"node","type":"dir","path":"/a"}`)
+		if mode == "root-list-fails" {
+			return 1
+		}
+		if mode == "root-empty-unlisted" {
+			return 0
+		}
+		fmt.Printf(`{"message_type":"node","type":"dir","path":%q}`+"\n", os.Getenv("ROOTCELLAR_FAKE_NODE"))
 		if mode == "root-folders" {
 			fmt.Printf(`{"message_type":"node","type":"dir","path":%q}`+"\n", strings.Repeat("/a", 50))
 		}
@@ -162,7 +168,8 @@ func fake(mode string) int {
 		fmt.Fprintln(os.Stderr, `{"message_type":"error","error":{"message":"open /x/ciphertext verification failed/no space left on device: permission denied"},"during":"restore","item":"/ciphertext verification failed/no space left on device"}`)
 		fmt.Fprintln(os.Stderr, `{"message_type":"exit_error","code":1,"message":"Fatal: There were 1 errors"}`)
 		return 1
-	case "root-files", "root-folders", "root-empty", "root-empty-kept", "root-empty-stuck":
+	case "root-files", "root-folders", "root-empty", "root-empty-kept", "root-empty-stuck",
+		"root-empty-unlisted", "root-empty-other", "root-list-fails":
 		return fakeRootError(mode)
 	case "check-dropped", "check-dropped-name", "check-dropped-damaged":
 		if mode == "check-dropped-name" {
