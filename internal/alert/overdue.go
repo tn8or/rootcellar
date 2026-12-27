@@ -88,13 +88,10 @@ func (a *Alerter) dueOverdue(now time.Time) []notice {
 			a.store(j.key, p)
 		}
 		reason := a.reason(j)
-		if a.told(reason) {
-			// When the reason goes away, the job needs time to catch up too. But the
-			// failure of another job must not keep one that fails differently waiting.
-			if own := j.failures.Kind; own == "" || own == a.State.Problems[reason].Kind {
-				p.Running = a.State.Running
-				a.store(j.key, p)
-			}
+		if a.told(reason, now) {
+			// When the reason goes away, the job needs time to catch up too.
+			p.Running = a.State.Running
+			a.store(j.key, p)
 			continue
 		}
 		if a.State.Running-p.Running < runningFor {
@@ -112,31 +109,34 @@ func (a *Alerter) dueOverdue(now time.Time) []notice {
 	return due
 }
 
-// reason returns the open problem that keeps a job from succeeding, or "".
+// shared are the problems that keep everything from succeeding.
+var shared = []string{engine.TargetProblem, engine.LocalDiskProblem, engine.RepositoryProblem}
+
+// reason returns the open problem that keeps a job from succeeding, or "". It is
+// never one of another kind than the job's own last failure.
 func (a *Alerter) reason(j job) string {
-	for _, problem := range []string{j.failures.Newest, engine.TargetProblem, engine.LocalDiskProblem} {
-		if _, ok := a.State.Problems[problem]; ok {
+	for _, problem := range append([]string{j.failures.Newest}, shared...) {
+		p, ok := a.State.Problems[problem]
+		if ok && (j.failures.Kind == "" || j.failures.Kind == p.Kind) {
 			return problem
 		}
 	}
 	return ""
 }
 
-// told tells whether the user knows the reason, and that nothing can succeed before
-// it is solved: from a mail at once, which may be this one, or from one about
-// another folder that was sent while the target or the local disk had the problem.
-func (a *Alerter) told(reason string) bool {
+// told tells whether the user knows the reason: from a mail at once, which may be
+// this one, or from one about another folder that was sent while a shared problem
+// was open. The first only counts for a while. The user may have solved it since,
+// without a backup that shows it, and otherwise needs a reminder.
+func (a *Alerter) told(reason string, now time.Time) bool {
 	p, ok := a.State.Problems[reason]
 	if !ok {
 		return false
 	}
-	if explain(reason, p.Kind).atOnce {
+	if explain(reason, p.Kind).atOnce && (p.MailedAt.IsZero() || now.Sub(p.MailedAt) < a.Cfg.NoSuccessFor) {
 		return true
 	}
-	if reason != engine.TargetProblem && reason != engine.LocalDiskProblem {
-		return false
-	}
-	return slices.ContainsFunc(a.jobs(), func(j job) bool {
+	return slices.Contains(shared, reason) && slices.ContainsFunc(a.jobs(), func(j job) bool {
 		other := a.State.Problems[j.key]
 		return folderOf(j.key) != "" && !other.MailedAt.IsZero() && !other.MailedAt.Before(p.Since) && a.reason(j) == reason
 	})
@@ -156,13 +156,20 @@ func overdueTitle(keys []string) string {
 	return fmt.Sprintf("%d parts of the upkeep have not succeeded for too long", len(keys))
 }
 
+// outdated tells whether the last failure of a job was solved by another one, which
+// for what the user must act on means that it says nothing any more.
+func (a *Alerter) outdated(j job) bool {
+	_, open := a.State.Problems[j.failures.Newest]
+	return !open && explain(j.key, j.failures.Kind).atOnce
+}
+
 func (a *Alerter) overdueNotice(reason string, jobs []job, now time.Time) notice {
 	var keys []string
 	var list strings.Builder
 	message := ""
 	for _, j := range jobs {
 		keys = append(keys, j.key)
-		if message == "" {
+		if message == "" && !a.outdated(j) {
 			message = j.failures.Text
 		}
 		name := upkeep[strings.TrimPrefix(j.key, overdueProblem)].work
@@ -182,7 +189,7 @@ func (a *Alerter) overdueNotice(reason string, jobs []job, now time.Time) notice
 	why := noCause
 	if p, ok := a.State.Problems[reason]; ok && !isOverdue(reason) {
 		why = explain(reason, p.Kind)
-	} else if folderOf(reason) == "" && jobs[0].failures.Kind != "" {
+	} else if first := jobs[0]; folderOf(first.key) == "" && first.failures.Kind != "" && !a.outdated(first) {
 		why = explain(reason, jobs[0].failures.Kind)
 	}
 	happened := why.happened

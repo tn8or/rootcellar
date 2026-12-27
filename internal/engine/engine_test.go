@@ -675,7 +675,7 @@ func TestOneEventPerProblemAndPass(t *testing.T) {
 	b.wantEvents(0, Event{Problem: "repository", Kind: restic.NoRepository})
 	delete(b.repo.errs, "forget")
 	b.repo.errs["prune"] = failure(restic.WrongPassword)
-	b.wantEvents(5*time.Minute, Event{Problem: "repository", Kind: restic.WrongPassword})
+	b.wantEvents(5*time.Minute, Event{Problem: "repository", Solved: true}, Event{Problem: "repository", Kind: restic.WrongPassword})
 	delete(b.repo.errs, "prune")
 	b.wantEvents(20*time.Minute, Event{Problem: "repository", Solved: true})
 }

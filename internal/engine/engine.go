@@ -181,8 +181,8 @@ func (e *Engine) Tick(ctx context.Context) error {
 	p.countRunning()
 	p.countFrom(p.now())
 	p.save()
+	p.reportSolved() // what was not reported before a restart, or is about a removed folder
 	p.run(ctx)
-	p.reportSolved()
 	return p.saveErr
 }
 
@@ -205,7 +205,7 @@ func (e *Engine) newPass() *pass { return &pass{Engine: e, reported: map[string]
 // pass is one Tick.
 type pass struct {
 	*Engine
-	reported map[string]bool // problems with an event in this pass
+	reported map[string]bool // open problems with an event in this pass
 	saveErr  error           // the first one
 }
 
@@ -335,6 +335,7 @@ func (p *pass) backup(ctx context.Context, f config.Folder) bool {
 	}
 	p.State.Folders[f.Path] = s
 	p.save()
+	p.reportSolved()
 	return !concernsAll(restic.KindOf(err))
 }
 
@@ -475,6 +476,7 @@ func (p *pass) maintain(ctx context.Context, m maintenance) bool {
 		p.succeeded(m.Name)
 	}
 	p.save()
+	p.reportSolved()
 	return err == nil
 }
 
@@ -574,7 +576,8 @@ func (p *pass) open() []string {
 	return open
 }
 
-// reportSolved reports the problems that are no longer open. They are in the
+// reportSolved reports the problems that are no longer open. It is called after each
+// operation, as mail is also sent during the next one, which can take days. They are in the
 // state until then, so that none is forgotten if the machine stops in between.
 func (p *pass) reportSolved() {
 	open := p.open()
@@ -591,6 +594,7 @@ func (p *pass) reportSolved() {
 	}
 	p.State.Reported = left
 	for _, problem := range solved {
+		delete(p.reported, problem) // it is a new one if it comes back
 		p.Report(Event{Problem: problem, Folder: folderOf(problem), Solved: true})
 	}
 	p.save()

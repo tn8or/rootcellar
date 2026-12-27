@@ -36,9 +36,13 @@ type machine struct {
 	upkeep    func(name string) error
 }
 
+func TestMain(m *testing.M) {
+	log.SetOutput(io.Discard) // the engine complains each minute that a state is not saved, see simulate
+	os.Exit(m.Run())
+}
+
 func simulate(t *testing.T, test func(t *testing.T, m *machine)) {
-	log.SetOutput(io.Discard) // the state is never saved, see below
-	defer log.SetOutput(os.Stderr)
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		file := filepath.Join(t.TempDir(), "file")
 		if err := os.WriteFile(file, nil, 0o600); err != nil {
@@ -190,13 +194,15 @@ func TestLaptopAfterLongPause(t *testing.T) {
 
 func TestShortSessions(t *testing.T) {
 	for _, kind := range []restic.Kind{restic.Offline, restic.Locked, restic.LocalDiskFull} {
-		simulate(t, func(t *testing.T, m *machine) {
-			m.backup = func(context.Context, string) error { return broken(kind) }
-			for range 8 {
-				m.on(20 * time.Minute)
-				time.Sleep(day - 20*time.Minute)
-			}
-			m.want(aStale)
+		t.Run(kind.String(), func(t *testing.T) {
+			simulate(t, func(t *testing.T, m *machine) {
+				m.backup = func(context.Context, string) error { return broken(kind) }
+				for range 8 {
+					m.on(20 * time.Minute)
+					time.Sleep(day - 20*time.Minute)
+				}
+				m.want(aStale)
+			})
 		})
 	}
 }
@@ -243,7 +249,7 @@ func TestDamageAgainAfterResume(t *testing.T) {
 					m.want(damaged + ", and 1 more") // the old one is solved
 				}
 				m.on(8 * day)
-				m.want()
+				m.want("the backups have not been checked for too long")
 			})
 		})
 	}
@@ -291,10 +297,12 @@ func TestStaleWhenLoginFailureBecomesOffline(t *testing.T) {
 	simulate(t, func(t *testing.T, m *machine) {
 		kind := restic.AuthRejected
 		m.backup = func(context.Context, string) error { return broken(kind) }
-		m.on(4 * day)
+		m.on(2*day + 12*time.Hour)
 		m.want(loginRejected)
 		kind = restic.Offline
-		m.on(2 * time.Hour)
+		m.on(12*time.Hour + 30*time.Minute)
+		m.want()
+		m.on(time.Hour)
 		m.want(aStale)
 	})
 }
@@ -361,8 +369,8 @@ func TestCleanupIsNotOverdueWhilePaused(t *testing.T) {
 	})
 }
 
-// A check that finds damage has run, so that is no news besides the damage.
-func TestDamageIsMailedOnce(t *testing.T) {
+// The check that finds damage again and again is the reminder.
+func TestReminderAboutDamage(t *testing.T) {
 	simulate(t, func(t *testing.T, m *machine) {
 		m.upkeep = func(name string) error {
 			if name == "check" || name == "trial" {
@@ -371,7 +379,7 @@ func TestDamageIsMailedOnce(t *testing.T) {
 			return nil
 		}
 		m.on(20 * day)
-		m.want(damaged)
+		m.want(damaged, "the backups have not been checked for too long")
 	})
 }
 
@@ -404,5 +412,105 @@ func TestThreeDaysOffline(t *testing.T) {
 		}
 		m.on(6 * day)
 		m.want(aStale)
+	})
+}
+
+// A mail about something that must be fixed holds back the others for a while only.
+// It may have been fixed long ago without a backup that shows it.
+func TestFixedButNoBackup(t *testing.T) {
+	for name, tc := range map[string]struct {
+		kind       restic.Kind
+		first      string
+		everyNight bool // the computer is shut down
+	}{
+		"login, stopped every evening": {restic.AuthRejected, loginRejected, true},
+		"full, stopped every evening":  {restic.TargetFull, storageFull, true},
+		"login, never ends":            {restic.AuthRejected, loginRejected, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			simulate(t, func(t *testing.T, m *machine) {
+				m.backup = func(context.Context, string) error { return broken(tc.kind) }
+				m.on(day)
+				m.want(tc.first)
+				m.backup = func(ctx context.Context, _ string) error { return takes(ctx, 100*day) }
+				if !tc.everyNight {
+					m.on(30 * day)
+				} else {
+					for range 30 {
+						m.on(8 * time.Hour)
+						time.Sleep(16 * time.Hour)
+					}
+				}
+				if len(m.mails) == 0 || !strings.Contains(m.mails[0].body, "is running now") {
+					t.Errorf("mails %q", m.mails)
+				}
+				m.want(aStale)
+			})
+		})
+	}
+}
+
+func TestOneReminder(t *testing.T) {
+	for kind, title := range map[restic.Kind]string{
+		restic.AuthRejected: loginRejected, restic.NoRepository: "the backups are gone from the backup storage",
+	} {
+		t.Run(kind.String(), func(t *testing.T) {
+			simulate(t, func(t *testing.T, m *machine) {
+				m.folders = append(m.folders, config.Folder{Path: folderB, Every: day})
+				m.on(13 * time.Hour)
+				m.backup = func(context.Context, string) error { return broken(kind) }
+				m.upkeep = func(string) error { return broken(kind) }
+				m.on(30 * day)
+				m.want(title, "2 folders have not been backed up for too long")
+			})
+		})
+	}
+}
+
+// The next folder can run for weeks after the one that showed that the login works.
+func TestSolvedDuringNextBackup(t *testing.T) {
+	simulate(t, func(t *testing.T, m *machine) {
+		m.folders = append(m.folders, config.Folder{Path: folderB, Every: 4 * time.Hour})
+		m.backup = func(context.Context, string) error { return broken(restic.AuthRejected) }
+		m.on(2 * time.Hour)
+		m.want(loginRejected)
+		time.Sleep(2 * time.Hour) // so that both are tried in the first pass
+		fixed := time.Now()
+		m.backup = func(ctx context.Context, folder string) error {
+			if folder == folderB {
+				return takes(ctx, 100*day)
+			}
+			return nil
+		}
+		m.on(30 * day)
+		if len(m.mails) == 2 {
+			if wait := m.sentAt[1].Sub(fixed); wait > 2*time.Minute {
+				t.Errorf("solved %v after the first success", wait)
+			}
+			if body := m.mails[1].body; strings.Contains(body, "login") || strings.Contains(body, "it failed") {
+				t.Errorf("the login is still the reason in %q", body)
+			}
+		}
+		m.want(solved+loginRejected, bStale, aStale) // it has to wait for the other one
+	})
+}
+
+func TestFullTargetDoesNotHideUpkeep(t *testing.T) {
+	simulate(t, func(t *testing.T, m *machine) {
+		m.folders = append(m.folders, config.Folder{Path: folderB, Every: day})
+		m.backup = func(_ context.Context, folder string) error {
+			if folder == folderA {
+				return broken(restic.TargetFull)
+			}
+			return nil
+		}
+		m.upkeep = func(name string) error {
+			if name == "prune" {
+				return broken(restic.Locked)
+			}
+			return nil
+		}
+		m.on(60 * day)
+		m.want(storageFull, aStale, "unused space has not been freed for too long")
 	})
 }

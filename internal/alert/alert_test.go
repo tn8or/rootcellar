@@ -218,8 +218,10 @@ func TestAtOnce(t *testing.T) {
 		if got := len(b.mails) == 1; got != now {
 			t.Errorf("kind %s: mail at once %v, want %v", kind, got, now)
 		}
-		b.at(3 * day).Flush(t.Context())
-		b.at(3*day + hour).Flush(t.Context())
+		if !now {
+			b.at(3 * day).Flush(t.Context())
+			b.at(3*day + hour).Flush(t.Context())
+		}
 		if len(b.mails) != 1 {
 			t.Errorf("kind %s: %d mails after 3 days", kind, len(b.mails))
 			continue
@@ -355,9 +357,14 @@ func TestStaleAfterMailAtOnce(t *testing.T) {
 		b.Folders = b.Folders[:1]
 		title := explain(problem, kind.String()).title
 		b.backup(folderA, problem, kind).want(title)
-		b.at(3 * day).want()
-		b.at(9 * day).want()
+		b.at(3*day - time.Second).want()
 		b.solve(problem).backup(folderA, "", 0).want(solved + title)
+
+		// Then it is time for a reminder.
+		b.at(4*day).backup(folderA, problem, kind).want(title)
+		b.at(7*day - time.Second).want()
+		b.at(7*day + hour).want(aStale)
+		b.at(30 * day).want()
 	}
 
 	// The mail was about something else that is still open.
@@ -373,9 +380,11 @@ func TestStaleAfterMailAtOnce(t *testing.T) {
 func TestTimeToCatchUpAfterMailAtOnce(t *testing.T) {
 	b := newBench(t).backup(folderA, "target", restic.AuthRejected).backup(folderB, "target", restic.AuthRejected).want(loginRejected)
 	b.at(4 * day).want()
-	b.at(8 * day).want()
-	b.at(8*day).solve("target").backup(folderA, "", 0).want(solved + loginRejected)
-	b.at(8*day+50*time.Minute).backup(folderB, "", 0).want()
+	b.at(2*day).backup(folderA, "target", restic.TargetFull).backup(folderB, "target", restic.TargetFull).want(storageFull)
+	b.at(3 * day).want()
+	b.at(4 * day).want()
+	b.solve("target").backup(folderA, "", 0).want(solved + loginRejected + " and " + storageFull)
+	b.at(4*day+50*time.Minute).backup(folderB, "", 0).want()
 
 	// Another folder that finds the target full does not hold back one that is offline.
 	b = newBench(t).backup(folderB, "target", restic.Offline)
@@ -413,11 +422,10 @@ func TestKindChanges(t *testing.T) {
 	b := newBench(t).backup(folderA, "", 0)
 	b.at(hour).backup(folderA, "target", restic.Offline).want()
 	b.at(2*hour).backup(folderA, "target", restic.AuthRejected).want(loginRejected)
-	b.at(3 * day).want()
-	b.at(4 * day).want() // the user knows that the login is rejected
+	b.at(3*day + hour).want() // the user knows that the login is rejected
 	// The user may have solved that, and must know that there is still no backup.
 	b.backup(folderA, "target", restic.Offline).want()
-	b.at(4*day + hour).want(aStale)
+	b.at(3*day + 2*hour).want(aStale)
 	b.backup(folderA, "target", restic.AuthRejected).want()
 	// Each kind that needs action is mailed once, and all are named when it is solved.
 	b.backup(folderA, "target", restic.TargetFull).want(storageFull)

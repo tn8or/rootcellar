@@ -189,6 +189,20 @@ func TestNewestFailure(t *testing.T) {
 	want(b.saved().Forget.Failures, "", "")
 }
 
+// What the first folder solves must not wait for the second, which can take weeks.
+func TestSolvedBeforeNextOperation(t *testing.T) {
+	b := newBench(t, every4h("/a"), every4h("/b"))
+	b.repo.errs["backup /a"] = failure(restic.AuthRejected)
+	b.tick(0)
+	clear(b.repo.errs)
+	during := map[string]int{}
+	b.repo.during = func(call string) { during[call] = len(b.events) }
+	b.wantEvents(time.Hour, Event{Problem: "target", Solved: true})
+	if during["backup /a"] != 0 || during["backup /b"] != 1 {
+		t.Errorf("events before each call: %v", during)
+	}
+}
+
 func TestTargetFullForSome(t *testing.T) {
 	b := newBench(t, every4h("/a"), every4h("/b"), every4h("/c")).maintained()
 	full := Event{Problem: "target", Kind: restic.TargetFull}
