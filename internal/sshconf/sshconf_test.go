@@ -1,0 +1,309 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package sshconf
+
+import (
+	"context"
+	"crypto"
+	"crypto/ecdsa"
+	"crypto/ed25519"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/rsa"
+	"encoding/csv"
+	"errors"
+	"net"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"golang.org/x/crypto/ssh"
+
+	"github.com/tn8or/rootcellar/internal/config"
+)
+
+func newKey(t *testing.T, kind string) crypto.PrivateKey {
+	t.Helper()
+	var key crypto.PrivateKey
+	var err error
+	switch kind {
+	case "ed25519":
+		_, key, err = ed25519.GenerateKey(rand.Reader)
+	case "ecdsa":
+		key, err = ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	case "rsa":
+		key, err = rsa.GenerateKey(rand.Reader, 2048)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return key
+}
+
+func newSigner(t *testing.T, kind string) ssh.Signer {
+	t.Helper()
+	signer, err := ssh.NewSignerFromKey(newKey(t, kind))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return signer
+}
+
+func read(t *testing.T, path string) string {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func TestEnsureKeyKeepsExisting(t *testing.T) {
+	f := Files{Dir: filepath.Join(t.TempDir(), "new")}
+	first, err := f.EnsureKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := f.EnsureKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first != second {
+		t.Errorf("the key changed: %q, then %q", first, second)
+	}
+	if !strings.HasPrefix(first, "ssh-ed25519 ") || strings.ContainsAny(first, "\r\n") {
+		t.Errorf("not one authorized_keys line: %q", first)
+	}
+	if runtime.GOOS != "windows" {
+		info, err := os.Stat(filepath.Join(f.Dir, keyFile))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if mode := info.Mode().Perm(); mode != 0o600 {
+			t.Errorf("mode %o, want 600", mode)
+		}
+	}
+	entries, err := os.ReadDir(f.Dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 {
+		t.Errorf("temporary files are left: %v", entries)
+	}
+}
+
+func TestEnsureKeyKeepsDamagedKey(t *testing.T) {
+	f := Files{Dir: t.TempDir()}
+	path := filepath.Join(f.Dir, keyFile)
+	if err := os.WriteFile(path, []byte("damaged"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.EnsureKey(); err == nil {
+		t.Error("no error for a damaged key")
+	}
+	if got := read(t, path); got != "damaged" {
+		t.Errorf("the key was replaced by %q", got)
+	}
+}
+
+// serve accepts connections and hands each to handle.
+func serve(t *testing.T, handle func(net.Conn)) (port int) {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { l.Close() })
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer c.Close()
+				handle(c)
+			}()
+		}
+	}()
+	return l.Addr().(*net.TCPAddr).Port
+}
+
+func TestFetchHostKey(t *testing.T) {
+	signers := map[string]ssh.Signer{"ed25519": newSigner(t, "ed25519"), "ecdsa": newSigner(t, "ecdsa"), "rsa": newSigner(t, "rsa")}
+	for name, tt := range map[string]struct {
+		offered []string
+		want    string
+	}{
+		"prefers ed25519": {[]string{"rsa", "ecdsa", "ed25519"}, "ed25519"},
+		"ecdsa":           {[]string{"ecdsa"}, "ecdsa"},
+		"rsa":             {[]string{"rsa"}, "rsa"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			authTried := make(chan bool, 1)
+			port := serve(t, func(c net.Conn) {
+				tried := false
+				cfg := &ssh.ServerConfig{
+					NoClientAuth:    true,
+					AuthLogCallback: func(ssh.ConnMetadata, string, error) { tried = true },
+				}
+				for _, kind := range tt.offered {
+					cfg.AddHostKey(signers[kind])
+				}
+				ssh.NewServerConn(c, cfg)
+				authTried <- tried
+			})
+
+			key, fingerprint, err := FetchHostKey(t.Context(), "127.0.0.1", port)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := signers[tt.want].PublicKey()
+			if string(key.Marshal()) != string(want.Marshal()) {
+				t.Errorf("got a %s key, want %s", key.Type(), want.Type())
+			}
+			if fingerprint != ssh.FingerprintSHA256(want) {
+				t.Errorf("fingerprint %q", fingerprint)
+			}
+			if <-authTried {
+				t.Error("tried to log in")
+			}
+		})
+	}
+}
+
+func TestFetchHostKeyCancelledDuringHandshake(t *testing.T) {
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	port := serve(t, func(net.Conn) { <-release }) // never says anything
+
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, _, err := FetchHostKey(ctx, "127.0.0.1", port)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("got %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("did not stop")
+	}
+}
+
+func TestPinReplacesEntryForHost(t *testing.T) {
+	f := Files{Dir: t.TempDir()}
+	old, other, pinned := newSigner(t, "ecdsa").PublicKey(), newSigner(t, "ed25519").PublicKey(), newSigner(t, "ed25519").PublicKey()
+	for _, pin := range []struct {
+		host string
+		port int
+		key  ssh.PublicKey
+	}{
+		{"nas.example", 22, old},
+		{"nas.example", 2222, other},
+		{"NAS.example", 22, pinned},
+	} {
+		if err := f.Pin(pin.host, pin.port, pin.key); err != nil {
+			t.Fatal(err)
+		}
+	}
+	line := func(host string, key ssh.PublicKey) string {
+		return host + " " + strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key))) + "\n"
+	}
+	want := line("[nas.example]:2222", other) + line("nas.example", pinned)
+	if got := read(t, filepath.Join(f.Dir, knownHostsFile)); got != want {
+		t.Errorf("got:\n%swant:\n%s", got, want)
+	}
+}
+
+func TestWriteConfig(t *testing.T) {
+	for kind, algorithms := range map[string]string{
+		"ed25519": "ssh-ed25519",
+		"ecdsa":   "ecdsa-sha2-nistp256",
+		"rsa":     "rsa-sha2-512,rsa-sha2-256",
+	} {
+		t.Run(kind, func(t *testing.T) {
+			f := Files{Dir: filepath.Join(t.TempDir(), "100% sure")}
+			target := config.Target{User: "u1", Host: "NAS.example", Port: 2222, Path: "backup"}
+			if err := f.Pin(target.Host, target.Port, newSigner(t, kind).PublicKey()); err != nil {
+				t.Fatal(err)
+			}
+			if err := f.WriteConfig(target); err != nil {
+				t.Fatal(err)
+			}
+			dir := strings.ReplaceAll(filepath.ToSlash(f.Dir), "%", "%%")
+			want := `Host rootcellar
+  HostName nas.example
+  Port 2222
+  User u1
+  IdentityFile "` + dir + `/id_ed25519"
+  UserKnownHostsFile "` + dir + `/known_hosts"
+  GlobalKnownHostsFile none
+  HostKeyAlgorithms ` + algorithms + `
+  IdentitiesOnly yes
+  StrictHostKeyChecking yes
+  BatchMode yes
+  ConnectTimeout 30
+  ServerAliveInterval 30
+  ServerAliveCountMax 4
+`
+			if got := read(t, filepath.Join(f.Dir, configFile)); got != want {
+				t.Errorf("got:\n%swant:\n%s", got, want)
+			}
+		})
+	}
+}
+
+func TestWriteConfigNeedsPinnedKey(t *testing.T) {
+	f := Files{Dir: t.TempDir()}
+	if err := f.Pin("nas.example", 22, newSigner(t, "ed25519").PublicKey()); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.WriteConfig(config.Target{User: "u", Host: "nas.example", Port: 2222, Path: "p"}); err == nil {
+		t.Error("no error although no key is pinned for the port")
+	}
+}
+
+func TestWriteConfigRefusesQuoteInFolder(t *testing.T) {
+	// Not created on disk, as Windows does not allow the name.
+	f := Files{Dir: filepath.Join(t.TempDir(), `a"b`)}
+	if err := f.WriteConfig(config.Target{User: "u", Host: "h", Port: 22, Path: "p"}); err == nil || !strings.Contains(err.Error(), "quote") {
+		t.Errorf("got %v", err)
+	}
+}
+
+func TestResticArgs(t *testing.T) {
+	f := Files{Dir: filepath.Join(t.TempDir(), "O'Neil, App Support")}
+	args := f.ResticArgs()
+	if len(args) != 2 || args[0] != "-o" {
+		t.Fatalf("got %q", args)
+	}
+	fields, err := csv.NewReader(strings.NewReader(args[1])).Read()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{`sftp.args=-F "` + filepath.ToSlash(f.Dir) + `/ssh_config"`}
+	if !slices.Equal(fields, want) {
+		t.Errorf("got %q, want %q", fields, want)
+	}
+}
+
+func TestRepoURL(t *testing.T) {
+	local := filepath.Join(t.TempDir(), "repo")
+	for want, target := range map[string]config.Target{
+		"sftp:rootcellar:backup/repo": {User: "u", Host: "h", Port: 22, Path: "backup/repo"},
+		"sftp:rootcellar:/srv/repo":   {User: "u", Host: "h", Port: 22, Path: "/srv/repo"},
+		local:                         {Path: local},
+	} {
+		if got := RepoURL(target); got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	}
+}

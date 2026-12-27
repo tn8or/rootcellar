@@ -1,0 +1,277 @@
+// SPDX-License-Identifier: MPL-2.0
+
+// Package sshconf keeps the files that restic's ssh needs: our own key pair,
+// the pinned host key of the server and an ssh_config that uses only those.
+package sshconf
+
+import (
+	"bytes"
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/csv"
+	"encoding/pem"
+	"errors"
+	"fmt"
+	"io/fs"
+	"net"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"unicode"
+
+	"golang.org/x/crypto/ssh"
+	"golang.org/x/crypto/ssh/knownhosts"
+
+	"github.com/tn8or/rootcellar/internal/config"
+)
+
+const (
+	keyFile        = "id_ed25519"
+	knownHostsFile = "known_hosts"
+	configFile     = "ssh_config"
+	hostAlias      = "rootcellar"
+)
+
+// ssh expands "${NAME}" in file names and has no way to write "${" itself, so
+// the "$" of a folder name comes from this variable, which ssh inherits from us.
+const dollarVar = "ROOTCELLAR_DOLLAR"
+
+func init() {
+	os.Setenv(dollarVar, "$")
+}
+
+// hostKeyTypes are the accepted kinds of host key, the preferred one first,
+// each with the algorithms that use it.
+var hostKeyTypes = []struct {
+	keyType    string
+	algorithms []string
+}{
+	{ssh.KeyAlgoED25519, []string{ssh.KeyAlgoED25519}},
+	{ssh.KeyAlgoECDSA256, []string{ssh.KeyAlgoECDSA256}},
+	{ssh.KeyAlgoECDSA384, []string{ssh.KeyAlgoECDSA384}},
+	{ssh.KeyAlgoECDSA521, []string{ssh.KeyAlgoECDSA521}},
+	{ssh.KeyAlgoRSA, []string{ssh.KeyAlgoRSASHA512, ssh.KeyAlgoRSASHA256}},
+}
+
+// Files are the SSH files in the folder Dir.
+type Files struct{ Dir string }
+
+// EnsureKey makes a key pair if there is none, and returns the public key as a
+// line for authorized_keys.
+func (f Files) EnsureKey() (publicKey string, err error) {
+	b, err := os.ReadFile(f.path(keyFile))
+	if errors.Is(err, fs.ErrNotExist) {
+		b, err = f.newKey()
+	}
+	if err != nil {
+		return "", err
+	}
+	signer, err := ssh.ParsePrivateKey(b)
+	if err != nil {
+		return "", fmt.Errorf("%s: %w", f.path(keyFile), err)
+	}
+	return publicLine(signer.PublicKey()), nil
+}
+
+func (f Files) newKey() ([]byte, error) {
+	_, key, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		return nil, err
+	}
+	block, err := ssh.MarshalPrivateKey(key, hostAlias)
+	if err != nil {
+		return nil, err
+	}
+	b := pem.EncodeToMemory(block)
+	return b, f.write(keyFile, b)
+}
+
+var errGotHostKey = errors.New("got the host key")
+
+// FetchHostKey returns the host key of an SSH server and its fingerprint, for
+// the user to compare. It does not try to log in.
+func FetchHostKey(ctx context.Context, host string, port int) (key ssh.PublicKey, fingerprint string, err error) {
+	address := net.JoinHostPort(host, strconv.Itoa(port))
+	conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", address)
+	if err != nil {
+		return nil, "", err
+	}
+	defer conn.Close()
+	// The handshake takes no context, so closing the connection has to end it.
+	stop := context.AfterFunc(ctx, func() { conn.Close() })
+	defer stop()
+
+	cfg := &ssh.ClientConfig{
+		// The handshake ends here, before anything is sent to log in.
+		HostKeyCallback: func(_ string, _ net.Addr, k ssh.PublicKey) error {
+			key = k
+			return errGotHostKey
+		},
+	}
+	for _, t := range hostKeyTypes {
+		cfg.HostKeyAlgorithms = append(cfg.HostKeyAlgorithms, t.algorithms...)
+	}
+	_, _, _, err = ssh.NewClientConn(conn, address, cfg)
+	switch {
+	case key != nil:
+		return key, ssh.FingerprintSHA256(key), nil
+	case ctx.Err() != nil:
+		err = ctx.Err()
+	}
+	return nil, "", fmt.Errorf("host key of %s: %w", address, err)
+}
+
+// Pin makes key the only one accepted from the server.
+func (f Files) Pin(host string, port int, key ssh.PublicKey) error {
+	old, err := os.ReadFile(f.path(knownHostsFile))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	name := knownHost(host, port)
+	var kept []byte
+	for line := range bytes.Lines(old) {
+		if !bytes.HasPrefix(line, []byte(name+" ")) {
+			kept = append(kept, line...)
+		}
+	}
+	return f.write(knownHostsFile, append(kept, name+" "+publicLine(key)+"\n"...))
+}
+
+// WriteConfig writes the ssh_config for the SFTP target t. The server's host key
+// must be pinned first, as the config asks for that kind of key.
+func (f Files) WriteConfig(t config.Target) error {
+	// Neither ssh nor restic can be given such a folder name.
+	if strings.ContainsFunc(f.Dir, func(r rune) bool { return r == '"' || unicode.IsControl(r) }) {
+		return fmt.Errorf("the folder %q must not hold a double quote or control characters", f.Dir)
+	}
+	algorithms, err := f.pinnedAlgorithms(t.Host, t.Port)
+	if err != nil {
+		return err
+	}
+	conf := fmt.Sprintf(`Host %s
+  HostName %s
+  Port %d
+  User %s
+  IdentityFile %s
+  UserKnownHostsFile %s
+  GlobalKnownHostsFile none
+  HostKeyAlgorithms %s
+  IdentitiesOnly yes
+  StrictHostKeyChecking yes
+  BatchMode yes
+  ConnectTimeout 30
+  ServerAliveInterval 30
+  ServerAliveCountMax 4
+`, hostAlias, escapePercent(strings.ToLower(t.Host)), t.Port, t.User,
+		configPath(f.path(keyFile)), configPath(f.path(knownHostsFile)), strings.Join(algorithms, ","))
+	return f.write(configFile, []byte(conf))
+}
+
+// pinnedAlgorithms returns the algorithms for the pinned key of the server.
+func (f Files) pinnedAlgorithms(host string, port int) ([]string, error) {
+	b, err := os.ReadFile(f.path(knownHostsFile))
+	if err != nil {
+		return nil, err
+	}
+	name := knownHost(host, port)
+	for line := range strings.Lines(string(b)) {
+		fields := strings.Fields(line)
+		if len(fields) < 3 || fields[0] != name {
+			continue
+		}
+		for _, t := range hostKeyTypes {
+			if t.keyType == fields[1] {
+				return t.algorithms, nil
+			}
+		}
+		return nil, fmt.Errorf("host key of type %s is not supported", fields[1])
+	}
+	return nil, fmt.Errorf("no host key is pinned for %s", name)
+}
+
+// ResticArgs returns the options that make restic use our ssh_config.
+func (f Files) ResticArgs() []string {
+	// restic reads the value of -o as CSV, and then splits it like a shell does.
+	var b strings.Builder
+	w := csv.NewWriter(&b)
+	// Writing to a strings.Builder cannot fail.
+	w.Write([]string{`sftp.args=-F "` + filepath.ToSlash(f.path(configFile)) + `"`})
+	w.Flush()
+	return []string{"-o", strings.TrimSuffix(b.String(), "\n")}
+}
+
+// RepoURL returns the restic repository for t. A path on an SFTP server stays
+// relative or absolute as it is.
+func RepoURL(t config.Target) string {
+	if t.Host == "" {
+		return t.Path
+	}
+	return "sftp:" + hostAlias + ":" + t.Path
+}
+
+// path returns the absolute path of the file name in Dir, as ssh gets it.
+func (f Files) path(name string) string {
+	path := filepath.Join(f.Dir, name)
+	if abs, err := filepath.Abs(path); err == nil {
+		return abs
+	}
+	return path
+}
+
+// write replaces the file name in Dir with one that only we can read.
+func (f Files) write(name string, data []byte) (err error) {
+	if err := os.MkdirAll(f.Dir, 0o700); err != nil {
+		return err
+	}
+	// CreateTemp makes the file with mode 0600.
+	tmp, err := os.CreateTemp(f.Dir, name+".*")
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			tmp.Close()
+			os.Remove(tmp.Name())
+		}
+	}()
+	// Restricted while still empty, so that others can never read it.
+	if err := restrict(tmp.Name()); err != nil {
+		return err
+	}
+	if _, err := tmp.Write(data); err != nil {
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), f.path(name))
+}
+
+// knownHost is how known_hosts names a server: host, or [host]:port.
+func knownHost(host string, port int) string {
+	return knownhosts.Normalize(net.JoinHostPort(strings.ToLower(host), strconv.Itoa(port)))
+}
+
+func publicLine(key ssh.PublicKey) string {
+	return string(bytes.TrimSpace(ssh.MarshalAuthorizedKey(key)))
+}
+
+// configPath quotes a file name for IdentityFile and UserKnownHostsFile.
+func configPath(path string) string {
+	// Windows ssh takes forward slashes, and then no backslash needs escaping.
+	path = filepath.ToSlash(path)
+	path = strings.ReplaceAll(path, `\`, `\\`)
+	path = escapePercent(path)
+	path = strings.ReplaceAll(path, "${", "${"+dollarVar+"}{")
+	return `"` + path + `"`
+}
+
+// escapePercent keeps ssh from reading "%" as the start of a token.
+func escapePercent(s string) string {
+	return strings.ReplaceAll(s, "%", "%%")
+}
