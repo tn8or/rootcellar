@@ -1,0 +1,361 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"time"
+
+	"github.com/tn8or/rootcellar/internal/alert"
+	"github.com/tn8or/rootcellar/internal/config"
+	"github.com/tn8or/rootcellar/internal/datadir"
+	"github.com/tn8or/rootcellar/internal/engine"
+	"github.com/tn8or/rootcellar/internal/paths"
+	"github.com/tn8or/rootcellar/internal/restic"
+	"github.com/tn8or/rootcellar/internal/state"
+)
+
+const mailTimeout = 30 * time.Second
+
+func (c *call) runEngine() error {
+	lock, err := c.lock("run")
+	if err != nil {
+		return err
+	}
+	defer lock.Unlock()
+	s, err := c.loadSetUp()
+	if err != nil {
+		return err
+	}
+	if err := lock.UseConfig(s.version); err != nil {
+		return err
+	}
+	repo, err := s.open()
+	if err != nil {
+		if c.ctx.Err() != nil {
+			return nil // a normal stop
+		}
+		return err
+	}
+
+	log.SetOutput(c.Err) // the engine logs too
+	e := s.engine(repo)
+	report, afterTick := e.Report, e.AfterTick
+	e.Report = func(ev engine.Event) {
+		if ev.Solved && ev.Problem == engine.DamageProblem {
+			log.Print("the cleanup was started again after damage")
+		} else if ev.Solved {
+			log.Printf("solved: %s", ev.Problem)
+		} else if ev.Folder == "" { // Done tells about the others
+			log.Printf("%s: %s", ev.Problem, ev.Text)
+		}
+		report(ev)
+	}
+	e.Done = func(f config.Folder, result restic.BackupResult, err error) {
+		if err != nil {
+			log.Printf("%s was not backed up: %v", f.Path, err)
+			return
+		}
+		log.Printf("%s was backed up: %s", f.Path, summary(result))
+	}
+	e.AfterTick = func(ctx context.Context) {
+		if ctx.Err() == nil {
+			s.doRequests(e)
+		}
+		afterTick(ctx)
+	}
+	log.Printf("started, with %d folders to back up", len(s.cfg.Folders))
+	if warning := s.noMail(); warning != "" {
+		log.Print(warning)
+	}
+	if err := e.Run(c.ctx); err != nil {
+		return err
+	}
+	log.Print("stopped")
+	return nil
+}
+
+// doRequests does what other copies of the program have asked this one for.
+func (s *session) doRequests(e *engine.Engine) {
+	asked := s.dir.TakeRequests(folderPaths(s.cfg.Folders))
+	for _, path := range asked.Backups {
+		log.Printf("asked to back up %s", path)
+		e.BackUpSoon(path)
+	}
+	if len(asked.Unknown) > 0 {
+		log.Printf("dropped requests that this copy does not know: %q", asked.Unknown)
+	}
+	if asked.MailWorks {
+		s.state.MailError = state.MailError{} // AfterTick saves it
+	}
+	if asked.Resume || asked.ResumeAnyway {
+		log.Print("asked to start the cleanup again")
+		if err := e.ResumeCleanup(asked.ResumeAnyway); err != nil {
+			log.Print(err)
+		}
+	}
+}
+
+func folderPaths(folders []config.Folder) []string {
+	var all []string
+	for _, f := range folders {
+		all = append(all, f.Path)
+	}
+	return all
+}
+
+// lockOrAsk is lock for a command that the copy that runs all the time can do
+// instead. If there is such a copy, that is returned, and no lock.
+func (c *call) lockOrAsk(command string) (lock *datadir.Lock, running *datadir.HeldError, err error) {
+	lock, err = c.lock(command)
+	if errors.As(err, &running) && running.Command == "run" {
+		return nil, running, nil
+	}
+	return lock, nil, err
+}
+
+func (c *call) backup() error {
+	lock, running, err := c.lockOrAsk("backup")
+	if err != nil {
+		return err
+	}
+	if lock != nil {
+		defer lock.Unlock()
+	}
+	s, err := c.loadSetUp()
+	if err != nil {
+		return err
+	}
+	folders := s.cfg.Folders
+	if len(c.args) > 0 {
+		f, ok := findFolder(folders, c.args[0])
+		if !ok {
+			return fmt.Errorf("%s is not among the folders in %s", c.args[0], c.dir.Config())
+		}
+		folders = []config.Folder{f}
+	}
+	if running != nil {
+		if running.Config == "" {
+			return errors.New("Rootcellar is just starting. Try again in a moment")
+		} else if running.Config != s.version {
+			return errors.New("the copy of Rootcellar that is running uses an older configuration. Stop it and restart it, and try again")
+		}
+		for _, f := range folders {
+			if err := c.dir.RequestBackup(f.Path); err != nil {
+				return err
+			}
+		}
+		c.say(`Rootcellar is already running, and has been asked to do it. It sees that within a minute. "rootcellar status" shows how it goes.`)
+		return nil
+	}
+
+	repo, err := s.open()
+	if err != nil {
+		return err
+	}
+	e := s.engine(repo)
+	done, failed := 0, 0
+	e.Done = func(f config.Folder, result restic.BackupResult, err error) {
+		done++
+		if err != nil {
+			failed++
+			c.say("%s was NOT backed up: %v", f.Path, err)
+			if advice := alert.Advice(err); advice != "" {
+				c.say("  What to do: %s", advice)
+			}
+			return
+		}
+		c.say("%s was backed up: %s", f.Path, summary(result))
+		for i, file := range result.Unreadable {
+			if i == 10 {
+				c.say("  and %d more", len(result.Unreadable)-i)
+				break
+			}
+			c.say("  cannot read %s: %s", file.Path, file.Message)
+		}
+	}
+	c.say("Backing up %s. The first time can take many hours.", count(len(folders), "folder"))
+	err = e.BackUp(c.ctx, folders)
+	e.AfterTick(c.ctx)
+	switch left := len(folders) - done; {
+	case err != nil || c.ctx.Err() != nil:
+		return errors.Join(err, c.ctx.Err())
+	case left > 0:
+		c.say("%s not tried, as the same would happen.", count(left, "folder"))
+		return errDone
+	case failed > 0:
+		return errDone
+	}
+	return nil
+}
+
+// findFolder returns the folder that the user means.
+func findFolder(folders []config.Folder, given string) (config.Folder, bool) {
+	local := localPath(given)
+	for _, same := range []func(path string) bool{
+		func(path string) bool { return paths.Same(path, local) },
+		func(path string) bool { return paths.Same(paths.Resolve(path), paths.Resolve(local)) },
+	} {
+		for _, f := range folders {
+			if same(f.Path) {
+				return f, true
+			}
+		}
+	}
+	return config.Folder{}, false
+}
+
+func summary(r restic.BackupResult) string {
+	text := fmt.Sprintf("%d new and %d changed files, %s added", r.FilesNew, r.FilesChanged, size(r.BytesAdded))
+	if n := len(r.Unreadable); n > 0 {
+		text += fmt.Sprintf(", but %s could not be read", count(n, "file"))
+	}
+	return text
+}
+
+func size(bytes int64) string {
+	switch {
+	case bytes >= 1e9:
+		return fmt.Sprintf("%.1f GB", float64(bytes)/1e9)
+	case bytes >= 1e6:
+		return fmt.Sprintf("%.1f MB", float64(bytes)/1e6)
+	}
+	return fmt.Sprintf("%.1f kB", float64(bytes)/1e3)
+}
+
+func count(n int, what string) string {
+	if n == 1 {
+		return "1 " + what
+	}
+	return fmt.Sprintf("%d %ss", n, what)
+}
+
+func (c *call) check() error {
+	lock, err := c.lock("check")
+	if err != nil {
+		return err
+	}
+	defer lock.Unlock()
+	s, err := c.loadSetUp()
+	if err != nil {
+		return err
+	}
+	repo, err := s.open()
+	if err != nil {
+		return err
+	}
+	all := s.state.CleanupPaused // damage was found, which a look at some of the data may miss
+	if all {
+		c.say("Damage was found before, so this reads all data in the backups. It can take long, as\neverything must be fetched from the backup storage.")
+	} else {
+		c.say("Checking the backups. This can take a while.")
+	}
+	e := s.engine(repo)
+	err = e.CheckNow(c.ctx, all)
+	e.AfterTick(c.ctx)
+	if err != nil {
+		return err
+	}
+	if all {
+		c.say("No damage was found. All data was read.")
+	} else {
+		c.say("No damage was found in the %d percent that was read.", engine.CheckPercent)
+	}
+	if s.state.CleanupPaused {
+		c.say(`Cleanup is still paused. Run "rootcellar resume-cleanup" to start it again.`)
+	}
+	return nil
+}
+
+func (c *call) resumeCleanup() error {
+	lock, running, err := c.lockOrAsk("resume-cleanup")
+	if err != nil {
+		return err
+	}
+	if lock != nil {
+		defer lock.Unlock()
+	}
+	s, err := c.loadSetUp()
+	if err != nil {
+		return err
+	}
+	switch {
+	case !s.state.CleanupPaused:
+		c.say("The cleanup is not paused.")
+		return nil
+	case !s.state.CheckedAll.IsZero():
+		c.anyway = false // there is nothing to ask about
+	case !c.anyway:
+		return notedError{engine.ErrNotChecked, `Run "rootcellar check", which now reads all data and can take long. When it finds no damage, run this again. "rootcellar resume-cleanup --anyway" starts the cleanup without that.`}
+	default:
+		c.say("No check has read all data and found it whole since damage was found. The cleanup\nremoves old backups, also if they have the last good copy of a file.\n")
+		if ok, err := c.person.yes(c.ctx, "Do you want to start it anyway?"); err != nil {
+			return err
+		} else if !ok {
+			return errors.New("nothing was changed, so the cleanup is still paused")
+		}
+	}
+	if running != nil {
+		if err := c.dir.RequestResume(c.anyway); err != nil {
+			return err
+		}
+		c.say("Rootcellar is running, and has been asked to start the cleanup again. It sees that within a minute.")
+		return nil
+	}
+	e := s.engine(nil) // it only changes the state
+	if err := e.ResumeCleanup(c.anyway); err != nil {
+		return err
+	}
+	e.AfterTick(c.ctx)
+	c.say("The cleanup is no longer paused.")
+	return nil
+}
+
+func (c *call) testMail() error {
+	s, err := c.loadConfig()
+	if err != nil {
+		return err
+	}
+	cfg := s.cfg.Alert
+	if cfg.MailTo == "" {
+		return fmt.Errorf("no mail can be sent without alert.mail_to and alert.smtp_host in %s", c.dir.Config())
+	}
+	ctx, cancel := context.WithTimeout(c.ctx, mailTimeout)
+	defer cancel()
+	host := hostName()
+	err = s.mailer().Send(ctx, "Rootcellar on "+host+": test mail",
+		"This is a test from Rootcellar, which backs up the computer \""+host+"\".\n\nMail works. You do not need to do anything.\n")
+	if err != nil {
+		return fmt.Errorf("the mail was not sent: %w", err)
+	}
+	c.say("A test mail was sent to %s.", cfg.MailTo)
+	s.mailWorks()
+	return nil
+}
+
+// mailWorks makes status forget why the last mail was not sent. While another copy
+// runs, only that may change the state, so it is asked, if it uses the same settings.
+func (s *session) mailWorks() {
+	lock, running, err := s.lockOrAsk("test-mail")
+	if running != nil {
+		if running.Config == s.version {
+			err = s.dir.RequestMailWorks()
+		} else {
+			s.say("Rootcellar is running with an older configuration. Stop it and restart it to use this one.")
+		}
+	} else if err == nil {
+		defer lock.Unlock()
+		var st *state.State
+		// Without a state, there is nothing to forget.
+		if st, err = state.Load(s.dir.State()); err == nil && st.MailError != (state.MailError{}) {
+			st.MailError = state.MailError{}
+			err = st.Save(s.dir.State())
+		}
+	}
+	if err != nil {
+		s.say("\"rootcellar status\" may still show an earlier problem with the mail: %v", err)
+	}
+}

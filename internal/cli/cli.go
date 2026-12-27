@@ -1,0 +1,267 @@
+// SPDX-License-Identifier: MPL-2.0
+
+// Package cli is the command line: it reads what the user wants, and puts the other
+// packages together to do it.
+package cli
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"path/filepath"
+	"strings"
+
+	"github.com/tn8or/rootcellar/internal/alert"
+	"github.com/tn8or/rootcellar/internal/bundle"
+	"github.com/tn8or/rootcellar/internal/config"
+	"github.com/tn8or/rootcellar/internal/datadir"
+	"github.com/tn8or/rootcellar/internal/secrets"
+)
+
+// The exit codes.
+const (
+	success = 0
+	failure = 1
+	misuse  = 2
+)
+
+// Program is the program with what it needs from the outside. All fields must be set.
+type Program struct {
+	In       io.Reader
+	Out, Err io.Writer
+	Version  string
+
+	Secrets func(dir string) secrets.Store
+	Restic  func(ctx context.Context, dir string) (path string, err error)
+	Mail    func(cfg config.Alert, password func() (string, error)) alert.Mailer
+}
+
+// options are the flags of all commands.
+type options struct {
+	dataDir       string
+	join          bool
+	newRepository bool
+	mailPassword  bool
+	to            string
+	anyway        bool
+}
+
+// errStopped says that ctx has ended, instead of what restic said about it.
+type errStopped struct{ error }
+
+func (e errStopped) Error() string { return "stopped before it was done" }
+func (e errStopped) Unwrap() error { return e.error }
+
+// call is one use of a command.
+type call struct {
+	Program
+	options
+	ctx    context.Context
+	dir    datadir.Dir
+	args   []string
+	person *prompter
+}
+
+type command struct {
+	name, params, help string
+	least, most        int // arguments
+	flags              func(*flag.FlagSet, *options)
+	run                func(*call) error
+}
+
+var commands = []command{
+	{name: "setup", params: "[--join] [--new-repository] [--mail-password]",
+		help: "Connect to the backup storage and make the recovery code.\n" +
+			"--join uses backups that exist, with their recovery code.\n" +
+			"--new-repository starts over at a target without backups.\n" +
+			"--mail-password asks for the mail password again.",
+		flags: func(f *flag.FlagSet, o *options) {
+			f.BoolVar(&o.join, "join", false, "")
+			f.BoolVar(&o.newRepository, "new-repository", false, "")
+			f.BoolVar(&o.mailPassword, "mail-password", false, "")
+		}, run: (*call).setup},
+	{name: "new-code", help: "Replace the recovery code.", run: (*call).newCode},
+	{name: "trust-server", help: "Approve that the backup server has a new key.", run: (*call).trustServer},
+	{name: "run", help: "Back up as the configuration says, until stopped.\nA changed configuration is used after a restart.", run: (*call).runEngine},
+	{name: "backup", params: "[<folder>]", help: "Back up all folders, or one, now.", most: 1, run: (*call).backup},
+	{name: "status", help: "Tell when each folder was backed up, and what is wrong.", run: (*call).status},
+	{name: "snapshots", params: "<folder>", help: "List the backups of a folder.", least: 1, most: 1, run: (*call).snapshots},
+	{name: "restore", params: "<snapshot> <path> --to <folder>",
+		help:  "Restore a file or folder to a new folder. The snapshot\nis an ID from snapshots, or latest.",
+		least: 2, most: 2,
+		flags: func(f *flag.FlagSet, o *options) { f.StringVar(&o.to, "to", "", "") },
+		run:   (*call).restore},
+	{name: "check", help: "Look for damage, and read 5 percent of the data, or all\nof it while the cleanup is paused after damage.", run: (*call).check},
+	{name: "resume-cleanup", params: "[--anyway]",
+		help: "Start the cleanup again after damage, when check has read\nall data and found none.\n" +
+			"--anyway does it without such a check.",
+		flags: func(f *flag.FlagSet, o *options) { f.BoolVar(&o.anyway, "anyway", false, "") },
+		run:   (*call).resumeCleanup},
+	{name: "test-mail", help: "Send a test mail.", run: (*call).testMail},
+	{name: "version", help: "Show the version."},
+	{name: "help", params: "[<command>]", help: "Show this text, or what it says about one command.", most: 1},
+}
+
+// usageError is about how the program was called.
+type usageError string
+
+func (e usageError) Error() string { return string(e) }
+
+// notedError is an error with its own text about what to do, or how things are now.
+type notedError struct {
+	error
+	note string
+}
+
+func (e notedError) Unwrap() error { return e.error }
+
+// errDone ends a command that has told what is wrong.
+var errDone = errors.New("the user knows")
+
+// Main runs the command in args and returns the exit code. When ctx ends, it stops
+// as soon as restic has.
+func (p Program) Main(ctx context.Context, args []string) int {
+	err := p.main(ctx, args)
+	var wrong usageError
+	switch {
+	case err == nil:
+		return success
+	case errors.Is(err, errDone):
+		return failure
+	case errors.Is(err, flag.ErrHelp):
+		fmt.Fprint(p.Out, usage())
+		return success
+	case errors.As(err, &wrong):
+		fmt.Fprintf(p.Err, "rootcellar: %v\n\n%s", err, shortUsage())
+		return misuse
+	}
+	note := ""
+	if advice := alert.Advice(err); advice != "" {
+		note = "What to do: " + advice
+	}
+	if ctx.Err() != nil {
+		err, note = errStopped{err}, ""
+	}
+	if noted := (notedError{}); errors.As(err, &noted) {
+		note = noted.note
+	}
+	fmt.Fprintf(p.Err, "rootcellar: %v\n", err)
+	if note != "" {
+		fmt.Fprintf(p.Err, "\n%s\n", note)
+	}
+	return failure
+}
+
+func (p Program) main(ctx context.Context, args []string) error {
+	c := &call{Program: p, ctx: ctx, person: newPrompter(p.In, p.Out)}
+	global := c.flagSet()
+	if err := parse(global, args); err != nil {
+		return err
+	}
+	name := global.Arg(0)
+	if name == "" {
+		return usageError("a command is needed")
+	}
+	for _, cmd := range commands {
+		if cmd.name == name {
+			return c.start(cmd, global.Args()[1:])
+		}
+	}
+	return usageError(fmt.Sprintf("%q is not a command", name))
+}
+
+func (c *call) start(cmd command, args []string) error {
+	flags := c.flagSet()
+	if cmd.flags != nil {
+		cmd.flags(flags, &c.options)
+	}
+	// The flag package stops at the first argument, but a flag may follow it.
+	for len(args) > 0 {
+		if err := parse(flags, args); err != nil {
+			return err
+		}
+		left := flags.Args()
+		if n := len(args) - len(left); n > 0 && args[n-1] == "--" {
+			c.args = append(c.args, left...)
+			break
+		}
+		if len(left) > 0 {
+			c.args = append(c.args, left[0])
+			left = left[1:]
+		}
+		args = left
+	}
+	if len(c.args) < cmd.least || len(c.args) > cmd.most {
+		return usageError(strings.TrimSpace("use it as: rootcellar " + cmd.name + " " + cmd.params))
+	}
+	switch cmd.name {
+	case "help":
+		if len(c.args) == 0 {
+			return flag.ErrHelp
+		}
+		for _, about := range commands {
+			if about.name == c.args[0] {
+				fmt.Fprint(c.Out, about.usage())
+				return nil
+			}
+		}
+		return usageError(fmt.Sprintf("%q is not a command", c.args[0]))
+	case "version":
+		fmt.Fprintf(c.Out, "rootcellar %s, with restic %s\n", c.Version, bundle.Version)
+		return nil
+	}
+
+	var err error
+	if c.dataDir != "" {
+		c.dataDir, err = filepath.Abs(c.dataDir)
+		c.dir = datadir.Dir(c.dataDir)
+	} else {
+		c.dir, err = datadir.Default()
+	}
+	if err != nil {
+		return err
+	}
+	return cmd.run(c)
+}
+
+// flagSet has the flags of every command. They may come before the command too.
+func (c *call) flagSet() *flag.FlagSet {
+	flags := flag.NewFlagSet("rootcellar", flag.ContinueOnError)
+	flags.SetOutput(io.Discard) // Main writes the errors
+	flags.StringVar(&c.dataDir, "data-dir", c.dataDir, "")
+	return flags
+}
+
+func parse(flags *flag.FlagSet, args []string) error {
+	err := flags.Parse(args)
+	if err != nil && !errors.Is(err, flag.ErrHelp) {
+		return usageError(err.Error())
+	}
+	return err
+}
+
+func usage() string {
+	var b strings.Builder
+	b.WriteString("Usage: rootcellar <command> [--data-dir <folder>]\n\n")
+	for _, c := range commands {
+		b.WriteString(c.usage())
+	}
+	return b.String()
+}
+
+func (c command) usage() string {
+	return "  " + strings.TrimSpace(c.name+" "+c.params) + "\n      " + strings.ReplaceAll(c.help, "\n", "\n      ") + "\n"
+}
+
+func shortUsage() string {
+	var names []string
+	for _, c := range commands {
+		names = append(names, c.name)
+	}
+	return "Commands: " + strings.Join(names, ", ") + "\n\"rootcellar help\" tells about them.\n"
+}
+
+// say writes to the user.
+func (c *call) say(format string, args ...any) { fmt.Fprintf(c.Out, format+"\n", args...) }

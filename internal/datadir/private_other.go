@@ -1,0 +1,39 @@
+// SPDX-License-Identifier: MPL-2.0
+
+//go:build !windows
+
+package datadir
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"syscall"
+)
+
+func makePrivate(path string) error { return os.Mkdir(path, 0o700) }
+
+func checkPrivate(path string, empty bool) error {
+	info, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	if s, ok := info.Sys().(*syscall.Stat_t); ok && int(s.Uid) != os.Getuid() {
+		return fmt.Errorf("the folder %s belongs to another user", path)
+	}
+	if empty {
+		return os.Chmod(path, 0o700)
+	}
+	if info.Mode()&0o022 != 0 {
+		return fmt.Errorf(`other users can change the files in %s; look at what is there, then run "chmod 700" on it`, path)
+	}
+	return nil
+}
+
+func lockFile(f *os.File) error {
+	err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+	if errors.Is(err, syscall.EWOULDBLOCK) {
+		return errLocked
+	}
+	return err
+}

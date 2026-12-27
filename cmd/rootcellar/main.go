@@ -1,0 +1,43 @@
+// SPDX-License-Identifier: MPL-2.0
+
+// Command rootcellar takes encrypted backups of folders with restic.
+package main
+
+import (
+	"context"
+	"os"
+	"os/signal"
+	"runtime/debug"
+	"syscall"
+
+	"github.com/tn8or/rootcellar/internal/alert"
+	"github.com/tn8or/rootcellar/internal/bundle"
+	"github.com/tn8or/rootcellar/internal/cli"
+	"github.com/tn8or/rootcellar/internal/config"
+	"github.com/tn8or/rootcellar/internal/secrets"
+)
+
+func main() { os.Exit(start(newProgram(), os.Args[1:])) }
+
+func newProgram() cli.Program {
+	version := "unknown"
+	if info, ok := debug.ReadBuildInfo(); ok {
+		version = info.Main.Version
+	}
+	return cli.Program{
+		In: os.Stdin, Out: os.Stdout, Err: os.Stderr, Version: version,
+		Secrets: secrets.Default,
+		Restic:  bundle.Ensure,
+		Mail: func(cfg config.Alert, password func() (string, error)) alert.Mailer {
+			return alert.SMTP{Cfg: cfg, Password: password}
+		},
+	}
+}
+
+// start runs the program until it is done or asked to stop. A second signal ends it
+// at once.
+func start(p cli.Program, args []string) int {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	context.AfterFunc(ctx, stop)
+	return p.Main(ctx, args)
+}

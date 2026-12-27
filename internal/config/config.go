@@ -1,0 +1,385 @@
+// SPDX-License-Identifier: MPL-2.0
+
+// Package config reads and validates the YAML configuration file.
+package config
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"math"
+	"net/mail"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+
+	"go.yaml.in/yaml/v3"
+
+	"github.com/tn8or/rootcellar/internal/restic"
+)
+
+// Config is a validated configuration.
+type Config struct {
+	Target    Target
+	Exclude   []string // applies to every folder
+	Retention Retention
+	Folders   []Folder
+	Alert     Alert
+}
+
+// Target is where the backups go. Host == "" means a local or network path.
+type Target struct {
+	User, Host string
+	Port       int
+	Path       string // on an SFTP server, relative to the login folder unless it starts with "/"
+}
+
+// Retention says how long snapshots are kept.
+type Retention struct {
+	KeepAllDays, KeepMonthly int
+}
+
+// Folder is one folder to back up.
+type Folder struct {
+	Path    string
+	Every   time.Duration
+	Exclude []string // applies to this folder only
+}
+
+// Alert says when to send mail and how.
+type Alert struct {
+	NoSuccessFor               time.Duration
+	MailTo, MailFrom, SMTPHost string
+	SMTPUser                   string
+	SMTPPort                   int
+}
+
+const (
+	day = 24 * time.Hour
+
+	defaultKeepAll      = 90 * day
+	defaultKeepMonthly  = 12
+	defaultEvery        = day
+	defaultNoSuccessFor = 3 * day
+	defaultSFTPPort     = 22
+)
+
+// file is the layout of the YAML file, before validation.
+type file struct {
+	Target    string   `yaml:"target"`
+	Exclude   []string `yaml:"exclude"`
+	Retention struct {
+		KeepAll     string `yaml:"keep_all"`
+		KeepMonthly *int   `yaml:"keep_monthly"`
+	} `yaml:"retention"`
+	Folders []struct {
+		Path    yaml.Node `yaml:"path"`
+		Every   string    `yaml:"every"`
+		Exclude []string  `yaml:"exclude"`
+	} `yaml:"folders"`
+	Alert struct {
+		NoSuccessFor string `yaml:"no_success_for"`
+		MailTo       string `yaml:"mail_to"`
+		MailFrom     string `yaml:"mail_from"`
+		SMTPHost     string `yaml:"smtp_host"`
+		SMTPPort     int    `yaml:"smtp_port"`
+		SMTPUser     string `yaml:"smtp_user"`
+	} `yaml:"alert"`
+}
+
+// Load reads the configuration file at path, and refuses a target that overlaps with
+// a folder.
+func Load(path string) (*Config, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil, err
+	}
+	c, err := Parse(b, home)
+	if err == nil {
+		err = c.checkOverlap()
+	}
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	return c, nil
+}
+
+// Parse validates the configuration in b. A leading "~/" in a path means home, and
+// so does "~" as the path of a folder.
+func Parse(b []byte, home string) (*Config, error) {
+	var f file
+	dec := yaml.NewDecoder(bytes.NewReader(b))
+	dec.KnownFields(true)
+	// An empty file gives io.EOF, and is then reported as a missing target.
+	if err := dec.Decode(&f); err != nil && !errors.Is(err, io.EOF) {
+		return nil, explain(err)
+	}
+
+	c := &Config{
+		Exclude: expandAll(f.Exclude, home),
+		Alert: Alert{
+			MailTo:   f.Alert.MailTo,
+			MailFrom: f.Alert.MailFrom,
+			SMTPHost: f.Alert.SMTPHost,
+			SMTPPort: f.Alert.SMTPPort,
+			SMTPUser: f.Alert.SMTPUser,
+		},
+	}
+	var err error
+	if c.Target, err = parseTarget(f.Target, home); err != nil {
+		return nil, fmt.Errorf("target: %w", err)
+	}
+
+	keepAll, err := parseDuration(f.Retention.KeepAll, defaultKeepAll)
+	if err != nil {
+		return nil, fmt.Errorf("retention.keep_all: %w", err)
+	}
+	if keepAll%day != 0 {
+		return nil, errors.New("retention.keep_all: must be whole days, such as 90d")
+	}
+	if err := checkExclude(c.Exclude); err != nil {
+		return nil, fmt.Errorf("exclude: %w", err)
+	}
+	c.Retention = Retention{KeepAllDays: int(keepAll / day), KeepMonthly: defaultKeepMonthly}
+	if n := f.Retention.KeepMonthly; n != nil {
+		if *n < 0 {
+			return nil, errors.New("retention.keep_monthly: must not be negative")
+		}
+		c.Retention.KeepMonthly = *n
+	}
+
+	if len(f.Folders) == 0 {
+		return nil, errors.New("folders: at least one folder is needed")
+	}
+	seen := make(map[string]bool)
+	for i, in := range f.Folders {
+		given, err := folderPath(in.Path)
+		if err != nil {
+			return nil, fmt.Errorf("folders[%d].path: %w", i, err)
+		}
+		path := ExpandHome(given, home)
+		if given == "~" {
+			path = home
+		}
+		if !filepath.IsAbs(path) {
+			return nil, fmt.Errorf("folders[%d].path: %q is not an absolute path", i, given)
+		}
+		path = filepath.Clean(path)
+		if seen[path] {
+			return nil, fmt.Errorf("folders[%d].path: %q is listed twice", i, given)
+		}
+		seen[path] = true
+
+		every, err := parseDuration(in.Every, defaultEvery)
+		if err != nil {
+			return nil, fmt.Errorf("folders[%d].every: %w", i, err)
+		}
+		exclude := expandAll(in.Exclude, home)
+		if err := checkExclude(exclude); err != nil {
+			return nil, fmt.Errorf("folders[%d].exclude: %w", i, err)
+		}
+		c.Folders = append(c.Folders, Folder{Path: path, Every: every, Exclude: exclude})
+	}
+
+	if c.Alert.NoSuccessFor, err = parseDuration(f.Alert.NoSuccessFor, defaultNoSuccessFor); err != nil {
+		return nil, fmt.Errorf("alert.no_success_for: %w", err)
+	}
+	for name, address := range map[string]string{"mail_to": c.Alert.MailTo, "mail_from": c.Alert.MailFrom} {
+		if _, err := mail.ParseAddress(address); address != "" && err != nil {
+			return nil, fmt.Errorf("alert.%s: %q is not a mail address", name, address)
+		}
+	}
+	// One without the other looks as if there will be mail, but there will not.
+	if c.Alert.MailTo != "" && c.Alert.SMTPHost == "" {
+		return nil, errors.New("alert.smtp_host: missing, as no mail can be sent to alert.mail_to without a mail server")
+	}
+	if c.Alert.SMTPHost != "" && c.Alert.MailTo == "" {
+		return nil, errors.New("alert.mail_to: missing, as nobody gets the mail that alert.smtp_host is for")
+	}
+	if c.Alert.SMTPPort < 0 || c.Alert.SMTPPort > math.MaxUint16 {
+		return nil, errors.New("alert.smtp_port: not a port number")
+	}
+	return c, nil
+}
+
+var unknownSetting = regexp.MustCompile(`^(line \d+: )field (.*) not found in type (?s:.*)$`)
+
+// explain writes what is wrong with the YAML for someone who does not know our types.
+func explain(err error) error {
+	var wrong *yaml.TypeError
+	if !errors.As(err, &wrong) {
+		return err
+	}
+	var lines []string
+	for _, line := range wrong.Errors {
+		lines = append(lines, unknownSetting.ReplaceAllString(line, `${1}unknown setting "${2}", misspelled or from a newer version of Rootcellar`))
+	}
+	return errors.New(strings.Join(lines, "\n"))
+}
+
+// Fingerprint returns a hash that differs between configurations that mean something
+// else, but not when only the text of the file does.
+func (c *Config) Fingerprint() string {
+	b, err := json.Marshal(c)
+	if err != nil {
+		panic(err) // it has only text and numbers
+	}
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
+
+// checkExclude refuses the rules that restic would refuse, or read as exceptions to
+// others.
+func checkExclude(rules []string) error {
+	for _, rule := range rules {
+		if strings.HasPrefix(rule, "!") {
+			return fmt.Errorf(`%q must not start with "!"; write "[!]" to match a name that does`, rule)
+		}
+		if err := restic.CheckPattern(rule); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ExcludesFor returns the global rules followed by those of f, without duplicates.
+func (c *Config) ExcludesFor(f Folder) []string {
+	var all []string
+	for _, rule := range slices.Concat(c.Exclude, f.Exclude) {
+		if !slices.Contains(all, rule) {
+			all = append(all, rule)
+		}
+	}
+	return all
+}
+
+// parseTarget reads an sftp:// URL or an absolute local or network path.
+// Its errors never repeat the value, which may hold a password.
+func parseTarget(s, home string) (Target, error) {
+	if s == "" {
+		return Target{}, errors.New("missing")
+	}
+	if !strings.Contains(s, "://") {
+		path := ExpandHome(s, home)
+		// A UNC path is only absolute on Windows. Elsewhere it names a local
+		// file, so it must not pass.
+		if !filepath.IsAbs(path) {
+			return Target{}, errors.New("must be an sftp:// URL or an absolute path")
+		}
+		return Target{Path: path}, nil
+	}
+
+	u, err := url.Parse(s)
+	if err != nil || u.Scheme != "sftp" {
+		return Target{}, errors.New("not a valid sftp:// URL")
+	}
+	if _, ok := u.User.Password(); ok {
+		return Target{}, errors.New("must not contain a password, as login is by SSH key")
+	}
+	if strings.ContainsAny(s, "?#") {
+		return Target{}, errors.New("write ? as %3F and # as %23")
+	}
+	t := Target{
+		User: u.User.Username(),
+		Host: u.Hostname(),
+		Port: defaultSFTPPort,
+		// The first "/" only separates the path from the host.
+		Path: strings.TrimPrefix(u.Path, "/"),
+	}
+	if t.User == "" || t.Host == "" || t.Path == "" {
+		return Target{}, errors.New("needs a user, a host and a path: sftp://user@host/path")
+	}
+	// The user and host are written to ssh_config.
+	if !safeForSSHConfig(t.User) || !safeForSSHConfig(t.Host) {
+		return Target{}, errors.New(`user and host must not hold spaces, quotes or control characters, or start with "-"`)
+	}
+	if strings.ContainsFunc(t.Path, unicode.IsControl) {
+		return Target{}, errors.New("path must not hold control characters")
+	}
+	if p := u.Port(); p != "" {
+		n, err := strconv.ParseUint(p, 10, 16)
+		if err != nil || n == 0 {
+			return Target{}, errors.New("not a port number")
+		}
+		t.Port = int(n)
+	}
+	return t, nil
+}
+
+func safeForSSHConfig(s string) bool {
+	return !strings.HasPrefix(s, "-") && !strings.ContainsFunc(s, func(r rune) bool {
+		return unicode.IsControl(r) || unicode.IsSpace(r) || r == '"' || r == '\''
+	})
+}
+
+// parseDuration reads Go syntax or whole days ("90d"). Empty gives def.
+func parseDuration(s string, def time.Duration) (time.Duration, error) {
+	if s == "" {
+		return def, nil
+	}
+	var d time.Duration
+	if days, ok := strings.CutSuffix(s, "d"); ok {
+		n, err := strconv.ParseInt(days, 10, 64)
+		if err != nil || n > int64(math.MaxInt64/day) {
+			return 0, fmt.Errorf("%q is not a number of days", s)
+		}
+		// Checked before multiplying, as a large negative count wraps around.
+		if n <= 0 {
+			return 0, fmt.Errorf("%q must be more than zero", s)
+		}
+		d = time.Duration(n) * day
+	} else {
+		var err error
+		if d, err = time.ParseDuration(s); err != nil {
+			return 0, fmt.Errorf("%q is not a duration, such as 4h or 3d", s)
+		}
+	}
+	if d <= 0 {
+		return 0, fmt.Errorf("%q must be more than zero", s)
+	}
+	return d, nil
+}
+
+// folderPath returns the path of a folder as it is written. A bare ~ is null in
+// YAML, but here it is meant as the home folder.
+func folderPath(n yaml.Node) (path string, err error) {
+	if n.Kind == yaml.ScalarNode && n.Value == "~" {
+		return "~", nil
+	}
+	if n.IsZero() {
+		return "", nil
+	}
+	err = n.Decode(&path)
+	return path, err
+}
+
+// ExpandHome replaces a leading "~/", or "~\" on Windows, with home. It leaves a
+// bare "~", which is a file name in an exclude rule.
+func ExpandHome(path, home string) string {
+	if len(path) >= 2 && path[0] == '~' && os.IsPathSeparator(path[1]) {
+		return filepath.Join(home, path[2:])
+	}
+	return path
+}
+
+func expandAll(paths []string, home string) []string {
+	var out []string
+	for _, p := range paths {
+		out = append(out, ExpandHome(p, home))
+	}
+	return out
+}
