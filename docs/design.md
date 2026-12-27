@@ -68,6 +68,21 @@ No backup runs until the recovery code has been made and confirmed.
 - **Everyday restore:** needs no code. Files go to a new folder by default, so nothing is overwritten.
 - **Trial:** every month the app restores a random file and verifies its content.
 
+## Preparing a computer for someone else
+
+One person can make a setup ready and hand it over as one file, which works on macOS and Windows.
+
+1. **Prepare:** `rootcellar setup --data-dir <folder>` makes a setup for the other computer, with its own sub-account, SSH key and repository. The person who prepares confirms the recovery code and keeps it.
+2. **Export:** `rootcellar export <file> --data-dir <folder>` writes the file and shows its password once. Send the password another way than the file.
+3. **Import:** `rootcellar import <file>` on the other computer asks for the password, puts everything in place and proves that the backups can be opened. After that, `rootcellar run` starts them.
+
+- **In the file:** the configuration, the SSH key, the approved host key, the daily repository key and the mail password. The recovery code is not in it, and import says that the person who made the file has it.
+- **Format:** JSON encrypted with [age](https://age-encryption.org) and a password that Rootcellar makes, of 80 random bits. A chosen password could be guessed, as the file may lie in a mailbox for years.
+- **From the same system:** the configuration is copied as it is. A folder in the home folder must be written with `~`, as the name of the home folder differs, and export refuses it otherwise.
+- **From the other system:** folders and excludes do not carry over. The whole home folder is backed up instead, as often as the most frequent folder in the original, without the system's caches and files that are always locked. Target, retention and mail settings are kept. Only an SFTP target can cross.
+- **One file, one computer:** import gives the computer its own machine ID. Export asks first if the setup has already made backups, as two computers would then share keys. Import refuses to replace a setup that is there.
+- **After the import** the prepared folder should be deleted, as it can still open the backups. With `--data-dir`, all secrets are therefore files in that folder, also on macOS, and not in the Keychain. That also keeps the keys of two setups on one computer apart.
+
 ## Failures and mail
 
 One mail per problem, and one when it is solved. A problem that comes back is a new one.
