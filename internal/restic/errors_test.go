@@ -51,6 +51,14 @@ func TestClassify(t *testing.T) {
 		{"dump of a missing path", 1, `Fatal: cannot dump file: path "/connection lost" not found in snapshot` + "\n", Unknown},
 		{"missing source with a newline in its name", 1, "/x/connection lost\ny does not exist, skipping\n" + exitError(1, "Fatal: all source directories/files do not exist"), SourceMissing},
 		{"retries before check errors", 1, "Load(<data/1>) returned error, retrying: i/o timed out\nconnection lost\n" + exitError(1, "Fatal: repository contains errors"), Damaged},
+		{"invalid exclude pattern", 1, exitError(1, "Fatal: --exclude: invalid pattern(s) provided:\n[connection lost"), Unknown},
+		{"invalid exclude pattern with a colon", 1, exitError(1, "Fatal: --exclude: invalid pattern(s) provided:\n[a: connection lost"), Unknown},
+		{"hint after the reason", 1, exitError(1, "Fatal: something else\ntry again if the connection timed out"), Unknown},
+		{"newline in a path", 1, exitError(1, "cannot create target directory: mkdir /x/a\nb: no space left on device"), TargetFull},
+		{"quota from the SFTP server", 1, exitError(1, `Fatal: unable to save snapshot: sftp: "Disk quota exceeded" (SSH_FX_FAILURE)`), TargetFull},
+		{"quoted path that looks like an SFTP error", 1, exitError(1, `no matching ID found for prefix "x sftp: \"quota exceeded\""`), Unknown},
+		{"disk full on Windows", 1, exitError(1, `cannot create target directory: mkdir C:\x: There is not enough space on the disk.`), TargetFull},
+		{"damaged key file", 1, exitError(1, "Fatal: LoadRaw(<key/c14e767d35>): invalid data returned"), Damaged},
 		{"plain per-file error", 1, "error: open /x/connection lost.txt\n" + exitError(1, "Fatal: something else"), Unknown},
 	}
 	for _, tc := range tests {

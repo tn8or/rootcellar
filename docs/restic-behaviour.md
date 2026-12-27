@@ -37,4 +37,12 @@ The final message can quote a path, so only the reason at its end says what went
 - **Keys:** a second password can be added, used and removed. restic refuses to remove the key in use.
 - **Check:** plain `check` did not notice a pack file with overwritten bytes. `check --read-data-subset 100%` did. Plain `check` did notice a missing pack file.
 - **Restore:** a damaged file gives an `error` line and exit code 1, and the remaining files are restored.
+- **Restore, exit text:** the final message only counts the errors. A damaged file (`ciphertext verification failed`) and a full disk show only in the per-file lines.
+- **Restore of one item:** `<snapshot>:<parent>` with `--include=/<name>` puts the item directly in the target. The parent is taken literally, the name is a pattern, so `*`, `?`, `[` and `\` must be escaped. A name that matches nothing gives exit code 0 and an empty target; `total_files` is then missing from the summary.
+- **Dropped connection during `check`:** every file restic could not fetch counts as damage, so it ends with `repository contains errors`. Only `ssh command exited` in the error lines tells the two apart.
+- **Damaged key, index or snapshot file:** the text is `invalid data returned`.
+- **Excludes:** `--exclude=` takes the pattern literally, also with a leading `-`, a comma, `$` or `#`. `--exclude-file` expands `$VAR`, trims spaces and skips lines starting with `#`.
+- **Excludes also match the folders above the source:** `--exclude tmp` with the source `/tmp/x/src` saved the folder with nothing in it and exited with code 0.
+- **Symbolic link as source:** only the link is saved, with exit code 0, also when the path ends in `/`. A link higher up in the path is followed.
+- **Password files:** `key add --new-password-file` trims white space around the password.
 - **Snapshot age without the key:** each snapshot is one file in `snapshots/`, and its modification time is when the snapshot was saved.

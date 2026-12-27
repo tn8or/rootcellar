@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -69,6 +70,48 @@ func fake(mode string) int {
 		return 1
 	case "stdout-exit-error":
 		fmt.Println(`{"message_type":"exit_error","code":1,"message":"Fatal: repository contains errors"}`)
+		return 1
+	case "add-key":
+		// Fails unless the password is in a private file and not an argument.
+		var file string
+		for _, a := range os.Args[1:] {
+			if strings.Contains(a, "second-password") {
+				return 1
+			}
+			if f, ok := strings.CutPrefix(a, "--new-password-file="); ok {
+				file = f
+			}
+		}
+		b, err := os.ReadFile(file)
+		if err != nil || string(b) != "second-password" {
+			return 1
+		}
+		info, err := os.Stat(file)
+		if err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
+			return 1
+		}
+	case "backup-no-summary":
+		fmt.Println(`{"message_type":"status","percent_done":1}`)
+	case "restore-damaged":
+		fmt.Fprintln(os.Stderr, `{"message_type":"error","error":{"message":"write /x/f1: no space left on device"},"during":"restore","item":"/f1"}`)
+		fmt.Fprintln(os.Stderr, `{"message_type":"error","error":{"message":"decrypting blob <data/1> from pack 2 failed: ciphertext verification failed"},"during":"restore","item":"/f2"}`)
+		fmt.Fprintln(os.Stderr, `{"message_type":"exit_error","code":1,"message":"Fatal: There were 2 errors"}`)
+		return 1
+	case "restore-full":
+		fmt.Fprintln(os.Stderr, `{"message_type":"error","error":{"message":"write /x/f1: no space left on device"},"during":"restore","item":"/f1"}`)
+		fmt.Fprintln(os.Stderr, `{"message_type":"exit_error","code":1,"message":"Fatal: There were 1 errors"}`)
+		return 1
+	case "restore-path":
+		fmt.Fprintln(os.Stderr, `{"message_type":"error","error":{"message":"open /x/ciphertext verification failed/no space left on device: permission denied"},"during":"restore","item":"/ciphertext verification failed/no space left on device"}`)
+		fmt.Fprintln(os.Stderr, `{"message_type":"exit_error","code":1,"message":"Fatal: There were 1 errors"}`)
+		return 1
+	case "check-dropped", "check-dropped-damaged":
+		if mode == "check-dropped-damaged" {
+			fmt.Fprintln(os.Stderr, `{"message_type":"error","message":"pack 1 contains 1 errors: [blob 2: decrypting blob <data/2> from pack 1 failed: ciphertext verification failed]\n"}`)
+		}
+		fmt.Fprintln(os.Stderr, `{"message_type":"error","message":"Load(<data/3>, 16975377, 0) returned error, retrying after 931ms: readFull: connection lost"}`)
+		fmt.Fprintln(os.Stderr, `{"message_type":"error","message":"Load(<data/3>, 16975377, 0) failed: ssh command exited: exit status 255"}`)
+		fmt.Fprintln(os.Stderr, `{"message_type":"exit_error","code":1,"message":"Fatal: repository contains errors"}`)
 		return 1
 	case "interrupt":
 		c := make(chan os.Signal, 1)

@@ -67,11 +67,11 @@ var textKinds = []struct {
 }{
 	{HostKeyChanged, []string{"host key verification failed"}},
 	{AuthRejected, []string{"permission denied ("}},
-	{TargetFull, []string{"no space left on device", "quota exceeded"}},
+	{TargetFull, []string{"no space left on device", "quota exceeded", "not enough space on the disk"}},
 	{Offline, []string{"connection refused", "could not resolve hostname", "timed out", "no route to host",
 		"network is unreachable", "connection lost", "connection reset"}},
 	{SourceMissing, []string{"all source directories/files do not exist"}},
-	{Damaged, []string{"repository contains errors", "ciphertext verification failed"}},
+	{Damaged, []string{"repository contains errors", "ciphertext verification failed", "invalid data returned"}},
 }
 
 // Classify turns the result of a restic run into an *Error, or nil if exitCode is 0.
@@ -130,15 +130,24 @@ func Classify(exitCode int, stdout, stderr string) *Error {
 	return e
 }
 
-var quoted = regexp.MustCompile(`"(\\.|[^"\\])*"`)
+// quoted matches quoted text. The first group is set if it is the server's
+// reason, as in `sftp: "Disk quota exceeded" (SSH_FX_FAILURE)`.
+var quoted = regexp.MustCompile(`(sftp: )?"(\\.|[^"\\])*"`)
 
-// reason is the end of a final message, which says what went wrong. What comes
-// before it, and anything quoted, may be a path.
+// reason is the end of a message, which says what went wrong. What comes before
+// it, and anything quoted except the server's reason, may be a path or pattern.
 func reason(message string) string {
-	message = quoted.ReplaceAllString(strings.TrimSpace(message), "")
+	message, _, _ = strings.Cut(strings.TrimSpace(message), "invalid pattern(s) provided:\n")
+	message = quoted.ReplaceAllStringFunc(message, func(s string) string {
+		if strings.HasPrefix(s, "sftp: ") {
+			return s
+		}
+		return ""
+	})
 	if i := strings.LastIndex(message, ": "); i >= 0 {
-		return message[i+2:]
+		message = message[i+2:]
 	}
+	message, _, _ = strings.Cut(message, "\n")
 	return message
 }
 
