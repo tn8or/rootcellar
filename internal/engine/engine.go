@@ -420,12 +420,20 @@ func blameTarget(target config.Target, err error) error {
 		return err
 	case gone == nil:
 		what = fmt.Sprintf("the target %s is empty, as when its disk is not connected", target.Path)
-	case errors.Is(gone, fs.ErrNotExist) && diskIsThere(filepath.Dir(target.Path)):
+	case isMissing(target.Path) && diskIsThere(filepath.Dir(target.Path)):
 		kind, what = restic.NoRepository, fmt.Sprintf("the target %s is gone, but the rest of its disk is there", target.Path)
 	default:
 		what = fmt.Sprintf("the target cannot be read: %v", gone)
 	}
 	return &restic.Error{Kind: kind, ExitCode: -1, Message: fmt.Sprintf("%s; %v", what, err)}
+}
+
+// isMissing tells whether there is nothing at path. The error from reading a folder does
+// not tell that: it is the same for a link to a disk that is not connected and, on
+// Windows, for a file.
+func isMissing(path string) bool {
+	_, err := os.Lstat(path)
+	return errors.Is(err, fs.ErrNotExist)
 }
 
 // diskIsThere tells whether parent, the folder that a missing target was in, shows that

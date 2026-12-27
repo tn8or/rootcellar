@@ -592,7 +592,17 @@ func TestMailErrorInStatus(t *testing.T) {
 	}
 	w.mail = mailbox{errors.New("no such server")} // which also refuses what is not a test
 	w.want(1, words("backup"))
-	w.want(0, words("status"), shown, "subject", "test-mail")
+	w.want(0, words("status"), shown, "subject", "test-mail", "keeps trying")
+
+	missing := filepath.Join(w.dir, "missing")
+	if err := os.Mkdir(missing, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	w.write(filepath.Join(missing, "b"), "b")
+	w.want(0, words("backup"))
+	if output := w.want(0, words("status"), "The last mail, on ", shown, "subject", "test-mail"); strings.Contains(output, "keeps trying") {
+		t.Errorf("no mail is waiting, but status said:\n%s", output)
+	}
 
 	w.want(1, words("test-mail"))
 	w.want(0, words("status"), shown)

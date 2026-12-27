@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -759,23 +760,50 @@ func TestLocalRepositoryGone(t *testing.T) {
 		}
 	}
 	write(t, filepath.Join(moved, "README"), "")
-	for path, want := range map[string]Event{
+	cases := map[string]Event{
 		filepath.Join(disk, "gone"): {Problem: "repository", Kind: restic.NoRepository},
 		moved:                       {Problem: "repository", Kind: restic.NoRepository},
 		// It may be where a disk is connected when it is there.
 		emptied:                                {Problem: "target", Kind: restic.Offline},
 		filepath.Join(emptied, "gone"):         {Problem: "target", Kind: restic.Offline},
 		filepath.Join(disk, "no", "such disk"): {Problem: "target", Kind: restic.Offline},
-	} {
-		for _, name := range []string{"backup /a", "forget", "prune", "check 5", "snapshots"} {
-			b := newBench(t, every4h("/a"))
-			if name != "backup /a" {
-				b.succeeded("/a")
+		// Something is there, but not the folder.
+		filepath.Join(disk, "something else"): {Problem: "target", Kind: restic.Offline},
+	}
+	unplugged, link := filepath.Join(t.TempDir(), "unplugged"), filepath.Join(disk, "link")
+	if err := os.Mkdir(unplugged, 0o700); err != nil { // Windows must see that it is a folder
+		t.Fatal(err)
+	}
+	if err := os.Symlink(unplugged, link); err == nil {
+		cases[link] = Event{Problem: "target", Kind: restic.Offline}
+	} else if runtime.GOOS != "windows" { // which may not let the user make links
+		t.Fatal(err)
+	}
+	if err := os.Remove(unplugged); err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS == "windows" {
+		for letter := 'Z'; letter >= 'D'; letter-- {
+			drive := string(letter) + `:\`
+			if _, err := os.Stat(drive); err != nil {
+				cases[drive] = Event{Problem: "target", Kind: restic.Offline}
+				cases[drive+"backup"] = Event{Problem: "target", Kind: restic.Offline}
+				break
 			}
-			b.Cfg.Target.Path = path
-			b.repo.errs[name] = failure(restic.NoRepository)
-			b.wantEvents(0, want)
 		}
+	}
+	for path, want := range cases {
+		t.Run(path, func(t *testing.T) {
+			for _, name := range []string{"backup /a", "forget", "prune", "check 5", "snapshots"} {
+				b := newBench(t, every4h("/a"))
+				if name != "backup /a" {
+					b.succeeded("/a")
+				}
+				b.Cfg.Target.Path = path
+				b.repo.errs[name] = failure(restic.NoRepository)
+				b.wantEvents(0, want)
+			}
+		})
 	}
 	for path, want := range map[string]bool{
 		"/Volumes": true, "/mnt": true, "/media": true, "/media/anna": true, "/run/media/anna": true,

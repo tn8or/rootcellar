@@ -534,6 +534,28 @@ func TestMailErrorIsKept(t *testing.T) {
 	}
 }
 
+// What the mail was about may be solved before it is sent.
+func TestMailErrorWithNoneWaiting(t *testing.T) {
+	b := newBench(t).fail("target", restic.AuthRejected)
+	b.mailErr = errors.New("no such host")
+	b.Flush(t.Context())
+	failed := b.now
+	check := func(noneWaiting bool) {
+		t.Helper()
+		if e := b.State.MailError; !e.At.Equal(failed) || e.Text != "no such host" || e.NoneWaiting != noneWaiting {
+			t.Errorf("%+v, want the error with none waiting %v", e, noneWaiting)
+		}
+	}
+	check(false)
+	b.at(time.Minute).solve("target").Flush(t.Context())
+	check(true)
+	// A new problem is too early to try again for, but its mail waits.
+	b.now = failed
+	b.failures = 3
+	b.fail("target", restic.AuthRejected).Flush(t.Context())
+	check(false)
+}
+
 func TestWaitBetweenAttempts(t *testing.T) {
 	b := newBench(t).fail("target", restic.AuthRejected)
 	b.mailErr = errors.New("no route to host")

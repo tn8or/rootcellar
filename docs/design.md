@@ -83,7 +83,7 @@ One mail per problem, and one when it is solved. A problem that comes back is a 
 
 **After damage:** a check of 5 percent will normally miss it, so it proves nothing. While cleanup is paused, `rootcellar check` reads all the data, which can take long. `rootcellar resume-cleanup` needs such a check that found nothing and was made after the damage was found. With `--anyway` it goes on without one, after the user has typed "yes". The check does not resume cleanup by itself, and the mail says that the user started cleanup again, not that the damage is solved.
 
-**Repository gone or target not connected:** on a local target the backups are gone if the target folder has other files in it, or if it is missing while the folder above it is there with other files. A missing or empty folder that may be a disk that is not connected, such as one in `/Volumes`, counts as no network. The problem closes as soon as the repository answers again.
+**Repository gone or target not connected:** on a local target the backups are gone if the target folder has other files in it, or if it is missing while the folder above it is there with other files. A missing or empty folder that may be a disk that is not connected, such as one in `/Volumes`, counts as no network, and so does a link to a disk that is not there. The problem closes as soon as the repository answers again.
 
 **State:** the state file has a version number. A newer one is refused, except that `restore` and `snapshots` still work.
 
@@ -93,7 +93,7 @@ The mails about a missing success follow from the saved state, not from single f
 - They wait while the user knows the reason: a problem that was mailed at once is open, or another folder was mailed about while the target, the repository or the local disk had the same problem. That counts for `no_success_for` after the mail, and longer only for upkeep that still fails for the same reason. The hour then starts over.
 - The engine adds up the running time and sends mail every minute, also while a backup runs.
 
-Mail goes through ordinary SMTP with a separate account. If it cannot be sent, or a password for it is missing, the tray icon and `rootcellar status` show the failure, and the app tries again.
+Mail goes through ordinary SMTP with a separate account. If it cannot be sent, or a password for it is missing, the tray icon and `rootcellar status` show the failure, and the app tries again. If the problem was solved before its mail got out, `status` says that the last mail could not be sent and that none is waiting.
 
 - **Dead or stolen machine:** it cannot send mail itself. A small separate check looks daily at the date of each machine's newest snapshot. It does not need the encryption key.
 - **Stolen machine:** remove its SSH key from the server, so that it can no longer reach the backups. Do this first, as the daily key is on the machine and a new recovery code does not change that key.

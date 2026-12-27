@@ -58,6 +58,9 @@ type State struct {
 type MailError struct {
 	At   time.Time
 	Text string
+	// NoneWaiting means that no mail has waited to be sent since, as when the problem
+	// was solved first.
+	NoneWaiting bool
 }
 
 // FolderState is about one folder. FailingFiles has the time when each file

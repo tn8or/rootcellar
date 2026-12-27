@@ -121,6 +121,10 @@ func (a *Alerter) Flush(ctx context.Context) error {
 	now := a.now()
 	a.tidy(now)
 	due := slices.Concat(a.dueAtOnce(now), a.dueOverdue(now), a.dueFiles(now), a.dueSolved(now))
+	if e := &a.State.MailError; e.Text != "" {
+		// Solved may have something that waits for more to be solved.
+		e.NoneWaiting = len(due) == 0 && len(a.State.Solved) == 0
+	}
 	if len(due) == 0 || a.waiting(now) {
 		return nil
 	}
