@@ -77,13 +77,14 @@ func (s SMTP) deliver(ctx context.Context, password, from, to string, msg []byte
 	if dial == nil {
 		dial = new(net.Dialer).DialContext
 	}
-	conn, err := dial(ctx, "tcp", net.JoinHostPort(host, strconv.Itoa(port)))
+	tcp, err := dial(ctx, "tcp", net.JoinHostPort(host, strconv.Itoa(port)))
 	if err != nil {
 		return err
 	}
-	defer conn.Close()
-	defer context.AfterFunc(ctx, func() { conn.Close() })()
+	defer tcp.Close()
+	defer context.AfterFunc(ctx, func() { tcp.Close() })()
 
+	conn := tcp
 	tlsConfig := &tls.Config{ServerName: host, RootCAs: s.roots}
 	if port == tlsPort {
 		conn = tls.Client(conn, tlsConfig)
