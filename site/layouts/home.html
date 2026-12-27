@@ -1,0 +1,44 @@
+{{ define "main" }}
+<section class="sky">
+  <div class="band hero">
+    <h1>Backup, der passer sig selv</h1>
+    <div>
+      <p class="lead">Rootcellar gemmer krypterede kopier af dine mapper fra Mac og Windows på din egen lagerplads. Du hører kun fra den, når noget kræver din hjælp.</p>
+      <p class="status"><strong>Under bygning.</strong> Der er ikke noget at hente endnu. <a href="{{ site.Params.repo }}">Følg med på GitHub</a></p>
+    </div>
+  </div>
+  {{ partial "scene.html" . }}
+</section>
+
+<section class="band earth">
+  <h2>Det skal version 1 kunne</h2>
+  <dl class="facts">
+    <div><dt>Låst, før det forlader maskinen</dt><dd>Alt krypteres på din egen computer. Dem, der driver lagerpladsen, kan ikke læse dine filer.</dd></div>
+    <div><dt>Kører i baggrunden</dt><dd>Hver mappe har sin egen tidsplan. Har maskinen været slukket, indhenter den det, når den er tændt og online.</dd></div>
+    <div><dt>Skriver, når det er nødvendigt</dt><dd>Du får én mail, når et problem kræver handling, for eksempel efter tre dage uden backup, og én, når det er løst.</dd></div>
+    <div><dt>Koden bevises først</dt><dd>Ingen backup går i gang, før du har gemt en gendannelseskode, og appen har åbnet dit lager med den.</dd></div>
+    <div><dt>Prøver sig selv af</dt><dd>Hver måned gendanner den en tilfældig fil og kontrollerer, at indholdet er rigtigt.</dd></div>
+    <div><dt>Du er ikke låst til appen</dt><dd>Dine backupper er almindelige restic-lagre. Koden åbner dem også uden Rootcellar.</dd></div>
+  </dl>
+</section>
+
+<section class="band places">
+  <h2>Du vælger selv kælderen</h2>
+  <ul>
+    <li><strong>Hetzner Storage Box</strong> Den lagerplads, appen er bygget til.</li>
+    <li><strong>En anden SFTP-server</strong> For eksempel din egen derhjemme.</li>
+    <li><strong>En mappe eller et netværksdrev</strong> Alt, din computer kan se som en mappe.</li>
+  </ul>
+</section>
+
+<section class="band progress">
+  <h2>Så langt er vi</h2>
+  <ol>
+    <li class="now"><strong>Motoren</strong> Backup, oprydning og gendannelse fra kommandolinjen. <em>Bygges nu</em></li>
+    <li><strong>Appen</strong> Mapper, historik og gendannelse i et vindue på Mac og Windows.</li>
+    <li><strong>Installation</strong> Pakker til begge systemer og en tjeneste, der kører i baggrunden.</li>
+    <li><strong>Vagten</strong> En separat kontrol, der opdager, hvis en maskine er død eller stjålet.</li>
+  </ol>
+  <p><a class="button" href="{{ site.Params.repo }}">Følg med på GitHub</a></p>
+</section>
+{{ end }}
