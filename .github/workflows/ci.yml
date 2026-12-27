@@ -9,6 +9,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   test:
     strategy:
@@ -35,7 +39,8 @@ jobs:
           mkdir "$RUNNER_TEMP/restic"
           cd "$RUNNER_TEMP/restic"
           curl -fsSL --retry 3 -O "https://github.com/restic/restic/releases/download/v$VERSION/$file"
-          if command -v sha256sum >/dev/null; then check=(sha256sum -c); else check=(shasum -a 256 -c); fi
+          # macOS has its own sha256sum, which cannot read checksums from stdin
+          if [[ $RUNNER_OS == macOS ]]; then check=(shasum -a 256 -c); else check=(sha256sum -c); fi
           echo "$sum  $file" | "${check[@]}"
           if [[ $file == *.zip ]]; then
             /c/Windows/System32/tar.exe -xf "$file"  # Git Bash has no unzip, and its tar cannot read zip
