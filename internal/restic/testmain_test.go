@@ -47,6 +47,18 @@ func fake(mode string) int {
 	case "leak":
 		fmt.Fprintln(os.Stderr, "something about "+os.Getenv("RESTIC_PASSWORD"))
 		return 1
+	case "leak-ssh":
+		fmt.Fprintln(os.Stderr, "subprocess ssh: saw "+os.Getenv("RESTIC_PASSWORD"))
+		fmt.Fprintln(os.Stderr, `{"message_type":"exit_error","code":1,"message":"Fatal: no session"}`)
+		return 1
+	case "both":
+		for i := range 2000 {
+			fmt.Printf(`{"out":%d}`+"\n", i)
+			fmt.Fprintf(os.Stderr, `{"message_type":"error","n":%d}`+"\n", i)
+			fmt.Fprintln(os.Stderr, "plain text")
+			fmt.Fprintln(os.Stderr, "{not JSON")
+		}
+		fmt.Fprint(os.Stderr, `{"incomplete":1}`)
 	case "noisy":
 		fmt.Fprintln(os.Stderr, "subprocess ssh: Permission denied (publickey).")
 		// Enough per-file errors to push the start of stderr out of the tail.

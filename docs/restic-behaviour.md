@@ -4,7 +4,9 @@ Tested on 2026-12-27 with restic 0.19.1 on Linux against a local OpenSSH 9.6 SFT
 
 ## Exit codes and errors
 
-With `--json`, the last line on a failure is `{"message_type":"exit_error","code":N,"message":"..."}`.
+With `--json`, the last line on a failure is `{"message_type":"exit_error","code":N,"message":"..."}`. It is written to **stderr**, as are the per-file `"message_type":"error"` lines; stdout does not carry them.
+
+The final message can quote a path, so only the reason at its end says what went wrong: `path Connection lost: not found`. A full disk during a restore gives `Fatal: There were N errors`, with `no space left on device` only in the per-file lines, or `cannot create target directory: mkdir <path>: no space left on device`. `dump` writes its final message as a plain `Fatal:` line, also with `--json`.
 
 | Situation | Exit code | How to tell it apart |
 | --- | --- | --- |

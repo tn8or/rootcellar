@@ -5,8 +5,10 @@ package restic
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -42,6 +44,12 @@ func setWaitDelay(t *testing.T, d time.Duration) {
 	old := waitDelay
 	waitDelay = d
 	t.Cleanup(func() { waitDelay = old })
+}
+
+func setPipeDelay(t *testing.T, d time.Duration) {
+	old := pipeDelay
+	pipeDelay = d
+	t.Cleanup(func() { pipeDelay = old })
 }
 
 func wantError(t *testing.T, err error, kind Kind) *Error {
@@ -114,7 +122,7 @@ func TestRunEnvironment(t *testing.T) {
 
 func TestRunLongAndSlowLines(t *testing.T) {
 	r := fakeRunner(t, "lines")
-	setWaitDelay(t, 100*time.Millisecond)
+	setPipeDelay(t, 100*time.Millisecond)
 	var n int
 	err := r.Run(context.Background(), func(b []byte) {
 		switch {
@@ -190,12 +198,17 @@ func cancelOnFirstLine(t *testing.T, r *Runner) (string, error, time.Duration) {
 }
 
 func TestRunCancel(t *testing.T) {
-	for _, mode := range []string{"interrupt", "stubborn"} {
+	// An interrupted restic exits by itself; a stubborn one is killed.
+	for mode, code := range map[string]int{"interrupt": 130, "stubborn": -1} {
 		t.Run(mode, func(t *testing.T) {
 			r := fakeRunner(t, mode)
 			setWaitDelay(t, time.Second)
 			_, err, took := cancelOnFirstLine(t, r)
-			wantError(t, err, Interrupted)
+			e := wantError(t, err, Interrupted)
+			// Windows cannot interrupt, so it kills both.
+			if runtime.GOOS != "windows" && e.ExitCode != code {
+				t.Errorf("exit code %d, want %d", e.ExitCode, code)
+			}
 			if took > 10*time.Second {
 				t.Errorf("took %v", took)
 			}
@@ -223,7 +236,7 @@ func killChild(t *testing.T, pid string) {
 
 func TestRunCancelWithChildHoldingPipes(t *testing.T) {
 	r := fakeRunner(t, "child")
-	setWaitDelay(t, 500*time.Millisecond)
+	setPipeDelay(t, 500*time.Millisecond)
 	pid, err, took := cancelOnFirstLine(t, r)
 	killChild(t, pid)
 	wantError(t, err, Interrupted)
@@ -234,7 +247,7 @@ func TestRunCancelWithChildHoldingPipes(t *testing.T) {
 
 func TestRunSucceedsWithChildHoldingPipes(t *testing.T) {
 	r := fakeRunner(t, "child-exit")
-	setWaitDelay(t, 500*time.Millisecond)
+	setPipeDelay(t, 500*time.Millisecond)
 	start := time.Now()
 	lines := output(t, r)
 	if len(lines) != 1 {
@@ -265,4 +278,77 @@ func TestTail(t *testing.T) {
 			t.Errorf("%q: got %q, want %q", tc.writes, got, tc.want)
 		}
 	}
+}
+
+// The grace for restic itself must not be spent waiting for its children.
+func TestRunCancelDoesNotWaitLongForChild(t *testing.T) {
+	r := fakeRunner(t, "child")
+	setWaitDelay(t, time.Minute)
+	pid, err, took := cancelOnFirstLine(t, r)
+	killChild(t, pid)
+	wantError(t, err, Interrupted)
+	if took > 15*time.Second {
+		t.Errorf("took %v", took)
+	}
+}
+
+func TestRunNoPasswordInSSHLines(t *testing.T) {
+	e := wantError(t, fakeRunner(t, "leak-ssh").Run(context.Background(), nil), Unknown)
+	if strings.Contains(e.Error(), password) || !strings.Contains(e.Message, "subprocess ssh: saw ***") {
+		t.Errorf("error %q", e)
+	}
+}
+
+func TestRunPassesJSONFromStderr(t *testing.T) {
+	var out, errs int
+	for _, l := range output(t, fakeRunner(t, "both")) {
+		switch {
+		case l == fmt.Sprintf(`{"out":%d}`, out):
+			out++
+		case l == fmt.Sprintf(`{"message_type":"error","n":%d}`, errs):
+			errs++
+		default:
+			t.Fatalf("unexpected line %q", l)
+		}
+	}
+	if out != 2000 || errs != 2000 {
+		t.Errorf("got %d stdout and %d stderr lines, want 2000 of each", out, errs)
+	}
+}
+
+func TestRunBackupUnreadableFile(t *testing.T) {
+	r := realRunner(t)
+	src := t.TempDir()
+	file := filepath.Join(src, "connection lost.txt")
+	if err := os.WriteFile(file, []byte("x"), 0); err != nil {
+		t.Fatal(err)
+	}
+	if f, err := os.Open(file); err == nil {
+		f.Close()
+		t.Skip("cannot make a file unreadable here (Windows, or running as root)")
+	}
+	if err := r.Run(context.Background(), nil, "init", "--json"); err != nil {
+		t.Fatal(err)
+	}
+	var reported bool
+	err := r.Run(context.Background(), func(b []byte) {
+		s := string(b)
+		reported = reported || strings.Contains(s, `"message_type":"error"`) && strings.Contains(s, "connection lost.txt")
+	}, "backup", "--json", src)
+	e := wantError(t, err, Unknown)
+	if e.ExitCode != 3 || !reported {
+		t.Errorf("exit code %d, file reported: %v", e.ExitCode, reported)
+	}
+}
+
+func TestRunRestoreMissingPath(t *testing.T) {
+	r := realRunner(t)
+	ctx := context.Background()
+	src := t.TempDir()
+	for _, args := range [][]string{{"init", "--json"}, {"backup", "--json", src}} {
+		if err := r.Run(ctx, nil, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wantError(t, r.Run(ctx, nil, "restore", "latest:/Connection lost", "--target", t.TempDir(), "--json"), Unknown)
 }

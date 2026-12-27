@@ -6,6 +6,8 @@ package restic
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"io"
 	"os"
 	"os/exec"
 	"runtime"
@@ -18,15 +20,12 @@ import (
 const stderrLimit = 64 << 10
 
 // waitDelay is how long restic gets to stop after an interrupt before it is
-// killed, and how long a child of restic may hold the output pipes open.
-var waitDelay = defaultWaitDelay()
-
-func defaultWaitDelay() time.Duration {
-	if runtime.GOOS == "windows" {
-		return 5 * time.Second // restic is killed at once; only the pipes remain
-	}
-	return 30 * time.Second
-}
+// killed. pipeDelay is how long its children may hold the output pipes open
+// after it has exited.
+var (
+	waitDelay = 30 * time.Second
+	pipeDelay = 5 * time.Second
+)
 
 // Runner runs restic against one repository.
 type Runner struct {
@@ -38,28 +37,31 @@ type Runner struct {
 }
 
 // Run runs restic and calls onLine, which may be nil, with each complete line of
-// stdout. onLine is called on the caller's goroutine. A failure is an *Error.
+// stdout and each complete JSON line of stderr, where restic reports errors.
+// onLine is called on the caller's goroutine, one line at a time. Lines of one
+// stream arrive in order; the two streams may interleave in any way. A failure
+// is an *Error.
 func (r *Runner) Run(ctx context.Context, onLine func([]byte), args ...string) error {
 	cmd := exec.CommandContext(ctx, r.Bin, slices.Concat(r.SFTPArgs, args)...)
 	cmd.Env = r.env()
-	stdout := &lineQueue{ready: make(chan struct{}, 1)}
+	lines := &lineQueue{ready: make(chan struct{}, 1)}
 	stderr := &tail{limit: stderrLimit}
-	cmd.Stdout, cmd.Stderr = stdout, stderr
 	cmd.WaitDelay = waitDelay
 	// Windows cannot send an interrupt, so it keeps the default, which kills.
 	if runtime.GOOS != "windows" {
 		cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
 	}
 
-	if err := cmd.Start(); err != nil {
+	wait, err := start(cmd, &lineWriter{queue: lines}, io.MultiWriter(stderr, &lineWriter{queue: lines, jsonOnly: true}))
+	if err != nil {
 		return r.failure(ctx, -1, "", err.Error())
 	}
 	done := make(chan error, 1)
-	go func() { done <- cmd.Wait() }()
+	go func() { done <- wait() }()
 
 	var final string
 	handle := func() {
-		for line := range bytes.Lines(stdout.take()) {
+		for line := range bytes.Lines(lines.take()) {
 			line = bytes.TrimSuffix(line, []byte("\n"))
 			if _, ok := exitMessage(line); ok {
 				final = string(line)
@@ -71,12 +73,10 @@ func (r *Runner) Run(ctx context.Context, onLine func([]byte), args ...string) e
 	}
 	for {
 		select {
-		case <-stdout.ready:
+		case <-lines.ready:
 			handle()
 		case waitErr := <-done:
 			handle()
-			// The exit code alone decides: Wait also reports an error when a
-			// child kept the pipes open after restic succeeded.
 			code := cmd.ProcessState.ExitCode()
 			if code == 0 {
 				return nil
@@ -88,6 +88,51 @@ func (r *Runner) Run(ctx context.Context, onLine func([]byte), args ...string) e
 			return r.failure(ctx, code, final, text)
 		}
 	}
+}
+
+// start starts cmd and copies its output. The returned function waits for cmd
+// and for the output. It uses its own pipes, because Cmd.WaitDelay would give a
+// child that holds them as long as restic gets to stop.
+func start(cmd *exec.Cmd, stdout, stderr io.Writer) (wait func() error, err error) {
+	var readers, writers []*os.File
+	closeAll := func(files []*os.File) {
+		for _, f := range files {
+			f.Close()
+		}
+	}
+	// Once started, restic has its own copies of the write ends.
+	defer func() { closeAll(writers) }()
+	var copies sync.WaitGroup
+	for range 2 {
+		pr, pw, err := os.Pipe()
+		if err != nil {
+			closeAll(readers)
+			return nil, err
+		}
+		readers, writers = append(readers, pr), append(writers, pw)
+	}
+	cmd.Stdout, cmd.Stderr = writers[0], writers[1]
+	if err := cmd.Start(); err != nil {
+		closeAll(readers)
+		return nil, err
+	}
+	copies.Go(func() { io.Copy(stdout, readers[0]) })
+	copies.Go(func() { io.Copy(stderr, readers[1]) })
+	return func() error {
+		err := cmd.Wait()
+		copied := make(chan struct{})
+		go func() {
+			copies.Wait()
+			close(copied)
+		}()
+		select {
+		case <-copied:
+		case <-time.After(pipeDelay):
+		}
+		closeAll(readers) // ends a copy that a child is holding up
+		<-copied
+		return err
+	}, nil
 }
 
 func (r *Runner) failure(ctx context.Context, code int, stdout, stderr string) error {
@@ -115,39 +160,61 @@ func (r *Runner) env() []string {
 }
 
 // lineQueue holds output until the caller takes it, so that a slow caller never
-// blocks the pipe and loses lines when waitDelay runs out.
+// blocks the pipes and loses lines when pipeDelay runs out.
 type lineQueue struct {
-	ready chan struct{} // signalled when there are complete lines
+	ready chan struct{} // signalled when there are lines
 
-	mu       sync.Mutex
-	complete []byte
-	partial  []byte
+	mu    sync.Mutex
+	lines []byte
 }
 
-func (q *lineQueue) Write(p []byte) (int, error) {
+func (q *lineQueue) add(lines []byte) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	end := bytes.LastIndexByte(p, '\n') + 1
-	if end == 0 {
-		q.partial = append(q.partial, p...)
-		return len(p), nil
-	}
-	q.complete = append(append(q.complete, q.partial...), p[:end]...)
-	q.partial = append(q.partial[:0], p[end:]...)
+	q.lines = append(q.lines, lines...)
 	select {
 	case q.ready <- struct{}{}:
 	default:
 	}
-	return len(p), nil
 }
 
-// take returns the complete lines received since the last call.
+// take returns the lines added since the last call.
 func (q *lineQueue) take() []byte {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	b := q.complete
-	q.complete = nil
+	b := q.lines
+	q.lines = nil
 	return b
+}
+
+// lineWriter puts the complete lines of one stream in a queue.
+type lineWriter struct {
+	queue    *lineQueue
+	jsonOnly bool
+	partial  []byte
+}
+
+func (w *lineWriter) Write(p []byte) (int, error) {
+	end := bytes.LastIndexByte(p, '\n') + 1
+	if end == 0 {
+		w.partial = append(w.partial, p...)
+		return len(p), nil
+	}
+	lines := append(w.partial, p[:end]...)
+	if w.jsonOnly {
+		var kept []byte
+		for line := range bytes.Lines(lines) {
+			if line[0] == '{' && json.Valid(line) {
+				kept = append(kept, line...)
+			}
+		}
+		lines = kept
+	}
+	if len(lines) > 0 {
+		w.queue.add(lines)
+	}
+	w.partial = append(w.partial[:0], p[end:]...)
+	return len(p), nil
 }
 
 // tail keeps the last whole lines written to it, at most limit bytes.

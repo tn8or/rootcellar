@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -27,6 +29,8 @@ const (
 	Damaged
 	Interrupted
 )
+
+const sshLimit = 1 << 10
 
 // Error is a failed restic run.
 type Error struct {
@@ -81,21 +85,33 @@ func Classify(exitCode int, stdout, stderr string) *Error {
 			final = msg
 		}
 	}
-	// JSON lines and notes about missing sources quote file names, which may
-	// look like any error. Only the rest of stderr is matched.
-	var plain []string
+	// JSON lines, per-file errors and notes about missing sources quote file
+	// names, which may look like any error. They are never matched. Fatal lines
+	// are restic's final message when it does not write it as JSON.
+	var plain, fatal, other []string
 	for line := range strings.Lines(stderr) {
 		line = strings.TrimRight(line, "\r\n")
 		if msg, ok := exitMessage([]byte(line)); ok {
 			final = msg
-		} else if line != "" && !strings.HasPrefix(line, "{") && !strings.HasSuffix(line, " does not exist, skipping") {
-			plain = append(plain, line)
+			continue
+		}
+		if line == "" || strings.HasPrefix(line, "{") {
+			continue
+		}
+		plain = append(plain, line)
+		switch {
+		case strings.HasPrefix(line, "Fatal: "):
+			fatal = append(fatal, reason(line))
+		case !strings.HasPrefix(line, "error: ") && !strings.HasSuffix(line, " does not exist, skipping"):
+			other = append(other, line)
 		}
 	}
 
 	e := &Error{Kind: Unknown, ExitCode: exitCode, Message: final}
-	if e.Message == "" {
+	if final == "" {
 		e.Message = strings.Join(plain, "\n")
+	} else if ssh := sshLines(plain); ssh != "" {
+		e.Message += "\n" + ssh
 	}
 	if e.Message == "" {
 		e.Message = "failed without an error message"
@@ -104,16 +120,56 @@ func Classify(exitCode int, stdout, stderr string) *Error {
 		e.Kind = kind
 		return e
 	}
-	text := strings.ToLower(strings.Join(plain, "\n") + "\n" + final)
-	for _, k := range textKinds {
-		for _, t := range k.texts {
-			if strings.Contains(text, t) {
-				e.Kind = k.kind
-				return e
-			}
+	// The final message goes first: earlier lines may be about retries.
+	for _, text := range []string{reason(final) + "\n" + strings.Join(fatal, "\n"), strings.Join(other, "\n")} {
+		if kind := textKind(text); kind != Unknown {
+			e.Kind = kind
+			break
 		}
 	}
 	return e
+}
+
+var quoted = regexp.MustCompile(`"(\\.|[^"\\])*"`)
+
+// reason is the end of a final message, which says what went wrong. What comes
+// before it, and anything quoted, may be a path.
+func reason(message string) string {
+	message = quoted.ReplaceAllString(strings.TrimSpace(message), "")
+	if i := strings.LastIndex(message, ": "); i >= 0 {
+		return message[i+2:]
+	}
+	return message
+}
+
+func textKind(text string) Kind {
+	text = strings.ToLower(text)
+	for _, k := range textKinds {
+		for _, t := range k.texts {
+			if strings.Contains(text, t) {
+				return k.kind
+			}
+		}
+	}
+	return Unknown
+}
+
+// sshLines returns the last whole lines from ssh that fit in sshLimit bytes.
+func sshLines(plain []string) string {
+	var kept []string
+	size := 0
+	for _, line := range slices.Backward(plain) {
+		if !strings.HasPrefix(line, "subprocess ssh: ") {
+			continue
+		}
+		// A line is never cut, as that could leave part of a password.
+		if size += len(line) + 1; size > sshLimit {
+			break
+		}
+		kept = append(kept, line)
+	}
+	slices.Reverse(kept)
+	return strings.Join(kept, "\n")
 }
 
 // exitMessage returns the message of an exit_error line.

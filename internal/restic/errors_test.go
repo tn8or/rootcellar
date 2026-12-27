@@ -5,6 +5,7 @@ package restic
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 )
 
@@ -43,6 +44,14 @@ func TestClassify(t *testing.T) {
 		{"ciphertext", 1, exitError(1, "Fatal: ciphertext verification failed"), Damaged},
 		{"something else", 1, exitError(1, "Fatal: something else"), Unknown},
 		{"file name in a JSON line", 1, `{"message_type":"error","error":{"message":"open connection lost.txt: permission denied"},"item":"/x/connection lost.txt"}` + "\n" + exitError(1, "Fatal: something else"), Unknown},
+		{"restore of a missing path", 1, exitError(1, "path Connection lost: not found"), Unknown},
+		{"restore into a file", 1, exitError(1, "cannot create target directory: mkdir /x/connection lost: not a directory"), Unknown},
+		{"restore target full", 1, exitError(1, "cannot create target directory: mkdir /x/y: no space left on device"), TargetFull},
+		{"no such snapshot", 1, exitError(1, `no matching ID found for prefix "x connection lost"`), Unknown},
+		{"dump of a missing path", 1, `Fatal: cannot dump file: path "/connection lost" not found in snapshot` + "\n", Unknown},
+		{"missing source with a newline in its name", 1, "/x/connection lost\ny does not exist, skipping\n" + exitError(1, "Fatal: all source directories/files do not exist"), SourceMissing},
+		{"retries before check errors", 1, "Load(<data/1>) returned error, retrying: i/o timed out\nconnection lost\n" + exitError(1, "Fatal: repository contains errors"), Damaged},
+		{"plain per-file error", 1, "error: open /x/connection lost.txt\n" + exitError(1, "Fatal: something else"), Unknown},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -93,5 +102,18 @@ func TestKindOf(t *testing.T) {
 	}
 	if KindOf(errors.New("x")) != Unknown || KindOf(nil) != Unknown {
 		t.Error("other errors: want Unknown")
+	}
+}
+
+func TestClassifyMessageKeepsSSHLines(t *testing.T) {
+	final := "Fatal: unable to start the sftp session"
+	stderr := strings.Repeat("subprocess ssh: "+strings.Repeat("-", 100)+"\n", 100) +
+		"some other line\nsubprocess ssh: u@h: Permission denied (publickey).\n" + exitError(1, final)
+	got := Classify(1, "", stderr).Message
+	if !strings.HasPrefix(got, final+"\n") || !strings.HasSuffix(got, "\nsubprocess ssh: u@h: Permission denied (publickey).") {
+		t.Errorf("message %q", got)
+	}
+	if strings.Contains(got, "some other line") || len(got) > len(final)+1100 {
+		t.Errorf("message of %d bytes: %q", len(got), got)
 	}
 }
