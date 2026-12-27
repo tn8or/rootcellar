@@ -46,6 +46,10 @@ type Snapshot struct {
 	ID    string    `json:"id"`
 	Time  time.Time `json:"time"`
 	Paths []string  `json:"paths"`
+	// Summary is about the backup that made it; nil if that was not saved.
+	Summary *struct {
+		Files int `json:"total_files_processed"`
+	} `json:"summary"`
 }
 
 // Key is a password that opens the repository.
@@ -111,7 +115,7 @@ func (r *Repo) Open(ctx context.Context) error {
 
 // Backup saves a snapshot of folder. What could not be read is listed in the
 // result and is not an error, unless nothing in the folder was saved. excludes
-// are restic patterns; one with a full path must use the path that resolve
+// are restic patterns; one with a full path must use the path that Resolve
 // returns.
 func (r *Repo) Backup(ctx context.Context, folder string, excludes []string) (BackupResult, error) {
 	if err := r.needMachine(); err != nil {
@@ -121,7 +125,7 @@ func (r *Repo) Backup(ctx context.Context, folder string, excludes []string) (Ba
 	if unread != nil {
 		return BackupResult{}, unread
 	}
-	folder, err := resolve(folder)
+	folder, err := Resolve(folder)
 	if err != nil {
 		return BackupResult{}, notReported(SourceUnreadable, "%v", err)
 	}
@@ -229,6 +233,12 @@ func snapshotPath(folder string) []string {
 	return elements
 }
 
+// ItemPath returns the path that List gives the file or folder at the absolute
+// path local on this machine.
+func ItemPath(local string) string {
+	return "/" + strings.Join(snapshotPath(local), "/")
+}
+
 // leadsTo tells whether the path of a node is that of folder, from snapshotPath,
 // or of a folder above it.
 func leadsTo(node string, folder []string) bool {
@@ -274,21 +284,13 @@ func (r *Repo) Snapshots(ctx context.Context, folder string) ([]Snapshot, error)
 	if err := r.needMachine(); err != nil {
 		return nil, err
 	}
-	var all []Snapshot
-	stderr, err := r.array(ctx, &all, "snapshots", "--json", "--host="+r.Machine)
+	all, err := r.snapshots(ctx, "--host="+r.Machine)
 	if err != nil {
 		return nil, err
 	}
-	for line := range strings.Lines(stderr) {
-		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "Ignoring ") || strings.HasPrefix(line, "could not load snapshots: ") {
-			// Earlier lines tell why the target could not be read.
-			return nil, notReported(r.R.classify(1, "", stderr).Kind, "a snapshot could not be read: %s", line)
-		}
-	}
 	if folder != "" {
 		// A folder that is gone keeps the path it was given.
-		stored, err := resolve(folder)
+		stored, err := Resolve(folder)
 		if err != nil {
 			stored = folder
 		}
@@ -296,7 +298,30 @@ func (r *Repo) Snapshots(ctx context.Context, folder string) ([]Snapshot, error)
 			return !slices.ContainsFunc(s.Paths, func(p string) bool { return samePath(p, stored) })
 		})
 	}
+	return all, nil
+}
+
+// AllSnapshots returns every snapshot in the repository, oldest first, also those
+// from a machine that this one has replaced. If some cannot be read, it returns the
+// others and an error, as those can still be restored.
+func (r *Repo) AllSnapshots(ctx context.Context) ([]Snapshot, error) {
+	return r.snapshots(ctx)
+}
+
+func (r *Repo) snapshots(ctx context.Context, options ...string) ([]Snapshot, error) {
+	var all []Snapshot
+	stderr, err := r.array(ctx, &all, append([]string{"snapshots", "--json"}, options...)...)
+	if err != nil {
+		return nil, err
+	}
 	slices.SortStableFunc(all, func(a, b Snapshot) int { return a.Time.Compare(b.Time) })
+	for line := range strings.Lines(stderr) {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "Ignoring ") || strings.HasPrefix(line, "could not load snapshots: ") {
+			// Earlier lines tell why the target could not be read.
+			return all, notReported(r.R.classify(1, "", stderr).Kind, "a snapshot could not be read: %s", line)
+		}
+	}
 	return all, nil
 }
 
@@ -445,9 +470,11 @@ func checkSnapshotID(id string) error {
 	return nil
 }
 
-// escapePattern makes restic take a file name literally in a pattern. Windows
-// has no escape character, and no backslash in names.
-var escapePattern = func() *strings.Replacer {
+// EscapePattern makes restic take a path literally in a pattern.
+func EscapePattern(path string) string { return patternEscaper.Replace(path) }
+
+// Windows has no escape character, and no backslash in names.
+var patternEscaper = func() *strings.Replacer {
 	pairs := []string{"*", "[*]", "?", "[?]", "[", "[[]"}
 	if runtime.GOOS != "windows" {
 		pairs = append(pairs, `\`, `\\`)
@@ -474,7 +501,7 @@ func (r *Repo) Restore(ctx context.Context, snapshotID, item, targetDir string) 
 	item = path.Clean("/" + item)
 	parent, name := path.Split(item)
 	if name != "" {
-		args = append(args, "--include=/"+escapePattern.Replace(name))
+		args = append(args, "--include=/"+EscapePattern(name))
 	}
 	restored := 0
 	fileKind, fileMessage := Unknown, ""
@@ -592,10 +619,10 @@ func notReported(kind Kind, format string, args ...any) *Error {
 	return &Error{Kind: kind, ExitCode: -1, Message: fmt.Sprintf(format, args...)}
 }
 
-// resolve returns the path under which restic stores folder. restic would save
+// Resolve returns the path under which restic stores folder. restic would save
 // only the link if folder is a symbolic link, so that is followed. Links above
 // it are kept, as restic does.
-func resolve(folder string) (string, error) {
+func Resolve(folder string) (string, error) {
 	folder, err := filepath.Abs(folder)
 	if err != nil {
 		return "", err

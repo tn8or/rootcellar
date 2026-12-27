@@ -396,7 +396,7 @@ func TestFolderPathMatchesRestic(t *testing.T) {
 	src := filepath.Join(t.TempDir(), "My Folder")
 	write(t, src, "a.txt")
 	backup(t, r, src)
-	stored, err := resolve(src)
+	stored, err := Resolve(src)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -443,7 +443,7 @@ func TestBackupRootError(t *testing.T) {
 		t.Run(tc.mode, func(t *testing.T) {
 			src := t.TempDir()
 			write(t, src, "a")
-			stored, err := resolve(src)
+			stored, err := Resolve(src)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1307,5 +1307,45 @@ func TestLocalPath(t *testing.T) {
 		if got := LocalPath(tc[0], tc[1]); got != tc[2] {
 			t.Errorf("LocalPath(%q, %q) = %q, want %q", tc[0], tc[1], got, tc[2])
 		}
+	}
+}
+
+func TestAllSnapshots(t *testing.T) {
+	t.Parallel()
+	old := newRepo(t)
+	replacement := &Repo{R: old.R, Machine: "machine-2"}
+	folder := t.TempDir()
+	write(t, folder, "one", "two")
+	for _, r := range []*Repo{old, replacement} {
+		if _, err := r.Backup(t.Context(), folder, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	all, err := replacement.AllSnapshots(t.Context())
+	if err != nil || len(all) != 2 || all[0].Time.After(all[1].Time) {
+		t.Fatalf("got %+v, %v", all, err)
+	}
+	for _, s := range all {
+		if s.Summary == nil || s.Summary.Files != 2 {
+			t.Errorf("summary %+v, want 2 files", s.Summary)
+		}
+	}
+	// The path of an item is what restic calls it.
+	if err := replacement.Restore(t.Context(), all[0].ID, ItemPath(filepath.Join(folder, "one")), t.TempDir()); err != nil {
+		t.Error(err)
+	}
+
+	// The ones that can still be read must not be out of reach.
+	name := filepath.Join(old.R.Repo, "snapshots", all[0].ID)
+	if err := os.Chmod(name, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(name, []byte("damaged"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	old.R.CacheDir = t.TempDir()
+	left, err := replacement.AllSnapshots(t.Context())
+	if err == nil || len(left) != 1 || left[0].ID != all[1].ID {
+		t.Errorf("with a damaged snapshot: %+v, %v", left, err)
 	}
 }
