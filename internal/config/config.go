@@ -91,7 +91,8 @@ type file struct {
 	} `yaml:"alert"`
 }
 
-// Load reads the configuration file at path.
+// Load reads the configuration file at path, and refuses a target that overlaps with
+// a folder.
 func Load(path string) (*Config, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -102,6 +103,9 @@ func Load(path string) (*Config, error) {
 		return nil, err
 	}
 	c, err := Parse(b, home)
+	if err == nil {
+		err = c.checkOverlap()
+	}
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
@@ -161,7 +165,7 @@ func Parse(b []byte, home string) (*Config, error) {
 		if err != nil {
 			return nil, fmt.Errorf("folders[%d].path: %w", i, err)
 		}
-		path := expandHome(given, home)
+		path := ExpandHome(given, home)
 		if given == "~" {
 			path = home
 		}
@@ -227,7 +231,7 @@ func parseTarget(s, home string) (Target, error) {
 		return Target{}, errors.New("missing")
 	}
 	if !strings.Contains(s, "://") {
-		path := expandHome(s, home)
+		path := ExpandHome(s, home)
 		// A UNC path is only absolute on Windows. Elsewhere it names a local
 		// file, so it must not pass.
 		if !filepath.IsAbs(path) {
@@ -320,9 +324,9 @@ func folderPath(n yaml.Node) (path string, err error) {
 	return path, err
 }
 
-// expandHome replaces a leading "~/", or "~\" on Windows, with home. It leaves a
+// ExpandHome replaces a leading "~/", or "~\" on Windows, with home. It leaves a
 // bare "~", which is a file name in an exclude rule.
-func expandHome(path, home string) string {
+func ExpandHome(path, home string) string {
 	if len(path) >= 2 && path[0] == '~' && os.IsPathSeparator(path[1]) {
 		return filepath.Join(home, path[2:])
 	}
@@ -332,7 +336,7 @@ func expandHome(path, home string) string {
 func expandAll(paths []string, home string) []string {
 	var out []string
 	for _, p := range paths {
-		out = append(out, expandHome(p, home))
+		out = append(out, ExpandHome(p, home))
 	}
 	return out
 }
