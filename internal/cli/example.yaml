@@ -1,0 +1,33 @@
+# The configuration of Rootcellar. Fill in the target and the folders, and run
+# "rootcellar setup" again.
+
+# Where the backups go. Remove the # in front of one of these lines and change it.
+# On a server, the path after the host is relative to the login folder.
+#target: sftp://u12345-sub1@u12345-sub1.your-storagebox.de:23/backup
+#target: /Volumes/Backup disk/rootcellar
+#target: \\server\share\rootcellar
+
+# What to back up, and how often. ~ is your home folder.
+folders:
+  - path: ~/Documents
+    every: 4h
+  - path: ~/Pictures
+    every: 24h
+    exclude: ["*.lrdata"] # only in this folder
+
+# What to leave out in every folder.
+exclude: [node_modules, .DS_Store, Thumbs.db, "*.tmp"]
+
+# Keep every backup for this long, and one a month for so many months after that.
+retention:
+  keep_all: 90d
+  keep_monthly: 12
+
+# Mail about problems. "rootcellar setup" asks for the password.
+alert:
+  no_success_for: 3d
+  #mail_to: me@example.com
+  #mail_from: backup@example.com
+  #smtp_host: mail.example.com
+  #smtp_port: 587
+  #smtp_user: backup@example.com

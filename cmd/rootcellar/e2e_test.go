@@ -1,0 +1,476 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package main
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"slices"
+	"strings"
+	"sync"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/tn8or/rootcellar/internal/alert"
+	"github.com/tn8or/rootcellar/internal/cli"
+	"github.com/tn8or/rootcellar/internal/config"
+	"github.com/tn8or/rootcellar/internal/datadir"
+	"github.com/tn8or/rootcellar/internal/secrets"
+	"github.com/tn8or/rootcellar/internal/sshtest"
+	"github.com/tn8or/rootcellar/internal/state"
+)
+
+// programEnv makes the test binary act as the program, with the secrets in the
+// folder that it names.
+const programEnv = "ROOTCELLAR_TEST_SECRETS"
+
+// lockedEnv makes the test binary act as a restic whose repository is being cleaned
+// up, so that nothing may lock it. It names the real one.
+const lockedEnv = "ROOTCELLAR_TEST_LOCKED"
+
+func TestMain(m *testing.M) {
+	if bin := os.Getenv(lockedEnv); bin != "" {
+		if !slices.Contains(os.Args, "--no-lock") {
+			os.Exit(11)
+		}
+		cmd := exec.Command(bin, os.Args[1:]...)
+		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+		cmd.Run()
+		os.Exit(cmd.ProcessState.ExitCode())
+	}
+	if dir := os.Getenv(programEnv); dir != "" {
+		p := newProgram()
+		p.Secrets = func(string) secrets.Store { return files(dir) }
+		p.Restic = testRestic
+		os.Exit(start(p, os.Args[1:]))
+	}
+	os.Exit(m.Run())
+}
+
+func testRestic(context.Context, string) (string, error) { return os.Getenv("RESTIC_BIN"), nil }
+
+// files is a secrets.Store that has nothing to do with this system's.
+type files string
+
+func (f files) Get(name string) (string, error) {
+	b, err := os.ReadFile(filepath.Join(string(f), name))
+	if errors.Is(err, os.ErrNotExist) {
+		err = secrets.ErrNotFound
+	}
+	return string(b), err
+}
+
+func (f files) Set(name, value string) error {
+	return os.WriteFile(filepath.Join(string(f), name), []byte(value), 0o600)
+}
+
+func (f files) Delete(name string) error { return os.Remove(filepath.Join(string(f), name)) }
+
+// world is a computer with one folder, docs, and a person who uses the program.
+type world struct {
+	t       *testing.T
+	dir     string
+	data    datadir.Dir
+	docs    string
+	secrets files
+	mail    alert.Mailer
+	restic  func(context.Context, string) (string, error)
+
+	code    string   // the newest recovery code that was shown
+	answers []string // given before those that follow from the question
+
+	onAnswer func(question string) // may be nil
+}
+
+func newWorld(t *testing.T) *world {
+	t.Helper()
+	if os.Getenv("RESTIC_BIN") == "" {
+		sshtest.Missing(t, "RESTIC_BIN is not set")
+	}
+	dir := t.TempDir()
+	w := &world{t: t, dir: dir, data: datadir.Dir(filepath.Join(dir, "data")), docs: filepath.Join(dir, "My docs"), secrets: files(t.TempDir()), restic: testRestic}
+	for _, d := range []string{w.docs, filepath.Join(dir, "disk")} {
+		if err := os.Mkdir(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w.configure("target: '" + filepath.Join(dir, "disk", "backup") + "'\nfolders: [{path: '" + w.docs + "'}]\n")
+	return w
+}
+
+func (w *world) configure(yaml string) {
+	w.t.Helper()
+	if err := w.data.Create(); err != nil {
+		w.t.Fatal(err)
+	}
+	w.write(w.data.Config(), yaml)
+}
+
+func (w *world) write(path, content string) {
+	w.t.Helper()
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+func (w *world) wantFile(path, want string) {
+	w.t.Helper()
+	if b, err := os.ReadFile(path); err != nil || string(b) != want {
+		w.t.Errorf("%s has %q, %v, want %q", path, b, err, want)
+	}
+}
+
+func (w *world) state() *state.State {
+	w.t.Helper()
+	s, err := state.Load(w.data.State())
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return s
+}
+
+// terminal is what the person sees and types.
+type terminal struct {
+	w  *world
+	mu sync.Mutex
+
+	shown   bytes.Buffer
+	read    int // how much of shown was there at the last answer
+	pending []byte
+}
+
+var recoveryCode = regexp.MustCompile(`([A-Z2-7]{4}-){6}[A-Z2-7]{4}`)
+
+func (t *terminal) Write(b []byte) (int, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.shown.Write(b)
+}
+
+func (t *terminal) String() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.shown.String()
+}
+
+// Read gives one line, the answer to what was shown since the last.
+func (t *terminal) Read(b []byte) (int, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if len(t.pending) == 0 {
+		question := t.shown.String()[t.read:]
+		t.read = t.shown.Len()
+		if code := recoveryCode.FindString(question); code != "" {
+			t.w.code = code
+		}
+		if t.w.onAnswer != nil {
+			t.w.onAnswer(question)
+		}
+		var answer string
+		switch {
+		case len(t.w.answers) > 0:
+			answer, t.w.answers = t.w.answers[0], t.w.answers[1:]
+		case strings.Contains(question, "ecovery code"):
+			answer = t.w.code
+		case strings.Contains(question, "yes"):
+			answer = "yes"
+		case !strings.Contains(question, "Enter"):
+			return 0, io.EOF
+		}
+		t.pending = []byte(answer + "\n")
+	}
+	n := copy(b, t.pending)
+	t.pending = t.pending[n:]
+	return n, nil
+}
+
+// run runs the program in this process.
+func (w *world) run(ctx context.Context, args ...string) (code int, output string) {
+	screen := &terminal{w: w}
+	p := cli.Program{In: screen, Out: screen, Err: screen, Version: "test",
+		Secrets: func(string) secrets.Store { return w.secrets }, Restic: w.restic,
+		Mail: func(config.Alert, func() (string, error)) alert.Mailer { return w.mail }}
+	code = p.Main(ctx, append([]string{"--data-dir", string(w.data)}, args...))
+	return code, screen.String()
+}
+
+// want runs the program and compares the exit code and parts of what it says.
+func (w *world) want(code int, args []string, texts ...string) string {
+	w.t.Helper()
+	got, output := w.run(w.t.Context(), args...)
+	if got != code {
+		w.t.Errorf("%q: exit code %d, want %d", args, got, code)
+	}
+	for _, text := range texts {
+		if !strings.Contains(output, text) {
+			w.t.Errorf("%q does not say %q", args, text)
+		}
+	}
+	if w.t.Failed() {
+		w.t.Fatalf("%q said:\n%s", args, output)
+	}
+	return output
+}
+
+func words(s string) []string { return strings.Fields(s) }
+
+func (w *world) setUp() *world {
+	w.t.Helper()
+	w.want(0, words("setup"), "recovery code", "Setup is done")
+	return w
+}
+
+// inBackground starts the program in a process of its own, which is stopped at the
+// end of the test.
+func (w *world) inBackground(args ...string) (cmd *exec.Cmd, output *terminal) {
+	w.t.Helper()
+	cmd = exec.Command(os.Args[0], append([]string{"--data-dir", string(w.data)}, args...)...)
+	cmd.Env = append(os.Environ(), programEnv+"="+string(w.secrets))
+	output = &terminal{w: w}
+	cmd.Stdout, cmd.Stderr = output, output
+	if err := cmd.Start(); err != nil {
+		w.t.Fatal(err)
+	}
+	w.t.Cleanup(func() {
+		cmd.Process.Kill()
+		cmd.Wait()
+	})
+	return cmd, output
+}
+
+func (w *world) waitFor(output fmt.Stringer, text string) {
+	w.t.Helper()
+	for begin := time.Now(); !strings.Contains(output.String(), text); time.Sleep(20 * time.Millisecond) {
+		if time.Since(begin) > time.Minute {
+			w.t.Fatalf("it never said %q:\n%s", text, output)
+		}
+	}
+}
+
+var shortID = regexp.MustCompile(`(?m)^[0-9a-f]{8}\b`)
+
+func TestEndToEnd(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	file := filepath.Join(w.docs, "note [1].txt")
+	w.write(file, "the first version")
+	setup := w.setUp().want(0, words("setup"), "already set up")
+	if recoveryCode.MatchString(setup) {
+		t.Error("a second setup shows a code")
+	}
+	w.want(0, words("status"), w.docs, "never")
+	w.want(0, words("backup"), w.docs, "1 new")
+	w.write(file, "another version")
+	w.want(0, []string{"backup", w.docs}, "1 changed")
+
+	ids := shortID.FindAllString(w.want(0, []string{"snapshots", w.docs}), -1)
+	if len(ids) != 2 {
+		t.Fatalf("snapshots %q", ids)
+	}
+	old, newest, all := filepath.Join(w.dir, "old"), filepath.Join(w.dir, "newest"), filepath.Join(w.dir, "all")
+	w.want(0, []string{"restore", ids[0], file, "--to", old}, "note [1].txt")
+	w.wantFile(filepath.Join(old, "note [1].txt"), "the first version")
+	w.want(0, []string{"restore", "--to", newest, "latest", file}, ids[1])
+	w.wantFile(filepath.Join(newest, "note [1].txt"), "another version")
+	w.want(0, []string{"restore", "latest", w.docs, "--to=" + all})
+	w.wantFile(filepath.Join(all, "My docs", "note [1].txt"), "another version")
+
+	w.want(1, []string{"restore", "latest", file, "--to", newest}, "not empty")
+	w.want(1, []string{"restore", "latest", file + "x", "--to", filepath.Join(w.dir, "none")}, "not in")
+	w.want(1, []string{"restore", "ffffffff", file, "--to", filepath.Join(w.dir, "none")}, "ffffffff")
+	w.want(1, []string{"snapshots", filepath.Join(w.dir, "other")}, w.docs)
+	w.want(0, words("check"), "No damage")
+	if output := w.want(0, words("status"), w.docs, "Last backup"); strings.Contains(output, "What to do") {
+		t.Errorf("a problem is shown:\n%s", output)
+	}
+
+	// The code opens the repository on a computer that replaces this one.
+	replacement := *w
+	replacement.data, replacement.secrets = datadir.Dir(filepath.Join(w.dir, "data2")), files(t.TempDir())
+	b, err := os.ReadFile(w.data.Config())
+	if err != nil {
+		t.Fatal(err)
+	}
+	replacement.configure(string(b))
+	replacement.want(1, words("setup"), "setup --join")
+	replacement.want(0, words("setup --join"), "Setup is done")
+	replacement.want(0, []string{"restore", ids[0], file, "--to", filepath.Join(w.dir, "after")})
+	w.wantFile(filepath.Join(w.dir, "after", "note [1].txt"), "the first version")
+}
+
+func TestBackupBeforeSetup(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	for _, command := range []string{"backup", "run", "status", "check", "new-code", "resume-cleanup"} {
+		w.want(1, words(command), "rootcellar setup")
+	}
+	w.data = datadir.Dir(filepath.Join(w.dir, "nothing"))
+	for _, command := range []string{"backup", "run", "status", "check", "new-code", "resume-cleanup", "trust-server", "test-mail"} {
+		w.want(1, words(command), "rootcellar setup")
+	}
+	if _, err := os.Stat(string(w.data)); err == nil {
+		t.Error("the data folder was made")
+	}
+}
+
+func TestSecondCopyRefused(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	file := filepath.Join(w.docs, "a")
+	w.write(file, "a")
+	w.setUp()
+	w.mail = mailbox{}
+	b, err := os.ReadFile(w.data.Config())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd, output := w.inBackground("run")
+	w.waitFor(output, "backed up")
+
+	for _, command := range []string{"run", "setup", "setup --join", "new-code", "check"} {
+		w.want(1, words(command), "running", "stop")
+	}
+	w.want(0, words("status"), "running")
+	w.want(0, []string{"snapshots", w.docs})
+	w.want(0, []string{"restore", "latest", file, "--to", filepath.Join(w.dir, "restored")})
+	w.wantFile(filepath.Join(w.dir, "restored", "a"), "a")
+	w.configure(string(b) + "alert: {mail_to: me@example.com, smtp_host: mail.example.com}\n")
+	w.want(0, words("test-mail"))
+	if logs, _ := filepath.Glob(filepath.Join(w.data.SSH(), "ssh-*")); len(logs) != 0 {
+		t.Errorf("logs are left: %q", logs)
+	}
+
+	w.want(0, words("resume-cleanup"), "not paused")
+	w.want(0, words("backup"), "minute")
+	if requests, _ := filepath.Glob(filepath.Join(string(w.data), "request-*")); len(requests) != 1 {
+		t.Errorf("requests %q", requests)
+	}
+
+	if runtime.GOOS == "windows" {
+		cmd.Process.Kill() // there is no signal to send
+		cmd.Wait()
+	} else {
+		cmd.Process.Signal(syscall.SIGTERM)
+		if err := cmd.Wait(); err != nil {
+			t.Errorf("after SIGTERM: %v\n%s", err, output)
+		}
+	}
+	w.want(0, words("backup")) // nothing holds the lock now
+}
+
+// The program must be able to restore at any time, also during a cleanup of hours.
+func TestRestoreDuringCleanup(t *testing.T) {
+	w := newWorld(t)
+	file := filepath.Join(w.docs, "a")
+	w.write(file, "a")
+	w.setUp().want(0, words("backup"))
+	w.restic = func(context.Context, string) (string, error) { return os.Executable() }
+	t.Setenv(lockedEnv, os.Getenv("RESTIC_BIN"))
+	w.want(0, []string{"snapshots", w.docs}, "clean")
+	w.want(0, []string{"restore", "latest", file, "--to", filepath.Join(w.dir, "restored")}, "clean")
+	w.wantFile(filepath.Join(w.dir, "restored", "a"), "a")
+}
+
+func TestRunStops(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.write(filepath.Join(w.docs, "a"), "a")
+	w.setUp()
+	ctx, cancel := context.WithCancel(t.Context())
+	time.AfterFunc(2*time.Second, cancel)
+	if code, output := w.run(ctx, "run"); code != 0 || !strings.Contains(output, "topped") {
+		t.Errorf("exit code %d:\n%s", code, output)
+	}
+}
+
+func TestFailures(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	other := filepath.Join(w.dir, "other")
+	w.configure("target: '" + filepath.Join(w.dir, "disk", "backup") + "'\nfolders: [{path: '" + w.docs + "'}, {path: '" + other + "'}]\n")
+	w.write(filepath.Join(w.docs, "a"), "a")
+	w.setUp()
+	w.want(1, words("backup"), w.docs, "1 new", other)
+	w.want(0, words("status"), other, "is missing", "What to do")
+	if err := os.Mkdir(other, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	w.want(0, words("backup"))
+	if output := w.want(0, words("status")); strings.Contains(output, "is missing") {
+		t.Errorf("a solved problem is shown:\n%s", output)
+	}
+
+	// Data that is changed at the target.
+	packs, _ := filepath.Glob(filepath.Join(w.dir, "disk", "backup", "data", "*", "*"))
+	if len(packs) == 0 {
+		t.Fatal("no data files")
+	}
+	for _, pack := range packs {
+		if err := errors.Join(os.Chmod(pack, 0o600), os.Truncate(pack, 5)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w.want(1, words("check"), "resume-cleanup")
+	w.want(0, words("status"), "paused", "damaged")
+	w.want(0, words("resume-cleanup"))
+	if output := w.want(0, words("status")); strings.Contains(output, "paused") || strings.Contains(output, "damaged") {
+		t.Errorf("a solved problem is shown:\n%s", output)
+	}
+}
+
+// The data folder is in the backed-up folder, with a name that looks like a pattern.
+func TestOwnFilesAreLeftOut(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	b, err := os.ReadFile(w.data.Config())
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.data = datadir.Dir(filepath.Join(w.docs, "own [x] files"))
+	w.configure(string(b))
+	w.write(filepath.Join(w.docs, "a"), "a")
+	if err := os.Mkdir(filepath.Join(w.docs, "own x files"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	w.write(filepath.Join(w.docs, "own x files", "b"), "b")
+	w.setUp()
+	w.want(0, words("backup"), "2 new")
+	restored := filepath.Join(w.dir, "restored")
+	w.want(0, []string{"restore", "latest", w.docs, "--to", restored})
+	w.wantFile(filepath.Join(restored, "My docs", "own x files", "b"), "b")
+	if _, err := os.Stat(filepath.Join(restored, "My docs", "own [x] files")); err == nil {
+		t.Error("the program's own files are in the backup")
+	}
+}
+
+type mailbox struct{ err error }
+
+func (m mailbox) Send(ctx context.Context, subject, _ string) error {
+	if _, limited := ctx.Deadline(); !limited || !strings.Contains(subject, "test") {
+		return fmt.Errorf("limited %v, subject %q", limited, subject)
+	}
+	return m.err
+}
+
+func TestTestMail(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.mail = mailbox{}
+	w.want(1, words("test-mail"), "mail_to")
+	w.configure("target: /x\nfolders: [{path: /y}]\nalert: {mail_to: me@example.com, smtp_host: mail.example.com}\n")
+	if runtime.GOOS == "windows" {
+		w.configure("target: 'C:\\x'\nfolders: [{path: 'C:\\y'}]\nalert: {mail_to: me@example.com, smtp_host: mail.example.com}\n")
+	}
+	w.want(0, words("test-mail"), "me@example.com")
+	w.mail = mailbox{errors.New("no such server")}
+	w.want(1, words("test-mail"), "no such server")
+}

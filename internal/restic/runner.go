@@ -37,6 +37,7 @@ type Runner struct {
 	CacheDir string   // empty means restic's default
 	SFTPArgs []string // options that come before the command; empty for local targets
 	SSHLog   string   // file that SFTPArgs make ssh log to; read when restic fails; empty if there is none
+	NoLock   bool     // read also while another restic cleans up, which may remove what is being read
 }
 
 // Run runs restic and calls onLine, which may be nil, with each complete line of
@@ -53,7 +54,11 @@ func (r *Runner) Run(ctx context.Context, onLine func([]byte), args ...string) e
 // reports some failures only there and exits with 0.
 func (r *Runner) run(ctx context.Context, stdin string, onLine func([]byte), args ...string) (stderrText string, err error) {
 	oldLog := r.clearSSHLog()
-	cmd := exec.CommandContext(ctx, r.Bin, slices.Concat(r.SFTPArgs, args)...)
+	options := slices.Clone(r.SFTPArgs)
+	if r.NoLock {
+		options = append(options, "--no-lock")
+	}
+	cmd := exec.CommandContext(ctx, r.Bin, append(options, args...)...)
 	cmd.Env = r.env()
 	cmd.Stdin = strings.NewReader(stdin)
 	lines := &lineQueue{ready: make(chan struct{}, 1)}

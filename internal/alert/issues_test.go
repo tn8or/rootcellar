@@ -59,7 +59,7 @@ func TestIssuesOverdue(t *testing.T) {
 	b := newBench(t)
 	b.backup(folderA, "", 0).backup(folderB, "", 0)
 	b.at(3*day - time.Second).wantIssues()
-	b.at(3 * day).wantIssues(
+	b.at(3*day).wantIssues(
 		folderA+`|the folder "`+folderA+`" has not been backed up for too long`,
 		folderB+`|the folder "`+folderB+`" has not been backed up for too long`)
 	// A Flush that has not run yet must not leave a solved problem behind.

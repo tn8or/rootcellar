@@ -1,0 +1,207 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/tn8or/rootcellar/internal/alert"
+	"github.com/tn8or/rootcellar/internal/config"
+	"github.com/tn8or/rootcellar/internal/datadir"
+	"github.com/tn8or/rootcellar/internal/engine"
+	"github.com/tn8or/rootcellar/internal/paths"
+	"github.com/tn8or/rootcellar/internal/restic"
+	"github.com/tn8or/rootcellar/internal/secrets"
+	"github.com/tn8or/rootcellar/internal/sshconf"
+	"github.com/tn8or/rootcellar/internal/state"
+)
+
+var errNotSetUp = errors.New(`Rootcellar is not set up yet. Run "rootcellar setup" first`)
+
+// session is a call with what is in the data folder.
+type session struct {
+	*call
+	cfg     *config.Config
+	state   *state.State
+	secrets secrets.Store
+	ssh     sshconf.Files
+	bin     string // restic, after prepare
+}
+
+// lock makes this copy of the program the only one that changes anything.
+func (c *call) lock(command string) (unlock func(), err error) {
+	unlock, err = c.dir.Lock(command)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, errNotSetUp
+	}
+	var held *datadir.HeldError
+	if errors.As(err, &held) {
+		if held.Command == "run" {
+			return nil, fmt.Errorf("%w. It must be stopped before this can be done", err)
+		}
+		return nil, fmt.Errorf("%w. Wait until it is done, or stop it", err)
+	}
+	return unlock, err
+}
+
+// load reads the configuration and the state. A command that changes the state must
+// have the lock before.
+func (c *call) load() (*session, error) {
+	cfg, err := config.Load(c.dir.Config())
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, errNotSetUp
+	} else if err != nil {
+		return nil, err
+	}
+	if err := leaveOut(cfg, string(c.dir)); err != nil {
+		return nil, err
+	}
+	st, err := state.Load(c.dir.State())
+	if err != nil {
+		return nil, err
+	}
+	return &session{call: c, cfg: cfg, state: st,
+		secrets: c.Secrets(c.dir.Secrets()), ssh: sshconf.Files{Dir: c.dir.SSH()}}, nil
+}
+
+// loadSetUp is load for what needs a finished setup.
+func (c *call) loadSetUp() (*session, error) {
+	s, err := c.load()
+	if err == nil && !s.state.RecoveryConfirmed {
+		return nil, errNotSetUp
+	}
+	return s, err
+}
+
+// leaveOut keeps our own files, which include restic's cache, out of the backups:
+// they change all the time, and hold the keys.
+func leaveOut(cfg *config.Config, own string) error {
+	own = paths.Resolve(own)
+	for i := range cfg.Folders {
+		f := &cfg.Folders[i]
+		folder := paths.Resolve(f.Path)
+		if _, inside := paths.Rel(own, folder); inside {
+			return fmt.Errorf("folders[%d].path: %s holds Rootcellar's own files, which are not backed up", i, f.Path)
+		}
+		rel, inside := paths.Rel(folder, own)
+		if !inside {
+			continue
+		}
+		stored, err := restic.Resolve(f.Path)
+		if err != nil {
+			stored = f.Path
+		}
+		f.Exclude = append(f.Exclude, restic.EscapePattern(filepath.Join(stored, rel)))
+	}
+	return nil
+}
+
+// prepare gets restic and the files for ssh ready.
+func (s *session) prepare() (err error) {
+	if s.cfg.Target.Host != "" {
+		t := s.cfg.Target
+		if key, err := s.ssh.PinnedKey(t.Host, t.Port); err != nil {
+			return err
+		} else if key == nil {
+			return fmt.Errorf(`the server %s is new and not approved yet. Run "rootcellar setup"`, t.Host)
+		}
+		if err := s.ssh.WriteConfig(t); err != nil {
+			return err
+		}
+	}
+	s.bin, err = s.Restic(s.ctx, s.dir.Restic())
+	return err
+}
+
+// repo returns the repository, opened with a password.
+func (s *session) repo(password string) *restic.Repo {
+	r := &restic.Runner{Bin: s.bin, Repo: sshconf.RepoURL(s.cfg.Target), Password: password, CacheDir: s.dir.Cache()}
+	if s.cfg.Target.Host != "" {
+		r.SFTPArgs, r.SSHLog = s.ssh.ResticArgs(), s.ssh.LogPath()
+	}
+	return &restic.Repo{R: r, Machine: s.state.MachineID}
+}
+
+// open returns the repository, opened with the key of this computer.
+func (s *session) open() (*restic.Repo, error) {
+	if err := s.prepare(); err != nil {
+		return nil, err
+	}
+	key, err := s.secrets.Get(secrets.RepoKey)
+	if errors.Is(err, secrets.ErrNotFound) {
+		return nil, errors.New(`the key to the backups is no longer stored on this computer. Run "rootcellar setup --join" with your recovery code`)
+	} else if err != nil {
+		return nil, fmt.Errorf("the key to the backups: %w", err)
+	}
+	return s.repo(key), nil
+}
+
+// openBeside is open for commands that only read, and so work while another copy
+// runs. Their ssh has a log of its own, which done removes.
+func (s *session) openBeside() (repo *restic.Repo, done func(), err error) {
+	s.ssh.Log = fmt.Sprintf("ssh-%d.log", os.Getpid())
+	repo, err = s.open()
+	return repo, func() { os.Remove(s.ssh.LogPath()) }, err
+}
+
+// reading calls read, which only reads from repo. If a cleanup has locked it, which
+// can last for hours, read is called again without a lock.
+func (c *call) reading(repo *restic.Repo, read func() error) error {
+	err := read()
+	if restic.KindOf(err) != restic.Locked || repo.R.NoLock {
+		return err
+	}
+	fmt.Fprintln(c.Err, "The backups are being cleaned up. This goes on meanwhile, but if it fails, try again later.")
+	repo.R.NoLock = true
+	return read()
+}
+
+func (s *session) mailer() alert.Mailer {
+	return s.Mail(s.cfg.Alert, func() (string, error) {
+		password, err := s.secrets.Get(secrets.SMTPPassword)
+		if errors.Is(err, secrets.ErrNotFound) {
+			err = errors.New(`it is not stored; run "rootcellar setup --mail-password"`)
+		}
+		return password, err
+	})
+}
+
+func hostName() string {
+	name, err := os.Hostname()
+	if err != nil {
+		return "unknown computer"
+	}
+	return name
+}
+
+func (s *session) alerter() *alert.Alerter {
+	return &alert.Alerter{State: s.state, Cfg: s.cfg.Alert, Folders: s.cfg.Folders, Mail: s.mailer(), Now: time.Now, Host: hostName()}
+}
+
+// engine returns an engine that also sends the mails.
+func (s *session) engine(repo *restic.Repo) *engine.Engine {
+	alerter := s.alerter()
+	logger := log.New(s.Err, "", log.LstdFlags)
+	return &engine.Engine{
+		Cfg: s.cfg, State: s.state, StatePath: s.dir.State(), Repo: repo,
+		Now: time.Now, Report: alerter.Report,
+		AfterTick: func(ctx context.Context) {
+			if ctx.Err() != nil {
+				return // nothing can be sent now
+			}
+			if err := alerter.Flush(ctx); err != nil {
+				logger.Print(err)
+			}
+			if err := s.state.Save(s.dir.State()); err != nil {
+				logger.Printf("the state was not saved: %v", err)
+			}
+		},
+	}
+}
