@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"net/mail"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -186,6 +187,11 @@ func Parse(b []byte, home string) (*Config, error) {
 
 	if c.Alert.NoSuccessFor, err = parseDuration(f.Alert.NoSuccessFor, defaultNoSuccessFor); err != nil {
 		return nil, fmt.Errorf("alert.no_success_for: %w", err)
+	}
+	for name, address := range map[string]string{"mail_to": c.Alert.MailTo, "mail_from": c.Alert.MailFrom} {
+		if _, err := mail.ParseAddress(address); address != "" && err != nil {
+			return nil, fmt.Errorf("alert.%s: %q is not a mail address", name, address)
+		}
 	}
 	if c.Alert.SMTPPort < 0 || c.Alert.SMTPPort > math.MaxUint16 {
 		return nil, errors.New("alert.smtp_port: not a port number")
