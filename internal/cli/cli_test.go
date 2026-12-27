@@ -191,7 +191,7 @@ func TestDoRequests(t *testing.T) {
 	st := &state.State{MachineID: "m", RecoveryConfirmed: true, CleanupPaused: true, Folders: map[string]state.FolderState{
 		"/a": {LastSuccess: now}, "/b": {LastSuccess: now}}}
 	e := &engine.Engine{Cfg: &config.Config{Folders: folders}, State: st, StatePath: dir.State(), Now: time.Now, Report: func(engine.Event) {}}
-	s := &session{call: &call{dir: dir}, cfg: e.Cfg}
+	s := &session{call: &call{dir: dir}, cfg: e.Cfg, state: st}
 	if err := errors.Join(dir.RequestBackup("/b"), dir.RequestBackup("/not known"), dir.RequestResume(false)); err != nil {
 		t.Fatal(err)
 	}
@@ -211,6 +211,16 @@ func TestDoRequests(t *testing.T) {
 	}
 	if s.doRequests(e); st.CleanupPaused {
 		t.Error("still paused")
+	}
+	st.MailError.Text = "no such host"
+	if s.doRequests(e); st.MailError.Text == "" {
+		t.Error("the mail error is gone without a reason")
+	}
+	if err := dir.RequestMailWorks(); err != nil {
+		t.Fatal(err)
+	}
+	if s.doRequests(e); st.MailError.Text != "" {
+		t.Error("the mail error is left")
 	}
 }
 

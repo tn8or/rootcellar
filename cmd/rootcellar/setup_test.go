@@ -111,6 +111,37 @@ func TestMailPassword(t *testing.T) {
 	stored("unused")
 }
 
+// Without the password, no mail can be sent, although the settings are there.
+func TestNoMailPassword(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	b, err := os.ReadFile(w.data.Config())
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.configure(string(b) + "alert: {mail_to: me@example.com, smtp_host: mail.example.com, smtp_user: me}\n")
+	warning := []string{"password", "nobody will be told", "rootcellar setup --mail-password"}
+	w.onAnswer = func(question string) {
+		if strings.Contains(question, "Password for the user") {
+			w.answers = []string{""}
+		}
+	}
+	w.want(0, words("setup"), warning...)
+	w.want(0, words("status"), warning...)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	if _, output := w.run(ctx, "run"); !strings.Contains(output, warning[1]) {
+		t.Errorf("run said:\n%s", output)
+	}
+	w.onAnswer = nil
+	w.answers = []string{"secret word"}
+	for _, command := range []string{"setup --mail-password", "status"} {
+		if output := w.want(0, words(command)); strings.Contains(output, warning[1]) || strings.Contains(output, "secret word") {
+			t.Errorf("%s said:\n%s", command, output)
+		}
+	}
+}
+
 func TestNoMail(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)

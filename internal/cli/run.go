@@ -15,6 +15,7 @@ import (
 	"github.com/tn8or/rootcellar/internal/engine"
 	"github.com/tn8or/rootcellar/internal/paths"
 	"github.com/tn8or/rootcellar/internal/restic"
+	"github.com/tn8or/rootcellar/internal/state"
 )
 
 const mailTimeout = 30 * time.Second
@@ -86,6 +87,9 @@ func (s *session) doRequests(e *engine.Engine) {
 	}
 	if len(asked.Unknown) > 0 {
 		log.Printf("dropped requests that this copy does not know: %q", asked.Unknown)
+	}
+	if asked.MailWorks {
+		s.state.MailError = state.MailError{} // AfterTick saves it
 	}
 	if asked.Resume || asked.ResumeAnyway {
 		log.Print("asked to start the cleanup again")
@@ -311,7 +315,6 @@ func (c *call) resumeCleanup() error {
 }
 
 func (c *call) testMail() error {
-	// It changes no state, so it needs no lock.
 	s, err := c.loadConfig()
 	if err != nil {
 		return err
@@ -329,5 +332,30 @@ func (c *call) testMail() error {
 		return fmt.Errorf("the mail was not sent: %w", err)
 	}
 	c.say("A test mail was sent to %s.", cfg.MailTo)
+	s.mailWorks()
 	return nil
+}
+
+// mailWorks makes status forget why the last mail was not sent. While another copy
+// runs, only that may change the state, so it is asked, if it uses the same settings.
+func (s *session) mailWorks() {
+	lock, running, err := s.lockOrAsk("test-mail")
+	if running != nil {
+		if running.Config == s.version {
+			err = s.dir.RequestMailWorks()
+		} else {
+			s.say("Rootcellar is running with an older configuration. Stop it and restart it to use this one.")
+		}
+	} else if err == nil {
+		defer lock.Unlock()
+		var st *state.State
+		// Without a state, there is nothing to forget.
+		if st, err = state.Load(s.dir.State()); err == nil && st.MailError != (state.MailError{}) {
+			st.MailError = state.MailError{}
+			err = st.Save(s.dir.State())
+		}
+	}
+	if err != nil {
+		s.say("\"rootcellar status\" may still show an earlier problem with the mail: %v", err)
+	}
 }

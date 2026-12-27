@@ -518,6 +518,22 @@ func TestFailedSendIsRetried(t *testing.T) {
 	b.at(3 * hour).want()
 }
 
+// Without this, nobody finds out that the mails do not arrive.
+func TestMailErrorIsKept(t *testing.T) {
+	b := newBench(t).fail("target", restic.AuthRejected)
+	b.mailErr = errors.New("no such\nhost" + strings.Repeat("!", 10000))
+	b.Flush(t.Context())
+	b.at(day).Flush(t.Context())
+	if e := b.State.MailError; !e.At.Equal(b.now) || !strings.HasPrefix(e.Text, "no such host!") || len(e.Text) > 1000 {
+		t.Errorf("kept %d characters from %v: %.50q", len(e.Text), e.At, e.Text)
+	}
+	b.mailErr = nil
+	b.at(2 * day).want(loginRejected)
+	if e := b.State.MailError; e != (state.MailError{}) {
+		t.Errorf("after a mail: %+v", e)
+	}
+}
+
 func TestWaitBetweenAttempts(t *testing.T) {
 	b := newBench(t).fail("target", restic.AuthRejected)
 	b.mailErr = errors.New("no route to host")

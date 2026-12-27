@@ -109,7 +109,8 @@ func (a *Alerter) solve(problem string, now time.Time) {
 }
 
 // Flush sends one mail about everything that is due, if there is anything. After
-// an error it tries again at a later call, so being offline does no harm.
+// an error it tries again at a later call, so being offline does no harm. The state has
+// the error until a mail is sent.
 //
 // It changes the state but does not save it. The caller must do that after every
 // call, or the same mail is sent again after a restart.
@@ -132,9 +133,11 @@ func (a *Alerter) Flush(ctx context.Context) error {
 	if err := a.Mail.Send(ctx, a.subject(due), a.body(due)); err != nil {
 		a.failures++
 		a.lastFailure = now
+		a.State.MailError = state.MailError{At: now, Text: clean(shorten(err.Error()))}
 		return fmt.Errorf("the mail was not sent: %w", err)
 	}
 	a.failures = 0
+	a.State.MailError = state.MailError{}
 	for _, n := range due {
 		n.sent()
 	}

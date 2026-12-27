@@ -520,6 +520,51 @@ func TestTestMail(t *testing.T) {
 	w.want(1, words("test-mail"), "no such server")
 }
 
+// A mail that cannot be sent is only seen by those who look, so they must see it.
+func TestMailErrorInStatus(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.write(filepath.Join(w.docs, "a"), "a")
+	w.configure("target: '" + filepath.Join(w.dir, "disk", "backup") + "'\nfolders: [{path: '" + w.docs + "'}, {path: '" + filepath.Join(w.dir, "missing") +
+		"'}]\nalert: {mail_to: me@example.com, smtp_host: mail.example.com}\n")
+	w.setUp()
+	const shown = "could not be sent"
+	if output := w.want(0, words("status")); strings.Contains(output, shown) {
+		t.Errorf("status said:\n%s", output)
+	}
+	w.mail = mailbox{errors.New("no such server")} // which also refuses what is not a test
+	w.want(1, words("backup"))
+	w.want(0, words("status"), shown, "subject", "test-mail")
+
+	w.want(1, words("test-mail"))
+	w.want(0, words("status"), shown)
+	w.mail = mailbox{}
+	// While another copy runs, only that may change the state.
+	cfg, err := config.Load(w.data.Config())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for version, asked := range map[string]int{"another": 0, cfg.Fingerprint(): 1} {
+		lock, err := w.data.Lock("run")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := lock.UseConfig(version); err != nil {
+			t.Fatal(err)
+		}
+		w.want(0, words("test-mail"))
+		w.want(0, words("status"), shown)
+		lock.Unlock()
+		if requests, _ := filepath.Glob(filepath.Join(string(w.data), "request-*")); len(requests) != asked {
+			t.Errorf("requests %q, want %d", requests, asked)
+		}
+	}
+	w.want(0, words("test-mail"), "was sent")
+	if output := w.want(0, words("status")); strings.Contains(output, shown) {
+		t.Errorf("status said:\n%s", output)
+	}
+}
+
 func TestRunDoesRequest(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)

@@ -150,7 +150,13 @@ func TestRequests(t *testing.T) {
 	if err := d.RequestResume(true); err != nil {
 		t.Fatal(err)
 	}
-	if got := d.TakeRequests(folders); got.Resume || !got.ResumeAnyway {
+	if got := d.TakeRequests(folders); got.Resume || !got.ResumeAnyway || got.MailWorks {
+		t.Errorf("got %+v", got)
+	}
+	if err := d.RequestMailWorks(); err != nil {
+		t.Fatal(err)
+	}
+	if got := d.TakeRequests(folders); !got.MailWorks || len(got.Unknown) != 0 {
 		t.Errorf("got %+v", got)
 	}
 	if left, _ := filepath.Glob(filepath.Join(string(d), requestPrefix+"*")); len(left) != 0 {

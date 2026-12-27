@@ -20,6 +20,7 @@ const (
 	resumeRequest = requestPrefix + "resume-cleanup"
 
 	resumeAnywayRequest = resumeRequest + "-anyway"
+	mailWorksRequest    = requestPrefix + "mail-works"
 )
 
 func backupRequest(folder string) string {
@@ -40,6 +41,9 @@ func (d Dir) RequestResume(anyway bool) error {
 	return d.request(resumeRequest)
 }
 
+// RequestMailWorks tells the running copy that a test mail was sent.
+func (d Dir) RequestMailWorks() error { return d.request(mailWorksRequest) }
+
 func (d Dir) request(name string) error {
 	return os.WriteFile(d.path(name), nil, 0o600)
 }
@@ -49,6 +53,7 @@ type Requests struct {
 	Backups      []string // folders
 	Resume       bool     // the cleanup
 	ResumeAnyway bool     // the same, without a check that found nothing
+	MailWorks    bool     // a test mail was sent
 	Unknown      []string // the names of the others
 }
 
@@ -75,6 +80,7 @@ func (d Dir) TakeRequests(folders []string) Requests {
 		}
 	}
 	r.Resume, r.ResumeAnyway = take(resumeRequest), take(resumeAnywayRequest)
+	r.MailWorks = take(mailWorksRequest)
 	r.Unknown = slices.Sorted(maps.Keys(asked))
 	return r
 }

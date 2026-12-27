@@ -201,10 +201,20 @@ func (c *call) reading(repo *restic.Repo, read func() error) error {
 	return read()
 }
 
-// noMail is what the user should know if no mail is set up, or "".
+// noMail is what the user should know if no mail can be sent as things are set up, or "".
 func (s *session) noMail() string {
-	if s.cfg.Alert.MailTo != "" {
-		return "" // there is a server too, or the configuration is refused
+	if s.cfg.Alert.MailTo != "" { // there is a server too, or the configuration is refused
+		if s.cfg.Alert.SMTPUser == "" {
+			return ""
+		}
+		password, err := s.secrets.Get(secrets.SMTPPassword)
+		switch {
+		case err != nil && !errors.Is(err, secrets.ErrNotFound):
+			return fmt.Sprintf("The password for the mail server cannot be read, so nobody will be told when a backup fails: %v", err)
+		case password == "":
+			return `The password for the mail server is not stored, so no mail can be sent and nobody will be told when a backup fails. Run "rootcellar setup --mail-password".`
+		}
+		return ""
 	}
 	return fmt.Sprintf("No mail is set up, so nobody will be told when a backup fails. For that, add alert.mail_to and alert.smtp_host to %s.", s.dir.Config())
 }

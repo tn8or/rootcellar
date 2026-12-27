@@ -288,7 +288,9 @@ func (s *session) askMailPassword() error {
 		return err
 	}
 	if password == "" {
-		s.say("No password was given, so no mail can be sent yet. \"rootcellar setup --mail-password\"\nasks again.")
+		if s.noMail() == "" { // or that tells what it means
+			s.say("No password was given, so the old one is kept.")
+		}
 		return nil
 	}
 	if err := s.secrets.Set(secrets.SMTPPassword, password); err != nil {

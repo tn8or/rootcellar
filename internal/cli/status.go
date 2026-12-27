@@ -50,6 +50,10 @@ func (c *call) status() error {
 		}
 	}
 	c.sayIssues(issues, "")
+	if e := s.state.MailError; e.Text != "" && s.cfg.Alert.MailTo != "" {
+		c.say("\nPROBLEM: a mail could not be sent on %s, so you may not have been told\nabout a problem.\n  What to do: Check the settings for mail in %s, and run\n  \"rootcellar test-mail\". While Rootcellar runs, it keeps trying.\n  Details:\n  %s",
+			e.At.Local().Format(timeFormat), c.dir.Config(), e.Text)
+	}
 	if warning := s.noMail(); warning != "" {
 		c.say("\n%s", warning)
 	}
