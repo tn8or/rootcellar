@@ -126,6 +126,10 @@ func TestTrialDetectsMismatch(t *testing.T) {
 		if want && !strings.Contains(err.Error(), "/f") {
 			t.Errorf("%v does not name the file", err)
 		}
+		var e *restic.Error
+		if want && (!errors.As(err, &e) || !e.WrongData) {
+			t.Errorf("%v does not say that the data is wrong", err)
+		}
 		wantEmpty(t, tmp)
 	}
 }

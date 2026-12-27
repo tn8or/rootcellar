@@ -695,6 +695,19 @@ func TestLocalTargetGone(t *testing.T) {
 			}
 		}
 	}
+	// What was read before it disappeared was wrong.
+	for _, name := range []string{"backup /a", "check 5", "snapshots"} {
+		b := newBench(t, every4h("/a"))
+		if name != "backup /a" {
+			b.succeeded("/a")
+		}
+		b.Cfg.Target.Path = file
+		b.repo.errs[name] = &restic.Error{Kind: restic.Damaged, ExitCode: 1, Message: "wrong", WrongData: true}
+		b.tick(0)
+		if len(b.events) != 1 || b.events[0].Kind != restic.Damaged || !b.State.CleanupPaused {
+			t.Errorf("%s: events %+v, cleanup paused %v", name, b.events, b.State.CleanupPaused)
+		}
+	}
 	for _, target := range []config.Target{{Path: t.TempDir()}, {Host: "h", User: "u", Path: "gone"}} {
 		b := newBench(t, every4h("/a"))
 		b.Cfg.Target = target

@@ -221,10 +221,13 @@ func stopped(ctx context.Context, err error) bool {
 
 // blameTarget returns err as Offline if the target is a folder that is not there
 // now, such as a disk that was unplugged or a share on another network. restic may
-// call that damage.
+// call that damage. Data that was read before and was wrong still is.
 func (p *pass) blameTarget(err error) error {
 	target := p.Cfg.Target
 	if err == nil || target.Host != "" || target.Path == "" {
+		return err
+	}
+	if e := (*restic.Error)(nil); errors.As(err, &e) && e.WrongData {
 		return err
 	}
 	if _, gone := os.ReadDir(target.Path); gone != nil {

@@ -25,9 +25,9 @@ const (
 )
 
 // Trial restores a random file from the newest snapshot of a random folder, and
-// checks it. It runs after a backup, so there must be a snapshot. The file goes to a new folder in tmp, or in the system's temporary
-// folder if tmp is "", and is removed again. pick returns a number from 0 up to,
-// but not including, n.
+// checks it. It runs after a backup, so there must be a snapshot. The file goes to
+// a new folder in tmp, or in the system's temporary folder if tmp is "", and is
+// removed again. pick returns a number from 0 up to, but not including, n.
 //
 // The error is Damaged only if the repository does not give what it should have.
 // Snapshots with nothing to pick are not an error.
@@ -105,14 +105,14 @@ func tryFile(ctx context.Context, r Repo, s restic.Snapshot, file restic.Node, t
 	}
 	defer func() { err = errors.Join(err, os.RemoveAll(dir)) }()
 
-	damaged := func(what string) error {
-		return &restic.Error{Kind: restic.Damaged, ExitCode: -1,
+	damaged := func(wrongData bool, what string) error {
+		return &restic.Error{Kind: restic.Damaged, ExitCode: -1, WrongData: wrongData,
 			Message: fmt.Sprintf("trial restore of %s from snapshot %s: %s", file.Path, s.ID, what)}
 	}
 	target := filepath.Join(dir, "restored")
 	err = r.Restore(ctx, s.ID, file.Path, target)
 	if restic.KindOf(err) == restic.NotInSnapshot {
-		return damaged("the file is listed, but cannot be restored")
+		return damaged(false, "the file is listed, but cannot be restored")
 	}
 	if err != nil {
 		return err
@@ -124,7 +124,7 @@ func tryFile(ctx context.Context, r Repo, s restic.Snapshot, file restic.Node, t
 		return err
 	}
 	if info.Size() != file.Size {
-		return damaged(fmt.Sprintf("got %d bytes instead of %d", info.Size(), file.Size))
+		return damaged(true, fmt.Sprintf("got %d bytes instead of %d", info.Size(), file.Size))
 	}
 	want, ok := hashOriginal(s, file)
 	if !ok {
@@ -135,7 +135,7 @@ func tryFile(ctx context.Context, r Repo, s restic.Snapshot, file restic.Node, t
 		return err
 	}
 	if got != want {
-		return damaged("the content differs from the original, which has not changed")
+		return damaged(true, "the content differs from the original, which has not changed")
 	}
 	return nil
 }

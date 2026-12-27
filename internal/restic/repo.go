@@ -325,6 +325,15 @@ func (r *Repo) Prune(ctx context.Context) error {
 	return r.runUnlocked(ctx, nil, "prune", "--json")
 }
 
+// These match what check says about one pack file of the repository.
+var (
+	missingPack = regexp.MustCompile(`^pack [0-9a-f]{64}: does not exist\n?$`)
+	cutOffPack  = regexp.MustCompile(`^pack [0-9a-f]{64}: unexpected file size: `)
+	wrongPack   = regexp.MustCompile(`^pack [0-9a-f]{64} contains [0-9]+ errors: `)
+	// partialPack is a wrongPack that only says that the reading was cut short.
+	partialPack = regexp.MustCompile(`^pack [0-9a-f]{64} contains 1 errors: \[partial download error: `)
+)
+
 // Check looks for damage. It reads readPercent of the data; with 0 it only
 // checks that the files are there and fit together.
 func (r *Repo) Check(ctx context.Context, readPercent int) error {
@@ -332,22 +341,31 @@ func (r *Repo) Check(ctx context.Context, readPercent int) error {
 	if readPercent > 0 {
 		args = append(args, "--read-data-subset="+strconv.Itoa(readPercent)+"%")
 	}
-	var dropped, full, damaged bool
+	var dropped, full, missing, listFailed, cutOff, wrong bool
 	err := r.runUnlocked(ctx, func(m message) {
 		// Other messages quote file names.
 		dropped = dropped || strings.HasPrefix(m.Text, "Load(<") && strings.Contains(m.Text, " failed: ssh command exited")
 		full = full || strings.HasPrefix(m.Text, "Load(<") && r.R.localFull(m.Text)
-		damaged = damaged || strings.Contains(quoted.ReplaceAllString(m.Text, ""), "ciphertext verification failed")
+		missing = missing || missingPack.MatchString(m.Text)
+		listFailed = listFailed || strings.HasPrefix(m.Text, "List(data) failed: ")
+		cutOff = cutOff || cutOffPack.MatchString(m.Text)
+		wrong = wrong || strings.Contains(quoted.ReplaceAllString(m.Text, ""), wrongText) ||
+			wrongPack.MatchString(m.Text) && !partialPack.MatchString(m.Text)
 	}, args...)
 	// restic also calls files damaged that it could not fetch or put in its cache.
 	var e *Error
-	if errors.As(err, &e) && e.Kind == Damaged && !damaged {
-		if full {
-			return &Error{Kind: LocalDiskFull, ExitCode: e.ExitCode, Message: "no room for restic's cache on this machine's disk"}
-		}
-		if dropped {
-			return &Error{Kind: Offline, ExitCode: e.ExitCode, Message: "the connection was lost during the check"}
-		}
+	if !errors.As(err, &e) || e.Kind != Damaged {
+		return err
+	}
+	e.WrongData = wrong
+	switch {
+	// When the list of packs was cut short, the rest of them seem to be missing.
+	case wrong, cutOff, missing && !listFailed:
+		return err
+	case full:
+		return &Error{Kind: LocalDiskFull, ExitCode: e.ExitCode, Message: "no room for restic's cache on this machine's disk"}
+	case dropped:
+		return &Error{Kind: Offline, ExitCode: e.ExitCode, Message: "the connection was lost during the check"}
 	}
 	return err
 }
@@ -479,7 +497,8 @@ func (r *Repo) Restore(ctx context.Context, snapshotID, item, targetDir string) 
 	}, append(args, "--", snapshotID+":"+parent)...)
 	var e *Error
 	if errors.As(err, &e) && e.ExitCode == 1 && e.Kind != Interrupted && fileKind != Unknown {
-		return &Error{Kind: fileKind, ExitCode: e.ExitCode, Message: e.Message + "\n" + fileMessage}
+		return &Error{Kind: fileKind, ExitCode: e.ExitCode, Message: e.Message + "\n" + fileMessage,
+			WrongData: strings.Contains(reason(fileMessage), wrongText)}
 	}
 	if err == nil && restored == 0 {
 		return notReported(NotInSnapshot, "%s is not in the snapshot", item)

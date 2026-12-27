@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -308,5 +309,49 @@ func TestLoad(t *testing.T) {
 	}
 	if _, err := Load(path + ".missing"); err == nil {
 		t.Error("no error for a missing file")
+	}
+}
+
+func TestHomeFolder(t *testing.T) {
+	home := t.TempDir()
+	paths := map[string]string{
+		"~":      home, // which YAML reads as null
+		"'~'":    home,
+		"~/":     home,
+		"~/a b":  filepath.Join(home, "a b"),
+		`'~\a'`:  "",
+		"~other": "",
+		"null":   "",
+		"''":     "",
+		"[~]":    "",
+	}
+	if runtime.GOOS == "windows" {
+		paths[`'~\'`] = home
+		paths[`~\`] = home
+		paths[`'~\a'`] = filepath.Join(home, "a")
+		paths[`~\a\b`] = filepath.Join(home, "a", "b")
+	}
+	for in, want := range paths {
+		c, err := Parse([]byte("target: sftp://u@h/b\nfolders: [{path: "+in+"}]\n"), home)
+		if want == "" {
+			if err == nil {
+				t.Errorf("%s: got %q, want an error", in, c.Folders[0].Path)
+			}
+		} else if err != nil || c.Folders[0].Path != want {
+			t.Errorf("%s: got %+v, error %v, want %q", in, c, err, want)
+		}
+	}
+	if _, err := Parse([]byte("target: sftp://u@h/b\nfolders: [{every: 4h}]\n"), home); err == nil {
+		t.Error("a folder without a path was accepted")
+	}
+
+	// "~" is a file name in a rule. As the home folder it would leave out everything.
+	c := mustParse(t, "target: sftp://u@h/b\nexclude: ['~']\nfolders: [{path: '~', exclude: ['~\\a']}]\n", home)
+	want := []string{"~", `~\a`}
+	if runtime.GOOS == "windows" {
+		want[1] = filepath.Join(home, "a")
+	}
+	if got := c.ExcludesFor(c.Folders[0]); !slices.Equal(got, want) {
+		t.Errorf("rules %q, want %q", got, want)
 	}
 }

@@ -43,6 +43,9 @@ type Error struct {
 	Kind     Kind
 	ExitCode int // -1 if restic did not start, was killed or did not report the failure
 	Message  string
+	// WrongData is set on Damaged if data was read from the target and was wrong. Other
+	// damage may also be a target that has disappeared.
+	WrongData bool
 }
 
 func (e *Error) Error() string {
@@ -66,6 +69,9 @@ var exitCodeKinds = map[int]Kind{
 	130: Interrupted,
 }
 
+// wrongText is what restic says when it has read data that is wrong.
+const wrongText = "ciphertext verification failed"
+
 // textKinds is searched in order; the first match wins.
 var textKinds = []struct {
 	kind  Kind
@@ -77,7 +83,7 @@ var textKinds = []struct {
 	{Offline, []string{"connection refused", "could not resolve hostname", "timed out", "no route to host",
 		"network is unreachable", "connection lost", "connection reset"}},
 	{SourceMissing, []string{"all source directories/files do not exist"}},
-	{Damaged, []string{"repository contains errors", "ciphertext verification failed", "invalid data returned",
+	{Damaged, []string{"repository contains errors", wrongText, "invalid data returned",
 		"file is too short", "unknown blob ", "not found in repository"}},
 }
 
@@ -149,6 +155,7 @@ func classify(exitCode int, stdout, stderr string, localFull func(string) bool) 
 	} {
 		if kind := textKind(text.reasons); kind != Unknown {
 			e.Kind = kind
+			e.WrongData = kind == Damaged && strings.Contains(strings.ToLower(text.reasons), wrongText)
 			if kind == TargetFull && localFull(text.whole) {
 				e.Kind = LocalDiskFull
 			}

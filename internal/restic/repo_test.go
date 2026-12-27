@@ -934,8 +934,14 @@ func TestCheckFindsDamage(t *testing.T) {
 	if err := r.Check(t.Context(), 0); err != nil {
 		t.Errorf("a check that reads no data: %v", err)
 	}
-	wantError(t, r.Check(t.Context(), 100), Damaged)
-	wantError(t, r.Restore(t.Context(), id, "", filepath.Join(t.TempDir(), "out")), Damaged)
+	for name, err := range map[string]error{
+		"Check":   r.Check(t.Context(), 100),
+		"Restore": r.Restore(t.Context(), id, "", filepath.Join(t.TempDir(), "out")),
+	} {
+		if e := wantError(t, err, Damaged); !e.WrongData {
+			t.Errorf("%s does not say that the data is wrong", name)
+		}
+	}
 }
 
 // A pack file that is gone or cut off is damage, but not if the whole target is
@@ -1117,6 +1123,54 @@ func TestCheckWhenConnectionDrops(t *testing.T) {
 	for mode, want := range map[string]Kind{"check-dropped": Offline, "check-dropped-name": Offline, "check-dropped-damaged": Damaged} {
 		t.Run(mode, func(t *testing.T) {
 			wantError(t, (&Repo{R: fakeRunner(t, mode)}).Check(t.Context(), 100), want)
+		})
+	}
+}
+
+// The lines are from restic, with a disk that was full for a while, or an SFTP
+// server that died while restic listed the packs or read one.
+func TestCheckTellsDamageFromTrouble(t *testing.T) {
+	const pack = "pack " + fakeSnapshot
+	cache := filepath.Join(t.TempDir(), "cache")
+	full := "Load(<index/2da4b5ccde>, 0, 0) returned error, retrying after 1.1s: Copy: write " +
+		filepath.Join(cache, "tmp-1") + ": no space left on device\n"
+	const (
+		dropped    = "Load(<data/3ab1888e0b>, 0, 0) failed: ssh command exited: exit status 255\n"
+		listFailed = "List(data) failed: ssh command exited: exit status 255\nssh command exited: exit status 255\n"
+		missing    = pack + ": does not exist\n"
+		cutOff     = pack + ": unexpected file size: got 5000000, expected 12864889\n"
+		wrong      = pack + " contains 2 errors: [blob 1: hash mismatch unexpected pack id 2]\n"
+		partial    = pack + " contains 1 errors: [partial download error: connection lost]\n"
+	)
+	for name, tc := range map[string]struct {
+		lines     string
+		want      Kind
+		wrongData bool
+	}{
+		"full":                     {full, LocalDiskFull, false},
+		"full, missing pack":       {full + missing, Damaged, false},
+		"full, cut off pack":       {full + cutOff, Damaged, false},
+		"full, wrong data":         {full + wrong, Damaged, true},
+		"dropped":                  {dropped, Offline, false},
+		"dropped, missing pack":    {missing + dropped, Damaged, false},
+		"dropped, cut off pack":    {cutOff + dropped, Damaged, false},
+		"dropped, wrong data":      {wrong + dropped, Damaged, true},
+		"dropped in the list":      {listFailed + missing + dropped, Offline, false},
+		"the same, cut off pack":   {listFailed + missing + cutOff + dropped, Damaged, false},
+		"dropped in a pack":        {partial + dropped, Offline, false},
+		"wrong second attempt":     {"check successful on second attempt, original error " + wrong + dropped, Offline, false},
+		"file name like a message": {"  file \"" + strings.TrimSpace(missing) + "\"\n" + dropped, Offline, false},
+		"missing pack":             {missing, Damaged, false},
+		"wrong data":               {wrong, Damaged, true},
+		"ciphertext":               {"error: decrypting blob failed: ciphertext verification failed\n", Damaged, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("ROOTCELLAR_FAKE_LOG", tc.lines)
+			r := &Repo{R: fakeRunner(t, "check-lines")}
+			r.R.CacheDir = cache
+			if e := wantError(t, r.Check(t.Context(), 5), tc.want); e.WrongData != tc.wrongData {
+				t.Errorf("wrong data: %v, want %v", e.WrongData, tc.wrongData)
+			}
 		})
 	}
 }

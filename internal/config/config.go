@@ -76,9 +76,9 @@ type file struct {
 		KeepMonthly *int   `yaml:"keep_monthly"`
 	} `yaml:"retention"`
 	Folders []struct {
-		Path    string   `yaml:"path"`
-		Every   string   `yaml:"every"`
-		Exclude []string `yaml:"exclude"`
+		Path    yaml.Node `yaml:"path"`
+		Every   string    `yaml:"every"`
+		Exclude []string  `yaml:"exclude"`
 	} `yaml:"folders"`
 	Alert struct {
 		NoSuccessFor string `yaml:"no_success_for"`
@@ -107,7 +107,8 @@ func Load(path string) (*Config, error) {
 	return c, nil
 }
 
-// Parse validates the configuration in b. A leading "~/" in a path means home.
+// Parse validates the configuration in b. A leading "~/" in a path means home, and
+// so does "~" as the path of a folder.
 func Parse(b []byte, home string) (*Config, error) {
 	var f file
 	dec := yaml.NewDecoder(bytes.NewReader(b))
@@ -155,13 +156,20 @@ func Parse(b []byte, home string) (*Config, error) {
 	}
 	seen := make(map[string]bool)
 	for i, in := range f.Folders {
-		path := expandHome(in.Path, home)
+		given, err := folderPath(in.Path)
+		if err != nil {
+			return nil, fmt.Errorf("folders[%d].path: %w", i, err)
+		}
+		path := expandHome(given, home)
+		if given == "~" {
+			path = home
+		}
 		if !filepath.IsAbs(path) {
-			return nil, fmt.Errorf("folders[%d].path: %q is not an absolute path", i, in.Path)
+			return nil, fmt.Errorf("folders[%d].path: %q is not an absolute path", i, given)
 		}
 		path = filepath.Clean(path)
 		if seen[path] {
-			return nil, fmt.Errorf("folders[%d].path: %q is listed twice", i, in.Path)
+			return nil, fmt.Errorf("folders[%d].path: %q is listed twice", i, given)
 		}
 		seen[path] = true
 
@@ -293,10 +301,24 @@ func parseDuration(s string, def time.Duration) (time.Duration, error) {
 	return d, nil
 }
 
-// expandHome replaces a leading "~/" with home.
+// folderPath returns the path of a folder as it is written. A bare ~ is null in
+// YAML, but here it is meant as the home folder.
+func folderPath(n yaml.Node) (path string, err error) {
+	if n.Kind == yaml.ScalarNode && n.Value == "~" {
+		return "~", nil
+	}
+	if n.IsZero() {
+		return "", nil
+	}
+	err = n.Decode(&path)
+	return path, err
+}
+
+// expandHome replaces a leading "~/", or "~\" on Windows, with home. It leaves a
+// bare "~", which is a file name in an exclude rule.
 func expandHome(path, home string) string {
-	if rest, ok := strings.CutPrefix(path, "~/"); ok {
-		return filepath.Join(home, rest)
+	if len(path) >= 2 && path[0] == '~' && os.IsPathSeparator(path[1]) {
+		return filepath.Join(home, path[2:])
 	}
 	return path
 }

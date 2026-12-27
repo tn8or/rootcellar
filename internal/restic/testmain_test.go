@@ -3,6 +3,7 @@
 package restic
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -213,6 +214,17 @@ func fake(mode string) int {
 	case "root-files", "root-folders", "root-empty", "root-empty-kept", "root-empty-stuck",
 		"root-empty-unlisted", "root-empty-other", "root-list-fails":
 		return fakeRootError(mode)
+	case "check-lines":
+		// Reports the lines in ROOTCELLAR_FAKE_LOG as check does.
+		for line := range strings.Lines(os.Getenv("ROOTCELLAR_FAKE_LOG")) {
+			b, err := json.Marshal(map[string]string{"message_type": "error", "message": line})
+			if err != nil {
+				return 2
+			}
+			fmt.Fprintln(os.Stderr, string(b))
+		}
+		fmt.Fprintln(os.Stderr, `{"message_type":"exit_error","code":1,"message":"Fatal: repository contains errors"}`)
+		return 1
 	case "check-dropped", "check-dropped-name", "check-dropped-damaged":
 		if mode == "check-dropped-name" {
 			fmt.Fprintln(os.Stderr, `{"message_type":"error","message":"  tree 1: file \"a \\\"ciphertext verification failed\" blob 2 not found in index\n"}`)

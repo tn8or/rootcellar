@@ -82,6 +82,19 @@ func TestClassify(t *testing.T) {
 	}
 }
 
+func TestClassifyWrongData(t *testing.T) {
+	for message, want := range map[string]bool{
+		"Fatal: ciphertext verification failed":                               true,
+		"Fatal: repository contains errors":                                   false,
+		"Fatal: LoadRaw(<key/c14e767d35>): invalid data returned":             false,
+		`Fatal: "ciphertext verification failed": repository contains errors`: false,
+	} {
+		if e := Classify(1, "", exitError(1, message)); e.Kind != Damaged || e.WrongData != want {
+			t.Errorf("%q: kind %d, wrong data %v, want %v", message, e.Kind, e.WrongData, want)
+		}
+	}
+}
+
 func TestClassifySuccess(t *testing.T) {
 	if err := Classify(0, "", "connection lost"); err != nil {
 		t.Errorf("got %v, want nil", err)
