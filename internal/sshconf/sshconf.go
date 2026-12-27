@@ -6,6 +6,7 @@ package sshconf
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -58,7 +59,10 @@ var hostKeyTypes = []struct {
 }
 
 // Files are the SSH files in the folder Dir.
-type Files struct{ Dir string }
+type Files struct {
+	Dir string
+	Log string // the name of the log file; empty means the usual one
+}
 
 // EnsureKey makes a key pair if there is none, and returns the public key as a
 // line for authorized_keys.
@@ -168,29 +172,50 @@ func (f Files) WriteConfig(t config.Target) error {
   ServerAliveCountMax 4
 `, hostAlias, escapePercent(strings.ToLower(t.Host)), t.Port, t.User,
 		configPath(f.path(keyFile)), configPath(f.path(knownHostsFile)), strings.Join(algorithms, ","))
+	// The same file is left alone, as another copy of the program may be using it.
+	if old, err := os.ReadFile(f.path(configFile)); err == nil && string(old) == conf {
+		return nil
+	}
 	return f.write(configFile, []byte(conf))
+}
+
+// PinnedKey returns the key that Pin was given for the server, or nil if there is
+// none.
+func (f Files) PinnedKey(host string, port int) (ssh.PublicKey, error) {
+	b, err := os.ReadFile(f.path(knownHostsFile))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	} else if err != nil {
+		return nil, err
+	}
+	name := knownHost(host, port)
+	for line := range bytes.Lines(b) {
+		if keyLine, ok := bytes.CutPrefix(line, []byte(name+" ")); ok {
+			key, _, _, _, err := ssh.ParseAuthorizedKey(keyLine)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", f.path(knownHostsFile), err)
+			}
+			return key, nil
+		}
+	}
+	return nil, nil
 }
 
 // pinnedAlgorithms returns the algorithms for the pinned key of the server.
 func (f Files) pinnedAlgorithms(host string, port int) ([]string, error) {
-	b, err := os.ReadFile(f.path(knownHostsFile))
+	key, err := f.PinnedKey(host, port)
 	if err != nil {
 		return nil, err
 	}
-	name := knownHost(host, port)
-	for line := range strings.Lines(string(b)) {
-		fields := strings.Fields(line)
-		if len(fields) < 3 || fields[0] != name {
-			continue
-		}
-		for _, t := range hostKeyTypes {
-			if t.keyType == fields[1] {
-				return t.algorithms, nil
-			}
-		}
-		return nil, fmt.Errorf("host key of type %s is not supported", fields[1])
+	if key == nil {
+		return nil, fmt.Errorf("no host key is pinned for %s", knownHost(host, port))
 	}
-	return nil, fmt.Errorf("no host key is pinned for %s", name)
+	for _, t := range hostKeyTypes {
+		if t.keyType == key.Type() {
+			return t.algorithms, nil
+		}
+	}
+	return nil, fmt.Errorf("host key of type %s is not supported", key.Type())
 }
 
 // ResticArgs returns the options that make restic use our ssh_config, and ssh
@@ -207,7 +232,7 @@ func (f Files) ResticArgs() []string {
 
 // LogPath returns the file that ssh writes its messages to, for restic.Runner.
 func (f Files) LogPath() string {
-	return f.path(logFile)
+	return f.path(cmp.Or(f.Log, logFile))
 }
 
 // RepoURL returns the restic repository for t. A path on an SFTP server stays

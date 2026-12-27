@@ -4,12 +4,6 @@ package sshconf
 
 import (
 	"context"
-	"crypto"
-	"crypto/ecdsa"
-	"crypto/ed25519"
-	"crypto/elliptic"
-	"crypto/rand"
-	"crypto/rsa"
 	"encoding/csv"
 	"errors"
 	"net"
@@ -24,29 +18,12 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/tn8or/rootcellar/internal/config"
+	"github.com/tn8or/rootcellar/internal/sshtest"
 )
-
-func newKey(t *testing.T, kind string) crypto.PrivateKey {
-	t.Helper()
-	var key crypto.PrivateKey
-	var err error
-	switch kind {
-	case "ed25519":
-		_, key, err = ed25519.GenerateKey(rand.Reader)
-	case "ecdsa":
-		key, err = ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	case "rsa":
-		key, err = rsa.GenerateKey(rand.Reader, 2048)
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
-	return key
-}
 
 func newSigner(t *testing.T, kind string) ssh.Signer {
 	t.Helper()
-	signer, err := ssh.NewSignerFromKey(newKey(t, kind))
+	signer, err := ssh.NewSignerFromKey(sshtest.NewKey(t, kind))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -312,5 +289,62 @@ func TestRepoURL(t *testing.T) {
 		if got := RepoURL(target); got != want {
 			t.Errorf("got %q, want %q", got, want)
 		}
+	}
+}
+
+func TestPinnedKey(t *testing.T) {
+	f := Files{Dir: t.TempDir()}
+	if key, err := f.PinnedKey("example.com", 23); key != nil || err != nil {
+		t.Errorf("before: %v, %v", key, err)
+	}
+	want := newSigner(t, "rsa").PublicKey()
+	for port, key := range map[int]ssh.PublicKey{22: newSigner(t, "ed25519").PublicKey(), 23: want} {
+		if err := f.Pin("example.com", port, key); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := f.PinnedKey("Example.com", 23)
+	if err != nil || got == nil || ssh.FingerprintSHA256(got) != ssh.FingerprintSHA256(want) {
+		t.Errorf("got %v, %v", got, err)
+	}
+}
+
+// Another copy of the program may be reading the file.
+func TestWriteConfigLeavesSameFile(t *testing.T) {
+	f := Files{Dir: t.TempDir()}
+	target := config.Target{User: "u12345", Host: "example.com", Port: 23, Path: "backup"}
+	if err := f.Pin(target.Host, target.Port, newSigner(t, "ed25519").PublicKey()); err != nil {
+		t.Fatal(err)
+	}
+	write := func() os.FileInfo {
+		t.Helper()
+		if err := f.WriteConfig(target); err != nil {
+			t.Fatal(err)
+		}
+		info, err := os.Stat(f.path(configFile))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return info
+	}
+	first := write()
+	if !os.SameFile(first, write()) {
+		t.Error("the file was replaced by the same content")
+	}
+	target.User = "u12345-sub1"
+	write()
+	if !strings.Contains(read(t, f.path(configFile)), "User u12345-sub1\n") {
+		t.Error("the file was not replaced by other content")
+	}
+}
+
+func TestOwnLog(t *testing.T) {
+	dir := t.TempDir()
+	usual, own := Files{Dir: dir}, Files{Dir: dir, Log: "ssh-1.log"}
+	if usual.LogPath() == own.LogPath() || filepath.Base(own.LogPath()) != "ssh-1.log" {
+		t.Errorf("logs %s and %s", usual.LogPath(), own.LogPath())
+	}
+	if args := strings.Join(own.ResticArgs(), " "); !strings.Contains(args, "/ssh-1.log") {
+		t.Errorf("arguments %s", args)
 	}
 }
