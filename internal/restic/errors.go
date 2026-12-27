@@ -26,6 +26,7 @@ const (
 	Locked
 	SourceMissing
 	SourceUnreadable
+	SourceExcluded // the exclude rules leave out everything in the folder
 	Damaged
 	Interrupted
 )
@@ -35,7 +36,7 @@ const sshLimit = 1 << 10
 // Error is a failed restic run.
 type Error struct {
 	Kind     Kind
-	ExitCode int // -1 if restic did not start or was killed
+	ExitCode int // -1 if restic did not start, was killed or did not report the failure
 	Message  string
 }
 

@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -26,6 +27,43 @@ func TestMain(m *testing.M) {
 	}
 	resticBin = os.Getenv("RESTIC_BIN")
 	os.Exit(m.Run())
+}
+
+const fakeSnapshot = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+// fakeRootError is a restic that reports an error on the folder itself. mode
+// says what it saved, and whether the snapshot can be removed.
+func fakeRootError(mode string) int {
+	args := os.Args[1:]
+	switch args[0] {
+	case "backup":
+		folder := args[len(args)-1]
+		files := 0
+		if mode == "root-files" {
+			files = 3
+		}
+		fmt.Fprintf(os.Stderr, `{"message_type":"error","error":{"message":"incomplete metadata"},"during":"archival","item":%q}`+"\n", folder)
+		fmt.Printf(`{"message_type":"summary","total_files_processed":%d,"snapshot_id":%q}`+"\n", files, fakeSnapshot)
+		return 3
+	case "ls":
+		fmt.Println(`{"message_type":"node","type":"dir","path":"/a"}`)
+		if mode == "root-folders" {
+			fmt.Printf(`{"message_type":"node","type":"dir","path":%q}`+"\n", strings.Repeat("/a", 50))
+		}
+	case "forget":
+		if !slices.Equal(args, []string{"forget", "--json", "--", fakeSnapshot}) || mode == "root-empty-stuck" {
+			return 1
+		}
+	case "snapshots":
+		if mode == "root-empty-kept" {
+			fmt.Printf(`[{"id":%q}]`+"\n", fakeSnapshot)
+		} else {
+			fmt.Println("[]")
+		}
+	default:
+		return 1
+	}
+	return 0
 }
 
 func fake(mode string) int {
@@ -71,6 +109,13 @@ func fake(mode string) int {
 	case "stdout-exit-error":
 		fmt.Println(`{"message_type":"exit_error","code":1,"message":"Fatal: repository contains errors"}`)
 		return 1
+	case "log-args":
+		f, err := os.OpenFile(os.Getenv("ROOTCELLAR_FAKE_LOG"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+		if err != nil {
+			return 1
+		}
+		defer f.Close()
+		fmt.Fprintln(f, strings.Join(os.Args[1:], " "))
 	case "add-key":
 		// Fails unless the password is in a private file and not an argument.
 		var file string
@@ -105,7 +150,12 @@ func fake(mode string) int {
 		fmt.Fprintln(os.Stderr, `{"message_type":"error","error":{"message":"open /x/ciphertext verification failed/no space left on device: permission denied"},"during":"restore","item":"/ciphertext verification failed/no space left on device"}`)
 		fmt.Fprintln(os.Stderr, `{"message_type":"exit_error","code":1,"message":"Fatal: There were 1 errors"}`)
 		return 1
-	case "check-dropped", "check-dropped-damaged":
+	case "root-files", "root-folders", "root-empty", "root-empty-kept", "root-empty-stuck":
+		return fakeRootError(mode)
+	case "check-dropped", "check-dropped-name", "check-dropped-damaged":
+		if mode == "check-dropped-name" {
+			fmt.Fprintln(os.Stderr, `{"message_type":"error","message":"  tree 1: file \"a \\\"ciphertext verification failed\" blob 2 not found in index\n"}`)
+		}
 		if mode == "check-dropped-damaged" {
 			fmt.Fprintln(os.Stderr, `{"message_type":"error","message":"pack 1 contains 1 errors: [blob 2: decrypting blob <data/2> from pack 1 failed: ciphertext verification failed]\n"}`)
 		}

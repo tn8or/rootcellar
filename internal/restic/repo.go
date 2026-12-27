@@ -12,6 +12,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
@@ -76,10 +77,11 @@ type message struct {
 	Item   string `json:"item"`
 
 	// summary of a backup
-	SnapshotID   string `json:"snapshot_id"`
-	FilesNew     int    `json:"files_new"`
-	FilesChanged int    `json:"files_changed"`
-	BytesAdded   int64  `json:"data_added_packed"`
+	SnapshotID     string `json:"snapshot_id"`
+	FilesProcessed int    `json:"total_files_processed"` // new, changed and unchanged
+	FilesNew       int    `json:"files_new"`
+	FilesChanged   int    `json:"files_changed"`
+	BytesAdded     int64  `json:"data_added_packed"`
 
 	// summary of a restore
 	TotalFiles int `json:"total_files"`
@@ -95,21 +97,21 @@ func (r *Repo) Open(ctx context.Context) error {
 	return r.R.Run(ctx, nil, "cat", "--json", "config")
 }
 
-// Backup saves a snapshot of folder. Files that cannot be read are listed in the
-// result and are not an error, but folder itself is. excludes are restic
-// patterns; one with a full path must use the path that resolve returns.
+// Backup saves a snapshot of folder. What could not be read is listed in the
+// result and is not an error, unless nothing in the folder was saved. excludes
+// are restic patterns; one with a full path must use the path that resolve
+// returns.
 func (r *Repo) Backup(ctx context.Context, folder string, excludes []string) (BackupResult, error) {
 	if err := r.needMachine(); err != nil {
 		return BackupResult{}, err
 	}
-	if _, err := os.Stat(folder); errors.Is(err, fs.ErrNotExist) {
-		return BackupResult{}, notRun(SourceMissing, "%v", err)
-	} else if err != nil {
-		return BackupResult{}, notRun(SourceUnreadable, "%v", err)
+	entries, unread := readFolder(folder)
+	if unread != nil {
+		return BackupResult{}, unread
 	}
 	folder, err := resolve(folder)
 	if err != nil {
-		return BackupResult{}, notRun(SourceUnreadable, "%v", err)
+		return BackupResult{}, notReported(SourceUnreadable, "%v", err)
 	}
 
 	args := []string{"backup", "--json", "--host=" + r.Machine}
@@ -124,31 +126,110 @@ func (r *Repo) Backup(ctx context.Context, folder string, excludes []string) (Ba
 	}
 
 	var res BackupResult
-	var rootError string
+	files := 0
 	err = r.run(ctx, func(m message) {
 		switch {
 		case m.Type == "summary":
 			res.SnapshotID, res.BytesAdded = m.SnapshotID, m.BytesAdded
 			res.FilesNew, res.FilesChanged = m.FilesNew, m.FilesChanged
+			files = m.FilesProcessed
 		// The same errors also come during "scan".
 		case m.Type == "error" && m.During == "archival":
 			res.Unreadable = append(res.Unreadable, FileError{m.Item, m.Error.Message})
-			if samePath(m.Item, folder) {
-				rootError = m.Error.Message
-			}
 		}
 	}, append(args, "--", folder)...)
 
 	var e *Error
-	switch {
-	case errors.As(err, &e) && (e.ExitCode != 3 || e.Kind == Interrupted):
+	if errors.As(err, &e) && (e.ExitCode != 3 || e.Kind == Interrupted) {
 		return BackupResult{}, err
-	case rootError != "":
-		return res, &Error{Kind: SourceUnreadable, ExitCode: 3, Message: rootError}
-	case res.SnapshotID == "":
-		return BackupResult{}, notRun(Unknown, "backup reported no snapshot")
 	}
-	return res, nil
+	if res.SnapshotID == "" {
+		return BackupResult{}, notReported(Unknown, "backup reported no snapshot")
+	}
+	if files > 0 || len(entries) == 0 {
+		return res, nil
+	}
+
+	// Without files, the snapshot may still hold folders.
+	nodes, err := r.List(ctx, res.SnapshotID)
+	if err != nil {
+		return BackupResult{}, err
+	}
+	if slices.ContainsFunc(nodes, func(n Node) bool { return strings.Count(n.Path, "/") > snapshotDepth(folder) }) {
+		return res, nil
+	}
+	cause := whyEmpty(folder, res.Unreadable)
+	if cause == nil {
+		return res, nil
+	}
+	if err := r.removeSnapshot(ctx, res.SnapshotID); err != nil {
+		cause.Message += fmt.Sprintf("; the empty snapshot %s could not be removed: %v", res.SnapshotID, err)
+	}
+	return BackupResult{Unreadable: res.Unreadable}, cause
+}
+
+// readFolder returns what is in folder.
+func readFolder(folder string) ([]os.DirEntry, *Error) {
+	entries, err := os.ReadDir(folder)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, notReported(SourceMissing, "%v", err)
+	} else if err != nil {
+		return nil, notReported(SourceUnreadable, "%v", err)
+	}
+	return entries, nil
+}
+
+// whyEmpty says why nothing in folder was saved, or returns nil if the folder
+// has become empty.
+func whyEmpty(folder string, unreadable []FileError) *Error {
+	entries, err := readFolder(folder)
+	if err != nil {
+		return err
+	}
+	if len(entries) == 0 {
+		return nil
+	}
+	if len(unreadable) == 0 {
+		return notReported(SourceExcluded, "nothing in %s was saved: an exclude rule leaves out everything in the folder, or matches the folder or one above it", folder)
+	}
+	first := unreadable[0]
+	if i := slices.IndexFunc(unreadable, func(f FileError) bool { return samePath(f.Path, folder) }); i >= 0 {
+		first = unreadable[i]
+	}
+	return notReported(SourceUnreadable, "nothing in %s was saved: %s", folder, first.Message)
+}
+
+// snapshotDepth is the number of path elements that folder has in a snapshot,
+// where the volume on Windows is one element.
+func snapshotDepth(folder string) int {
+	volume := filepath.VolumeName(folder)
+	depth := 0
+	if volume != "" {
+		depth++
+	}
+	if rest := strings.Trim(filepath.ToSlash(folder[len(volume):]), "/"); rest != "" {
+		depth += strings.Count(rest, "/") + 1
+	}
+	return depth
+}
+
+// removeSnapshot removes one snapshot, given its full ID.
+func (r *Repo) removeSnapshot(ctx context.Context, id string) error {
+	if len(id) != 64 {
+		return fmt.Errorf("%q is not a full snapshot ID", id)
+	}
+	if err := r.runUnlocked(ctx, nil, "forget", "--json", "--", id); err != nil {
+		return err
+	}
+	// restic also succeeds if it did not find or could not remove the snapshot.
+	left, err := r.Snapshots(ctx, "")
+	if err != nil {
+		return err
+	}
+	if slices.ContainsFunc(left, func(s Snapshot) bool { return s.ID == id }) {
+		return errors.New("it is still there")
+	}
+	return nil
 }
 
 // Snapshots returns this machine's snapshots of folder, or of every folder if it
@@ -175,21 +256,25 @@ func (r *Repo) Snapshots(ctx context.Context, folder string) ([]Snapshot, error)
 	return all, nil
 }
 
-// Forget removes this machine's old snapshots. It keeps all from keepAllDays and
-// one a month from the keepMonthly months before that, counted from the newest
-// snapshot of each folder.
+// Forget removes this machine's old snapshots. For each folder it keeps all from
+// the keepAllDays before the newest snapshot, and one a month from at least the
+// keepMonthly months before that. Only months with snapshots count, so a long
+// pause or a clock that was wrong once does not remove the whole history.
 func (r *Repo) Forget(ctx context.Context, keepAllDays, keepMonthly int) error {
 	if err := r.needMachine(); err != nil {
 		return err
 	}
-	return r.runUnlocked(ctx, "forget", "--json", "--host="+r.Machine, "--group-by=host,paths",
+	// restic also counts the months that keepAllDays covers, with a part of a
+	// month at either end.
+	covered := (keepAllDays+29)/30 + 1
+	return r.runUnlocked(ctx, nil, "forget", "--json", "--host="+r.Machine, "--group-by=host,paths",
 		fmt.Sprintf("--keep-within=%dd", keepAllDays),
-		fmt.Sprintf("--keep-within-monthly=%dm%dd", keepMonthly, keepAllDays))
+		fmt.Sprintf("--keep-monthly=%d", keepMonthly+covered))
 }
 
 // Prune frees the space that no snapshot uses.
 func (r *Repo) Prune(ctx context.Context) error {
-	return r.runUnlocked(ctx, "prune", "--json")
+	return r.runUnlocked(ctx, nil, "prune", "--json")
 }
 
 // Check looks for damage. It reads readPercent of the data; with 0 it only
@@ -200,9 +285,10 @@ func (r *Repo) Check(ctx context.Context, readPercent int) error {
 		args = append(args, "--read-data-subset="+strconv.Itoa(readPercent)+"%")
 	}
 	var dropped, damaged bool
-	err := r.run(ctx, func(m message) {
-		dropped = dropped || strings.Contains(m.Text, "ssh command exited")
-		damaged = damaged || strings.Contains(m.Text, "ciphertext verification failed")
+	err := r.runUnlocked(ctx, func(m message) {
+		// Other messages quote file names.
+		dropped = dropped || strings.HasPrefix(m.Text, "Load(<") && strings.Contains(m.Text, " failed: ssh command exited")
+		damaged = damaged || strings.Contains(quoted.ReplaceAllString(m.Text, ""), "ciphertext verification failed")
 	}, args...)
 	// restic also calls files damaged that it could not fetch.
 	var e *Error
@@ -239,12 +325,15 @@ func (r *Repo) Keys(ctx context.Context) ([]Key, error) {
 
 // RemoveKey removes a key. restic refuses to remove the one in use.
 func (r *Repo) RemoveKey(ctx context.Context, id string) error {
-	return r.R.Run(ctx, nil, "key", "remove", "--json", "--", id)
+	return r.runUnlocked(ctx, nil, "key", "remove", "--json", "--", id)
 }
 
 // List returns everything in a snapshot, including the folders above the one
 // that was backed up.
 func (r *Repo) List(ctx context.Context, snapshotID string) ([]Node, error) {
+	if err := checkSnapshotID(snapshotID); err != nil {
+		return nil, err
+	}
 	var nodes []Node
 	var bad error
 	err := r.R.Run(ctx, func(line []byte) {
@@ -264,6 +353,17 @@ func (r *Repo) List(ctx context.Context, snapshotID string) ([]Node, error) {
 	return nodes, nil
 }
 
+var snapshotIDs = regexp.MustCompile(`^[0-9a-f]{8,64}$`)
+
+// checkSnapshotID refuses what restic would read as another snapshot, such as
+// "latest", which may belong to another folder.
+func checkSnapshotID(id string) error {
+	if !snapshotIDs.MatchString(id) {
+		return fmt.Errorf("%q is not a snapshot ID", id)
+	}
+	return nil
+}
+
 // escapePattern makes restic take a file name literally in a pattern. Windows
 // has no escape character, and no backslash in names.
 var escapePattern = func() *strings.Replacer {
@@ -278,6 +378,9 @@ var escapePattern = func() *strings.Replacer {
 // targetDir, under its own name, and verifies the content. The path "" or "/"
 // means the whole snapshot. targetDir must be empty or not exist.
 func (r *Repo) Restore(ctx context.Context, snapshotID, item, targetDir string) error {
+	if err := checkSnapshotID(snapshotID); err != nil {
+		return err
+	}
 	switch entries, err := os.ReadDir(targetDir); {
 	case err != nil && !errors.Is(err, fs.ErrNotExist):
 		return err
@@ -310,16 +413,16 @@ func (r *Repo) Restore(ctx context.Context, snapshotID, item, targetDir string) 
 		return &Error{Kind: fileKind, ExitCode: e.ExitCode, Message: e.Message + "\n" + fileMessage}
 	}
 	if err == nil && restored == 0 {
-		return notRun(Unknown, "%s is not in the snapshot", item)
+		return notReported(Unknown, "%s is not in the snapshot", item)
 	}
 	return err
 }
 
-// run calls onMessage with each JSON object that restic prints.
+// run calls onMessage, which may be nil, with each JSON object that restic prints.
 func (r *Repo) run(ctx context.Context, onMessage func(message), args ...string) error {
 	return r.R.Run(ctx, func(line []byte) {
 		var m message
-		if json.Unmarshal(line, &m) == nil {
+		if onMessage != nil && json.Unmarshal(line, &m) == nil {
 			onMessage(m)
 		}
 	}, args...)
@@ -342,17 +445,17 @@ func (r *Repo) array(ctx context.Context, v any, args ...string) error {
 	return nil
 }
 
-// runUnlocked runs restic, and once more if the repository is locked, after
+// runUnlocked is run, and once more if the repository is locked, after
 // removing locks whose process is gone.
-func (r *Repo) runUnlocked(ctx context.Context, args ...string) error {
-	err := r.R.Run(ctx, nil, args...)
+func (r *Repo) runUnlocked(ctx context.Context, onMessage func(message), args ...string) error {
+	err := r.run(ctx, onMessage, args...)
 	if KindOf(err) != Locked {
 		return err
 	}
 	if err := r.R.Run(ctx, nil, "unlock", "--json"); err != nil {
 		return err
 	}
-	return r.R.Run(ctx, nil, args...)
+	return r.run(ctx, onMessage, args...)
 }
 
 // needMachine stops restic from using the host name, or every machine's
@@ -364,8 +467,8 @@ func (r *Repo) needMachine() error {
 	return nil
 }
 
-// notRun is a failure that restic did not report.
-func notRun(kind Kind, format string, args ...any) error {
+// notReported is a failure that restic did not report.
+func notReported(kind Kind, format string, args ...any) *Error {
 	return &Error{Kind: kind, ExitCode: -1, Message: fmt.Sprintf(format, args...)}
 }
 

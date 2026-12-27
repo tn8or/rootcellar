@@ -33,7 +33,7 @@ The final message can quote a path, so only the reason at its end says what went
 - **Connections:** one restic process opened one `ssh` process during a 400 MB backup.
 - **Locks:** `forget` and `prune` are refused while a backup runs. Two backups can run at once. A killed backup leaves a lock, which does not stop later backups but does stop `prune`. `restic unlock` removed it, as the process was gone.
 - **Retention:** `--keep-within 90d` counts from the newest snapshot in the group, not from today, so nothing expires while a machine is off.
-- **Monthly snapshots:** `--keep-monthly 12` includes the months already covered by the 90 days, which gives 12 months in total. `--keep-within 90d --keep-within-monthly 12m90d` gives 90 days and then 12 months.
+- **Monthly snapshots:** `--keep-monthly 12` includes the months already covered by the 90 days, which gives 12 months in total. It counts only months with snapshots, and keeps the oldest snapshot too while the count is not used up. `--keep-within-monthly 12m90d` counts from the newest snapshot instead, so one backup after years away removed all the old ones. The engine uses `--keep-within 90d --keep-monthly 16`: up to 4 calendar months are covered by the 90 days, which leaves at least 12.
 - **Keys:** a second password can be added, used and removed. restic refuses to remove the key in use.
 - **Check:** plain `check` did not notice a pack file with overwritten bytes. `check --read-data-subset 100%` did. Plain `check` did notice a missing pack file.
 - **Restore:** a damaged file gives an `error` line and exit code 1, and the remaining files are restored.
@@ -42,6 +42,8 @@ The final message can quote a path, so only the reason at its end says what went
 - **Dropped connection during `check`:** every file restic could not fetch counts as damage, so it ends with `repository contains errors`. Only `ssh command exited` in the error lines tells the two apart.
 - **Damaged key, index or snapshot file:** the text is `invalid data returned`.
 - **Excludes:** `--exclude=` takes the pattern literally, also with a leading `-`, a comma, `$` or `#`. `--exclude-file` expands `$VAR`, trims spaces and skips lines starting with `#`.
+- **Negated excludes:** a pattern that starts with `!` is an exception to earlier ones.
+- **Removing one snapshot:** `forget <ID>` exits with code 0 for an unknown ID, so the engine looks for the snapshot afterwards.
 - **Excludes also match the folders above the source:** `--exclude tmp` with the source `/tmp/x/src` saved the folder with nothing in it and exited with code 0.
 - **Symbolic link as source:** only the link is saved, with exit code 0, also when the path ends in `/`. A link higher up in the path is followed.
 - **Password files:** `key add --new-password-file` trims white space around the password.

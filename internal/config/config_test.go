@@ -260,6 +260,8 @@ func TestParseRejects(t *testing.T) {
 		{"same folder twice", target + "folders: [{path: ~/a}, {path: ~/a/}]\n", "path"},
 		{"relative folder", target + "folders: [{path: Documents}]\n", "path"},
 		{"no folder path", target + "folders: [{every: 1h}]\n", "path"},
+		{"negated exclude", target + folders + "exclude: [a, \"!b\"]\n", "exclude"},
+		{"negated exclude in a folder", target + "folders: [{path: ~/a, exclude: [\"!b\"]}]\n", "folders[0].exclude"},
 		{"unknown key", target + folders + "compression: max\n", "compression"},
 		{"unknown folder key", target + "folders: [{path: ~/a, evry: 1h}]\n", "evry"},
 		{"password in target", "target: sftp://u12345:hunter2@host.example/backup\n" + folders, "target"},

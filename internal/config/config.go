@@ -139,6 +139,9 @@ func Parse(b []byte, home string) (*Config, error) {
 	if keepAll%day != 0 {
 		return nil, errors.New("retention.keep_all: must be whole days, such as 90d")
 	}
+	if err := checkExclude(c.Exclude); err != nil {
+		return nil, fmt.Errorf("exclude: %w", err)
+	}
 	c.Retention = Retention{KeepAllDays: int(keepAll / day), KeepMonthly: defaultKeepMonthly}
 	if n := f.Retention.KeepMonthly; n != nil {
 		if *n < 0 {
@@ -166,7 +169,11 @@ func Parse(b []byte, home string) (*Config, error) {
 		if err != nil {
 			return nil, fmt.Errorf("folders[%d].every: %w", i, err)
 		}
-		c.Folders = append(c.Folders, Folder{Path: path, Every: every, Exclude: expandAll(in.Exclude, home)})
+		exclude := expandAll(in.Exclude, home)
+		if err := checkExclude(exclude); err != nil {
+			return nil, fmt.Errorf("folders[%d].exclude: %w", i, err)
+		}
+		c.Folders = append(c.Folders, Folder{Path: path, Every: every, Exclude: exclude})
 	}
 
 	if c.Alert.NoSuccessFor, err = parseDuration(f.Alert.NoSuccessFor, defaultNoSuccessFor); err != nil {
@@ -176,6 +183,16 @@ func Parse(b []byte, home string) (*Config, error) {
 		return nil, errors.New("alert.smtp_port: not a port number")
 	}
 	return c, nil
+}
+
+// checkExclude refuses the rules that restic would read as exceptions to others.
+func checkExclude(rules []string) error {
+	for _, rule := range rules {
+		if strings.HasPrefix(rule, "!") {
+			return fmt.Errorf(`%q must not start with "!"; write "[!]" to match a name that does`, rule)
+		}
+	}
+	return nil
 }
 
 // ExcludesFor returns the global rules followed by those of f, without duplicates.

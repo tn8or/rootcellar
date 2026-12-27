@@ -4,7 +4,7 @@ package restic
 
 import (
 	"context"
-	"encoding/json"
+	"fmt"
 	"math/rand/v2"
 	"os"
 	"os/exec"
@@ -228,7 +228,7 @@ func TestRestoreFailureKinds(t *testing.T) {
 	for mode, want := range map[string]Kind{"restore-damaged": Damaged, "restore-full": TargetFull, "restore-path": Unknown} {
 		t.Run(mode, func(t *testing.T) {
 			r := &Repo{R: fakeRunner(t, mode), Machine: "m"}
-			wantError(t, r.Restore(t.Context(), "id", "", filepath.Join(t.TempDir(), "out")), want)
+			wantError(t, r.Restore(t.Context(), fakeSnapshot, "", filepath.Join(t.TempDir(), "out")), want)
 		})
 	}
 }
@@ -238,8 +238,8 @@ func TestExcludes(t *testing.T) {
 	r := newRepo(t)
 	src := t.TempDir()
 	write(t, src, "keep.txt", "sub/keep.txt", "node_modules/m.js", "sub/node_modules/m.js", "a.tmp", "sub/b.tmp",
-		"-dash", "a,b", "$HOME", "#hash", " space", "Upper.LOG")
-	id := backup(t, r, src, "node_modules", "*.tmp", "-dash", "a,b", "$HOME", "#hash", " space", "*.log").SnapshotID
+		"-dash", "a,b", "$HOME", "#hash", " space", "!bang", "Upper.LOG")
+	id := backup(t, r, src, "node_modules", "*.tmp", "-dash", "a,b", "$HOME", "#hash", " space", "[!]bang", "*.log").SnapshotID
 	var got []string
 	base := "/" + filepath.Base(src) + "/"
 	for _, n := range list(t, r, id) {
@@ -316,19 +316,6 @@ func TestBackupSymlinkedFolder(t *testing.T) {
 	wantError(t, err, SourceMissing)
 }
 
-// lockOut makes path unreadable, or skips the test.
-func lockOut(t *testing.T, path string) {
-	t.Helper()
-	if err := os.Chmod(path, 0); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.Chmod(path, 0o700) })
-	if f, err := os.Open(path); err == nil {
-		f.Close()
-		t.Skip("cannot make anything unreadable here (Windows, or running as root)")
-	}
-}
-
 func TestUnreadableFile(t *testing.T) {
 	t.Parallel()
 	r := newRepo(t)
@@ -340,7 +327,7 @@ func TestUnreadableFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(res.Unreadable) != 1 || res.Unreadable[0].Path != secret || res.Unreadable[0].Message == "" {
+	if len(res.Unreadable) != 1 || !samePath(res.Unreadable[0].Path, secret) || res.Unreadable[0].Message == "" {
 		t.Errorf("unreadable %+v", res.Unreadable)
 	}
 	find(t, list(t, r, res.SnapshotID), "/open.txt")
@@ -356,13 +343,148 @@ func TestUnreadableRoot(t *testing.T) {
 		t.Skip("cannot make a symbolic link here:", err)
 	}
 	lockOut(t, src)
-	for _, folder := range []string{src, src + "/", link} {
+	for _, folder := range []string{src, src + string(filepath.Separator), link} {
 		_, err := r.Backup(t.Context(), folder, nil)
 		wantError(t, err, SourceUnreadable)
 	}
 	lockOut(t, dir)
 	_, err := r.Backup(t.Context(), src, nil)
 	wantError(t, err, SourceUnreadable)
+}
+
+// Nothing but unreadable files is not the work of an exclude rule.
+func TestOnlyUnreadableFiles(t *testing.T) {
+	t.Parallel()
+	r := newRepo(t)
+	src := t.TempDir()
+	write(t, src, "secret.txt")
+	lockOut(t, filepath.Join(src, "secret.txt"))
+	_, err := r.Backup(t.Context(), src, nil)
+	wantError(t, err, SourceUnreadable)
+	if got := snapshots(t, r, ""); len(got) != 0 {
+		t.Errorf("snapshots left: %+v", got)
+	}
+}
+
+// What restic calls the folder must match what Backup and Snapshots compare with.
+func TestFolderPathMatchesRestic(t *testing.T) {
+	t.Parallel()
+	r := newRepo(t)
+	src := filepath.Join(t.TempDir(), "My Folder")
+	write(t, src, "a.txt")
+	backup(t, r, src)
+	stored, err := resolve(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spellings := []string{src, src + string(filepath.Separator)}
+	if ignoreCase {
+		spellings = append(spellings, strings.ToUpper(src))
+	}
+	for _, folder := range spellings {
+		got := snapshots(t, r, folder)
+		if len(got) != 1 || !slices.Equal(got[0].Paths, []string{stored}) {
+			t.Errorf("%s: got %+v, want one snapshot of %s", folder, got, stored)
+		}
+	}
+
+	lockOut(t, src)
+	var items []string
+	err = r.run(t.Context(), func(m message) {
+		if m.Type == "error" && m.During == "archival" {
+			items = append(items, m.Item)
+		}
+	}, "backup", "--json", "--host="+r.Machine, "--", stored)
+	if err == nil {
+		t.Error("restic read the locked folder")
+	}
+	if len(items) != 1 || !samePath(items[0], stored) {
+		t.Errorf("restic reports %q, want %q", items, stored)
+	}
+}
+
+func TestBackupRootError(t *testing.T) {
+	for _, tc := range []struct {
+		mode    string
+		kind    Kind // Unknown means success
+		message string
+	}{
+		{"root-files", Unknown, ""},
+		{"root-folders", Unknown, ""},
+		{"root-empty", SourceUnreadable, "incomplete metadata"},
+		{"root-empty-kept", SourceUnreadable, "could not be removed"},
+		{"root-empty-stuck", SourceUnreadable, "could not be removed"},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			src := t.TempDir()
+			write(t, src, "a")
+			r := &Repo{R: fakeRunner(t, tc.mode), Machine: "m"}
+			res, err := r.Backup(t.Context(), src, nil)
+			if len(res.Unreadable) != 1 || !samePath(res.Unreadable[0].Path, src) {
+				t.Errorf("unreadable %+v, want the folder", res.Unreadable)
+			}
+			if tc.kind == Unknown {
+				if err != nil || res.SnapshotID != fakeSnapshot {
+					t.Errorf("result %+v, error %v", res, err)
+				}
+				return
+			}
+			e := wantError(t, err, tc.kind)
+			if !strings.Contains(e.Message, "incomplete metadata") || !strings.Contains(e.Message, tc.message) {
+				t.Errorf("message %q", e.Message)
+			}
+			if tc.mode == "root-empty" && strings.Contains(e.Message, "removed") {
+				t.Errorf("message %q", e.Message)
+			}
+			if res.SnapshotID != "" {
+				t.Error("returned a snapshot that is not usable")
+			}
+		})
+	}
+}
+
+func TestBackupEverythingExcluded(t *testing.T) {
+	t.Parallel()
+	r := newRepo(t)
+	outer := filepath.Join(t.TempDir(), "outer")
+	src := filepath.Join(outer, "src")
+	write(t, src, "a.txt", "sub/b.txt")
+	good := backup(t, r, src).SnapshotID
+	for _, excludes := range [][]string{{"outer"}, {"src"}, {"*"}, {"a.txt", "sub"}} {
+		_, err := r.Backup(t.Context(), src, excludes)
+		e := wantError(t, err, SourceExcluded)
+		if !strings.Contains(e.Message, "exclude") || strings.Contains(e.Message, "removed") {
+			t.Errorf("message %q", e.Message)
+		}
+		if got := snapshots(t, r, ""); len(got) != 1 || got[0].ID != good {
+			t.Errorf("%q: snapshots %+v, want only the good one", excludes, got)
+		}
+	}
+	// A folder that is left is content, and an empty folder is fine.
+	backup(t, r, src, "*.txt")
+	backup(t, r, t.TempDir(), "*")
+}
+
+func TestSnapshotIDs(t *testing.T) {
+	r := &Repo{R: fakeRunner(t, "args"), Machine: "m"}
+	for _, id := range []string{"", "latest", "0123abc", "0123abcg", "0123abcd:/x", "-0123abcd", "0123abcd\n", fakeSnapshot + "0"} {
+		if _, err := r.List(t.Context(), id); err == nil || !strings.Contains(err.Error(), "snapshot ID") {
+			t.Errorf("List(%q): error %v", id, err)
+		}
+		err := r.Restore(t.Context(), id, "", filepath.Join(t.TempDir(), "out"))
+		if err == nil || !strings.Contains(err.Error(), "snapshot ID") {
+			t.Errorf("Restore(%q): error %v", id, err)
+		}
+	}
+
+	r = newRepo(t)
+	src := t.TempDir()
+	write(t, src, "a")
+	short := backup(t, r, src).SnapshotID[:8]
+	find(t, list(t, r, short), "/a")
+	if err := r.Restore(t.Context(), short, "", filepath.Join(t.TempDir(), "out")); err != nil {
+		t.Error(err)
+	}
 }
 
 func TestSnapshotsFilter(t *testing.T) {
@@ -373,7 +495,9 @@ func TestSnapshotsFilter(t *testing.T) {
 	day := func(n int) time.Time { return time.Date(2024, 6, n, 12, 0, 0, 0, time.Local) }
 	backupAt(t, r, a, day(20))
 	backupAt(t, r, a, day(1))
+	backupAt(t, r, a, day(7))
 	backupAt(t, r, b, day(10))
+	backupAt(t, other, a, day(1))
 	backupAt(t, other, a, day(5))
 	backupAt(t, other, a, day(20))
 
@@ -386,24 +510,25 @@ func TestSnapshotsFilter(t *testing.T) {
 		}
 		return days
 	}
-	if got := times(snapshots(t, r, a)); !slices.Equal(got, []int{1, 20}) {
+	if got := times(snapshots(t, r, a)); !slices.Equal(got, []int{1, 7, 20}) {
 		t.Errorf("folder: got days %v", got)
 	}
-	if got := times(snapshots(t, r, "")); !slices.Equal(got, []int{1, 10, 20}) {
+	if got := times(snapshots(t, r, "")); !slices.Equal(got, []int{1, 7, 10, 20}) {
 		t.Errorf("all: got days %v", got)
 	}
 	if got := snapshots(t, r, filepath.Join(a, "none")); len(got) != 0 {
 		t.Errorf("unknown folder: got %v", got)
 	}
 
-	// Forget leaves the other machine alone.
+	// Forget leaves the other machine alone. restic also keeps the oldest
+	// snapshot while there are fewer months than it may keep.
 	if err := r.Forget(t.Context(), 3, 0); err != nil {
 		t.Fatal(err)
 	}
-	if got := times(snapshots(t, r, "")); !slices.Equal(got, []int{10, 20}) {
+	if got := times(snapshots(t, r, "")); !slices.Equal(got, []int{1, 10, 20}) {
 		t.Errorf("after forget: got days %v", got)
 	}
-	if got := times(snapshots(t, other, "")); !slices.Equal(got, []int{5, 20}) {
+	if got := times(snapshots(t, other, "")); !slices.Equal(got, []int{1, 5, 20}) {
 		t.Errorf("other machine after forget: got days %v", got)
 	}
 }
@@ -436,31 +561,49 @@ func TestForgetKeeps90DaysThen12Months(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	var want []string
-	monthly := 0
-	lastMonth := time.Month(0)
-	for _, at := range all { // newest first
-		firstOfMonth := at.Month() != lastMonth
-		lastMonth = at.Month()
-		switch {
-		case at.After(newest.AddDate(0, 0, -90)):
-		case firstOfMonth && at.After(newest.AddDate(0, -12, -90)):
-			monthly++
-		default:
-			continue
-		}
-		want = append(want, at.Format(time.DateOnly))
-	}
-	if monthly != 12 {
-		t.Fatalf("the test expects %d monthly snapshots, want 12", monthly)
-	}
-	slices.Reverse(want)
-	var got []string
+	cutoff := newest.AddDate(0, 0, -90)
+	recent := 0
+	months := make(map[string]int)
 	for _, s := range snapshots(t, r, src) {
-		got = append(got, s.Time.Local().Format(time.DateOnly))
+		at := s.Time.Local()
+		switch {
+		case at.After(cutoff):
+			recent++
+		case at.Before(newest.AddDate(0, -17, 0)):
+			t.Errorf("kept %s, more than 17 months old", at.Format(time.DateOnly))
+		default:
+			months[at.Format("2006-01")]++
+		}
 	}
-	if !slices.Equal(got, want) {
-		t.Errorf("kept %q\nwant %q", got, want)
+	if recent != 18 {
+		t.Errorf("kept %d snapshots from the last 90 days, want 18", recent)
+	}
+	for m := 1; m <= 12; m++ {
+		month := time.Date(cutoff.Year(), cutoff.Month()-time.Month(m), 1, 0, 0, 0, 0, time.Local).Format("2006-01")
+		if months[month] == 0 {
+			t.Errorf("kept nothing from %s", month)
+		}
+	}
+	for month, n := range months {
+		if n > 1 {
+			t.Errorf("kept %d snapshots from %s, want 1", n, month)
+		}
+	}
+}
+
+func TestForgetAfterYearsAway(t *testing.T) {
+	t.Parallel()
+	r := newRepo(t)
+	src := t.TempDir()
+	for _, month := range []time.Month{time.March, time.April, time.May} {
+		backupAt(t, r, src, time.Date(2023, month, 10, 12, 0, 0, 0, time.Local))
+	}
+	backupAt(t, r, src, time.Date(2026, time.May, 10, 12, 0, 0, 0, time.Local))
+	if err := r.Forget(t.Context(), 90, 12); err != nil {
+		t.Fatal(err)
+	}
+	if got := snapshots(t, r, src); len(got) != 4 {
+		t.Errorf("%d snapshots left, want 4", len(got))
 	}
 }
 
@@ -479,23 +622,70 @@ func TestForgetAfterLongPause(t *testing.T) {
 	}
 }
 
-func TestRenamedMachineStaysInOneGroup(t *testing.T) {
-	t.Parallel()
-	r := newRepo(t)
-	src := t.TempDir()
-	backup(t, r, src)
-	backup(t, r, src)
-	var groups []struct {
-		Host string
-		Keep []json.RawMessage
+// The host name must not matter, so every command names the machine itself.
+func TestMachineIsAlwaysTheHost(t *testing.T) {
+	log := filepath.Join(t.TempDir(), "args")
+	t.Setenv("ROOTCELLAR_FAKE_LOG", log)
+	r := &Repo{R: fakeRunner(t, "log-args"), Machine: "machine-1"}
+	// The fake prints nothing, so only the arguments count.
+	r.Backup(t.Context(), t.TempDir(), nil)
+	r.Snapshots(t.Context(), "")
+	r.Forget(t.Context(), 90, 12)
+	b, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, line := range output(t, r.R, "forget", "--json", "--dry-run", "--group-by=host,paths", "--keep-last=9") {
-		if err := json.Unmarshal([]byte(line), &groups); err != nil {
-			t.Fatal(err)
+	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+	if len(lines) != 3 {
+		t.Fatalf("commands %q, want 3", lines)
+	}
+	for _, line := range lines {
+		if !strings.Contains(line, " --host=machine-1 ") && !strings.HasSuffix(line, " --host=machine-1") {
+			t.Errorf("%q does not name the machine", line)
 		}
 	}
-	if len(groups) != 1 || groups[0].Host != r.Machine || len(groups[0].Keep) != 2 {
-		t.Errorf("groups %+v, want one for %q with two snapshots", groups, r.Machine)
+	if !strings.Contains(lines[2], " --group-by=host,paths ") {
+		t.Errorf("%q does not group by host and path", lines[2])
+	}
+}
+
+// Not parallel: a script cannot be run while another test's process, started
+// while it was written, still has it open.
+func TestRenamedMachineStaysInOneGroup(t *testing.T) {
+	if err := exec.Command("unshare", "--uts", "hostname", "renamed").Run(); err != nil {
+		t.Skip("cannot change the host name here:", err)
+	}
+	r := newRepo(t)
+	src := t.TempDir()
+	bin := r.R.Bin
+	for i, at := range []string{"2024-06-01 12:00:00", "2024-06-10 12:00:00", "2024-06-20 12:00:00"} {
+		// The first two backups run under one host name, the last under another.
+		script := filepath.Join(t.TempDir(), "restic")
+		text := fmt.Sprintf(`#!/bin/sh
+if [ "$1" = backup ]; then
+	shift
+	exec unshare --uts sh -c 'hostname host-%d; exec "$0" backup "--time=%s" "$@"' '%s' "$@"
+fi
+exec '%[3]s' "$@"
+`, i/2, at, bin)
+		if err := os.WriteFile(script, []byte(text), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		r.R.Bin = script
+		backup(t, r, src)
+	}
+	r.R.Bin = bin
+	if err := r.Forget(t.Context(), 3, 0); err != nil {
+		t.Fatal(err)
+	}
+	// In one group the 10th goes. Alone with the 1st it would be the newest of
+	// its group and stay.
+	var days []int
+	for _, s := range snapshots(t, r, src) {
+		days = append(days, s.Time.Local().Day())
+	}
+	if !slices.Equal(days, []int{1, 20}) {
+		t.Errorf("kept days %v, want 1 and 20", days)
 	}
 }
 
@@ -505,11 +695,7 @@ func TestPruneAfterKilledBackup(t *testing.T) {
 	src := t.TempDir()
 	write(t, src, "a")
 	backup(t, r, src)
-	noise := make([]byte, 8<<20)
-	rand.NewChaCha8([32]byte{}).Read(noise)
-	if err := os.WriteFile(filepath.Join(src, "big"), noise, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeNoise(t, filepath.Join(src, "big"), 8<<20)
 
 	cmd := exec.Command(r.R.Bin, "backup", "--json", "--limit-upload=50", src)
 	cmd.Env = r.R.env()
@@ -547,13 +733,41 @@ func TestPruneAfterKilledBackup(t *testing.T) {
 	if locks() == 0 {
 		t.Fatal("the killed backup left no lock")
 	}
+	stale := filepath.Join(t.TempDir(), "locks")
+	if err := os.CopyFS(stale, os.DirFS(filepath.Join(r.R.Repo, "locks"))); err != nil {
+		t.Fatal(err)
+	}
 	if err := r.Prune(t.Context()); err != nil {
 		t.Errorf("Prune: %v", err)
 	}
+
+	if err := r.AddKey(t.Context(), "second", "second-password"); err != nil {
+		t.Fatal(err)
+	}
+	keys, err := r.Keys(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := keys[slices.IndexFunc(keys, func(k Key) bool { return !k.Current })].ID
+	for name, run := range map[string]func() error{
+		"Forget":    func() error { return r.Forget(t.Context(), 90, 12) },
+		"Check":     func() error { return r.Check(t.Context(), 0) },
+		"RemoveKey": func() error { return r.RemoveKey(t.Context(), id) },
+	} {
+		if err := os.CopyFS(filepath.Join(r.R.Repo, "locks"), os.DirFS(stale)); err != nil {
+			t.Fatal(err)
+		}
+		if err := run(); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		if locks() != 0 {
+			t.Errorf("%s left the stale lock", name)
+		}
+	}
 }
 
-// damagePack overwrites 4 bytes in the largest pack.
-func damagePack(t *testing.T, repo string) {
+// largestPack returns the largest pack file, which holds the file contents.
+func largestPack(t *testing.T, repo string) string {
 	t.Helper()
 	var pack string
 	var size int64
@@ -570,6 +784,23 @@ func damagePack(t *testing.T, repo string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return pack
+}
+
+// writeNoise creates a file that cannot be compressed.
+func writeNoise(t *testing.T, file string, size int) {
+	t.Helper()
+	noise := make([]byte, size)
+	rand.NewChaCha8([32]byte{}).Read(noise)
+	if err := os.WriteFile(file, noise, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// damagePack overwrites 4 bytes in the largest pack.
+func damagePack(t *testing.T, repo string) {
+	t.Helper()
+	pack := largestPack(t, repo)
 	if err := os.Chmod(pack, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -589,11 +820,7 @@ func TestCheckFindsDamage(t *testing.T) {
 	t.Parallel()
 	r := newRepo(t)
 	src := t.TempDir()
-	noise := make([]byte, 200<<10)
-	rand.NewChaCha8([32]byte{}).Read(noise)
-	if err := os.WriteFile(filepath.Join(src, "noise"), noise, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeNoise(t, filepath.Join(src, "noise"), 200<<10)
 	write(t, src, "a")
 	id := backup(t, r, src).SnapshotID
 	if err := r.Check(t.Context(), 100); err != nil {
@@ -608,8 +835,23 @@ func TestCheckFindsDamage(t *testing.T) {
 	wantError(t, r.Restore(t.Context(), id, "", filepath.Join(t.TempDir(), "out")), Damaged)
 }
 
+func TestCheckIgnoresFileNames(t *testing.T) {
+	t.Parallel()
+	r := newRepo(t)
+	src := t.TempDir()
+	writeNoise(t, filepath.Join(src, "ssh command exited"), 200<<10)
+	backup(t, r, src)
+	if err := os.Remove(largestPack(t, r.R.Repo)); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.R.Run(t.Context(), nil, "repair", "index"); err != nil {
+		t.Fatal(err)
+	}
+	wantError(t, r.Check(t.Context(), 0), Damaged)
+}
+
 func TestCheckWhenConnectionDrops(t *testing.T) {
-	for mode, want := range map[string]Kind{"check-dropped": Offline, "check-dropped-damaged": Damaged} {
+	for mode, want := range map[string]Kind{"check-dropped": Offline, "check-dropped-name": Offline, "check-dropped-damaged": Damaged} {
 		t.Run(mode, func(t *testing.T) {
 			wantError(t, (&Repo{R: fakeRunner(t, mode)}).Check(t.Context(), 100), want)
 		})
