@@ -1,0 +1,84 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package alert
+
+import (
+	"encoding/json"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/tn8or/rootcellar/internal/config"
+	"github.com/tn8or/rootcellar/internal/engine"
+	"github.com/tn8or/rootcellar/internal/restic"
+	"github.com/tn8or/rootcellar/internal/state"
+)
+
+// wantIssues compares the folder and the title of each issue, and that looking
+// changes nothing.
+func (b *bench) wantIssues(want ...string) []Issue {
+	b.t.Helper()
+	before, _ := json.Marshal(b.State)
+	issues := b.Issues()
+	if after, _ := json.Marshal(b.State); string(after) != string(before) {
+		b.t.Error("the state was changed")
+	}
+	var got []string
+	for _, i := range issues {
+		if i.Todo == "" {
+			b.t.Errorf("%s: nothing to do", i.Title)
+		}
+		got = append(got, i.Folder+"|"+i.Title)
+	}
+	if !slices.Equal(got, want) {
+		b.t.Errorf("issues\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	return issues
+}
+
+func TestIssues(t *testing.T) {
+	b := newBench(t)
+	b.Cfg = config.Alert{NoSuccessFor: 3 * day} // also without mail
+	b.wantIssues()
+
+	b.backup(folderB, "", 0)
+	b.backup(folderA, engine.FolderProblem+folderA, restic.SourceMissing)
+	b.fail(engine.FolderProblem+"/removed from the configuration", restic.SourceMissing)
+	b.fail(engine.TargetProblem, restic.Offline)
+	issues := b.wantIssues(folderA+`|the folder "`+folderA+`" is missing`, `|the backup storage cannot be reached`)
+	if !strings.Contains(issues[0].Message, "message") || !issues[0].Since.Equal(start) {
+		t.Errorf("issue %+v", issues[0])
+	}
+
+	b.solve(engine.TargetProblem).backup(folderA, "", 0).solve(engine.FolderProblem + folderA)
+	b.wantIssues()
+}
+
+func TestIssuesOverdue(t *testing.T) {
+	b := newBench(t)
+	b.backup(folderA, "", 0).backup(folderB, "", 0)
+	b.at(3*day - time.Second).wantIssues()
+	b.at(3 * day).wantIssues(
+		folderA+`|the folder "`+folderA+`" has not been backed up for too long`,
+		folderB+`|the folder "`+folderB+`" has not been backed up for too long`)
+	// A Flush that has not run yet must not leave a solved problem behind.
+	if err := b.Flush(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	b.backup(folderA, "", 0).backup(folderB, "", 0).wantIssues()
+}
+
+func TestIssuesUpkeepAndFiles(t *testing.T) {
+	b := newBench(t)
+	b.failingFiles(folderB, map[string]time.Time{"/data/b/open": b.now})
+	b.State.Check = state.Operation{Failures: state.Failures{Count: 1, Kind: restic.Locked.String(), Text: "locked by 1", At: b.now}}
+	issues := b.wantIssues(folderB+`|some files in the folder "`+folderB+`" cannot be read`, `|the check of the backups is blocked`)
+	if !strings.Contains(issues[0].Message, "/data/b/open") {
+		t.Errorf("issue %+v", issues[0])
+	}
+	// One that was reported is already there as that problem.
+	b.State.Check.Failures.Newest = engine.RepositoryProblem
+	b.fail(engine.RepositoryProblem, restic.WrongPassword).failingFiles(folderB, nil)
+	b.wantIssues(`|this computer can no longer open the backups`)
+}

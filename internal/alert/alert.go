@@ -278,6 +278,8 @@ func filesTitle(path string) string {
 	return "some files in the folder " + quote(path) + " cannot be read"
 }
 
+const filesTodo = "Close the programs that use the files, and check that Rootcellar is allowed to read them. If you do not need them in the backup, exclude them in the configuration."
+
 // dueFiles returns the notices about files that could not be read for days, one
 // for each folder.
 func (a *Alerter) dueFiles(now time.Time) []notice {
@@ -324,8 +326,8 @@ func (a *Alerter) dueFiles(now time.Time) []notice {
 		due = append(due, notice{
 			problem: key, order: orderOther, title: title,
 			text: fmt.Sprintf("%s.\n\nWhat happened: These files have failed for at least 3 days, so the backups do not have their newest content. The rest of the folder is backed up.\n\n"+
-				"Since: %s\n\nWhat to do: Close the programs that use the files, and check that Rootcellar is allowed to read them. If you do not need them in the backup, exclude them in the configuration.\n\nFiles:\n%s",
-				sentence(title), date(since, now), &list),
+				"Since: %s\n\nWhat to do: %s\n\nFiles:\n%s",
+				sentence(title), date(since, now), filesTodo, &list),
 			sent: func() {
 				a.store(key, state.Problem{Since: since, MailedAt: now, Mailed: paths})
 			},

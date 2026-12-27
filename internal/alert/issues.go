@@ -1,0 +1,83 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package alert
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/tn8or/rootcellar/internal/engine"
+	"github.com/tn8or/rootcellar/internal/restic"
+)
+
+// Issue is something that is wrong now, for someone who looks.
+type Issue struct {
+	Folder  string // the path, if it is about one folder
+	Title   string
+	Since   time.Time
+	Todo    string
+	Message string // the technical one, or the files, on indented lines; may be empty
+}
+
+// Issues returns everything that is wrong now, also what no mail is due about yet.
+// It changes nothing, and works without the settings for mail.
+func (a *Alerter) Issues() []Issue {
+	now := a.now()
+	var issues []Issue
+	for _, key := range slices.Sorted(maps.Keys(a.State.Problems)) {
+		path := folderOf(key)
+		// What a Flush has found may be solved since, so that is looked at below.
+		if isOverdue(key) || strings.HasPrefix(key, filesProblem) || path != "" && !a.backsUp(path) {
+			continue
+		}
+		p := a.State.Problems[key]
+		e := explain(key, p.Kind)
+		issues = append(issues, Issue{path, e.title, earliest(p.Since, now), e.todo, indent(p.Text)})
+	}
+	for _, f := range a.Folders {
+		failing := a.State.Folders[f.Path].FailingFiles
+		if len(failing) == 0 {
+			continue
+		}
+		since := now
+		for _, t := range failing {
+			since = earliest(since, t)
+		}
+		files := slices.Sorted(maps.Keys(failing))
+		for i, name := range files {
+			files[i] = clean(name)
+		}
+		if more := len(files) - filesListed; more > 0 {
+			files = append(files[:filesListed], fmt.Sprintf("and %d more", more))
+		}
+		issues = append(issues, Issue{f.Path, filesTitle(f.Path), since, filesTodo, indent(strings.Join(files, "\n"))})
+	}
+	for _, u := range engine.UpkeepOf(a.State) {
+		// The engine has reported the others.
+		if f := u.State.Failures; f.Kind != "" && f.Newest == "" {
+			e := explain(overdueProblem+u.Name, f.Kind)
+			issues = append(issues, Issue{"", e.title, earliest(f.At, now), e.todo, indent(shorten(f.Text))})
+		}
+	}
+	for _, j := range a.jobs() {
+		if since := j.since(now); !j.paused && now.Sub(since) >= j.limit {
+			issues = append(issues, Issue{folderOf(j.key), overdueTitle([]string{j.key}), since,
+				"Leave this computer on, awake and online, with Rootcellar running, until it is done.", ""})
+		}
+	}
+	return issues
+}
+
+// Advice returns what to do about a failure of restic, or "" if there is nothing
+// better to say than what the error does.
+func Advice(err error) string {
+	switch kind := restic.KindOf(err); kind {
+	case restic.Unknown, restic.Interrupted, restic.NotInSnapshot:
+		return ""
+	default:
+		return explanations[kind].todo
+	}
+}
