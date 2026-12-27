@@ -82,8 +82,9 @@ type Event struct {
 	Solved  bool // Kind and Text are not set
 }
 
-// Engine runs everything for one machine. All fields but AfterTick must be set.
-// Only one of its methods may run at a time.
+// Engine runs everything for one machine. All fields but AfterTick and Done must be set.
+// Only one of its methods may run at a time, but AfterTick and Done may call
+// BackUpSoon and ResumeCleanup.
 type Engine struct {
 	Cfg       *config.Config
 	State     *state.State
@@ -96,7 +97,13 @@ type Engine struct {
 	// works. It must save the state itself if it changes it.
 	AfterTick func(ctx context.Context)
 
-	counted time.Time // when running time was last added
+	// Done is called after each backup, unless ctx ended it.
+	Done func(f config.Folder, result restic.BackupResult, err error)
+
+	counted  time.Time       // when running time was last added
+	reported map[string]bool // open problems with an event in this pass
+	soon     map[string]bool // folders that a person has asked to back up
+	hurry    bool            // whether Run should not wait for its next Tick
 }
 
 // now returns the wall-clock time. The monotonic clock can stop while the machine
@@ -132,7 +139,7 @@ func (e *Engine) Due(now time.Time) []config.Folder {
 	var due []config.Folder
 	for _, f := range e.Cfg.Folders {
 		s := e.State.Folders[f.Path]
-		if !passed(f.Every, s.LastSuccess, now) || waiting(s.Failures, s.LastAttempt, now) {
+		if !e.soon[f.Path] && (!passed(f.Every, s.LastSuccess, now) || waiting(s.Failures, s.LastAttempt, now)) {
 			continue
 		}
 		if !s.LastSuccess.IsZero() && !s.LastSuccess.After(now) {
@@ -148,6 +155,7 @@ func (e *Engine) Due(now time.Time) []config.Folder {
 func (e *Engine) Run(ctx context.Context) error {
 	for ctx.Err() == nil {
 		started := e.now()
+		e.hurry = false
 		if err := e.Tick(ctx); errors.Is(err, ErrNotConfirmed) {
 			return err
 		} else if err != nil {
@@ -162,7 +170,7 @@ func (e *Engine) Run(ctx context.Context) error {
 				return nil
 			case <-time.After(pollEvery):
 			}
-			if passed(tickEvery, started, e.now()) {
+			if e.hurry || passed(tickEvery, started, e.now()) {
 				break
 			}
 		}
@@ -174,22 +182,58 @@ func (e *Engine) Run(ctx context.Context) error {
 // trial restore. What fails goes to Report; the error is about the state, which
 // could not be saved, or ErrNotConfirmed. It is nil if ctx ends.
 func (e *Engine) Tick(ctx context.Context) error {
-	if !e.State.RecoveryConfirmed {
-		return ErrNotConfirmed
+	p, err := e.newPass()
+	if err != nil {
+		return err
 	}
-	p := e.newPass()
-	p.countRunning()
-	p.countFrom(p.now())
-	p.save()
-	p.reportSolved() // what was not reported before a restart, or is about a removed folder
 	p.run(ctx)
 	return p.saveErr
+}
+
+// BackUp backs up the folders at once, due or not. Done gets the results. A failure
+// that all folders share ends it, so Done may not be called for the last ones. The
+// error is as from Tick.
+func (e *Engine) BackUp(ctx context.Context, folders []config.Folder) error {
+	p, err := e.newPass()
+	if err != nil {
+		return err
+	}
+	for _, f := range folders {
+		if !p.backup(ctx, f) {
+			break
+		}
+	}
+	return p.saveErr
+}
+
+// BackUpSoon makes the folder with this path due at the next Tick, which Run then
+// does without waiting for a minute to pass.
+func (e *Engine) BackUpSoon(path string) {
+	if e.soon == nil {
+		e.soon = map[string]bool{}
+	}
+	e.soon[path], e.hurry = true, true
+}
+
+// CheckNow checks the repository at once, as Tick does now and then. The error is
+// that of the check, or as from Tick.
+func (e *Engine) CheckNow(ctx context.Context) error {
+	p, err := e.newPass()
+	if err != nil {
+		return err
+	}
+	for _, m := range p.maintenance() {
+		if m.Name == CheckJob {
+			err = p.perform(ctx, m)
+		}
+	}
+	return errors.Join(err, p.saveErr)
 }
 
 // ResumeCleanup lets the cleanup run again after damage, and reports that problem
 // as solved. The error is about the state, which could not be saved.
 func (e *Engine) ResumeCleanup() error {
-	p := e.newPass()
+	p := &pass{Engine: e}
 	p.State.CleanupPaused = false
 	// The upkeep that had to wait, or found the damage, gets its full time again.
 	for _, u := range UpkeepOf(p.State) {
@@ -200,13 +244,24 @@ func (e *Engine) ResumeCleanup() error {
 	return p.saveErr
 }
 
-func (e *Engine) newPass() *pass { return &pass{Engine: e, reported: map[string]bool{}} }
+// newPass begins a pass, if the recovery code is confirmed.
+func (e *Engine) newPass() (*pass, error) {
+	if !e.State.RecoveryConfirmed {
+		return nil, ErrNotConfirmed
+	}
+	e.reported = map[string]bool{}
+	p := &pass{Engine: e}
+	p.countRunning()
+	p.countFrom(p.now())
+	p.save()
+	p.reportSolved() // what was not reported before a restart, or is about a removed folder
+	return p, nil
+}
 
-// pass is one Tick.
+// pass is one Tick, or something else that is done at once.
 type pass struct {
 	*Engine
-	reported map[string]bool // open problems with an event in this pass
-	saveErr  error           // the first one
+	saveErr error // the first one
 }
 
 func (p *pass) run(ctx context.Context) {
@@ -303,6 +358,7 @@ func (p *pass) backup(ctx context.Context, f config.Folder) bool {
 	if ctx.Err() != nil {
 		return false
 	}
+	delete(p.soon, f.Path)
 	job := FolderProblem + f.Path
 	started := p.now()
 	s := p.State.Folders[f.Path]
@@ -336,6 +392,9 @@ func (p *pass) backup(ctx context.Context, f config.Folder) bool {
 	p.State.Folders[f.Path] = s
 	p.save()
 	p.reportSolved()
+	if p.Done != nil {
+		p.Done(f, result, err)
+	}
 	return !concernsAll(restic.KindOf(err))
 }
 
@@ -454,16 +513,18 @@ func (p *pass) maintain(ctx context.Context, m maintenance) bool {
 	if !m.due(now) || waiting(m.State.Failures, m.State.LastAttempt, now) || !p.hasBackup() {
 		return true
 	}
-	if ctx.Err() != nil {
-		return false
-	}
-	m.State.LastAttempt = now
+	return ctx.Err() == nil && p.perform(ctx, m) == nil
+}
+
+// perform runs m and records the result, unless ctx ends it.
+func (p *pass) perform(ctx context.Context, m maintenance) error {
+	m.State.LastAttempt = p.now()
 	p.save()
 	err := p.wait(ctx, func() error { return m.run(ctx) })
 	if stopped(ctx, err) {
-		return false
+		return err
 	}
-	now = p.now()
+	now := p.now()
 	m.State.LastAttempt = now
 	if err == nil || m.looks && restic.KindOf(err) == restic.Damaged {
 		*m.last = now
@@ -477,7 +538,7 @@ func (p *pass) maintain(ctx context.Context, m maintenance) bool {
 	}
 	p.save()
 	p.reportSolved()
-	return err == nil
+	return err
 }
 
 // hasBackup tells whether a backup has ever succeeded.
