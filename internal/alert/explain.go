@@ -91,7 +91,7 @@ var explanations = map[restic.Kind]explanation{
 		atOnce:   true,
 		title:    "the backups are gone from the backup storage",
 		happened: "The storage answers, but there are no backups where they should be.",
-		todo:     "Check that the target in the configuration is right, and that nobody has moved or deleted the backups. If they were deleted, look for a snapshot or a trash folder at the storage before you do anything else.",
+		todo:     "Check that the target in the configuration is right, that the right disk is connected if the backups go to one, and that nobody has moved or deleted the backups. If they were deleted, look for a snapshot or a trash folder at the storage before you do anything else.",
 	},
 	restic.Damaged: {
 		atOnce:   true,

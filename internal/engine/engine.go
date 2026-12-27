@@ -8,9 +8,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log"
 	"math/rand/v2"
 	"os"
+	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -400,6 +403,9 @@ func (p *pass) wait(ctx context.Context, run func() error) error {
 // blameTarget returns err as Offline if the target is a folder that is not there
 // now, such as a disk that was unplugged or a share on another network. restic may
 // call that damage. Data that was read before and was wrong still is.
+//
+// If only the backups are gone, and not the disk, err becomes NoRepository. An empty
+// target counts as Offline, as a disk may be connected there when it is on.
 func blameTarget(target config.Target, err error) error {
 	if err == nil || target.Host != "" || target.Path == "" {
 		return err
@@ -407,11 +413,33 @@ func blameTarget(target config.Target, err error) error {
 	if e := (*restic.Error)(nil); errors.As(err, &e) && e.WrongData {
 		return err
 	}
-	if _, gone := os.ReadDir(target.Path); gone != nil {
-		return &restic.Error{Kind: restic.Offline, ExitCode: -1, Message: fmt.Sprintf("the target cannot be read: %v; %v", gone, err)}
+	kind, what := restic.Offline, ""
+	entries, gone := os.ReadDir(target.Path)
+	switch {
+	case gone == nil && len(entries) > 0:
+		return err
+	case gone == nil:
+		what = fmt.Sprintf("the target %s is empty, as when its disk is not connected", target.Path)
+	case errors.Is(gone, fs.ErrNotExist) && diskIsThere(filepath.Dir(target.Path)):
+		kind, what = restic.NoRepository, fmt.Sprintf("the target %s is gone, but the rest of its disk is there", target.Path)
+	default:
+		what = fmt.Sprintf("the target cannot be read: %v", gone)
 	}
-	return err
+	return &restic.Error{Kind: kind, ExitCode: -1, Message: fmt.Sprintf("%s; %v", what, err)}
 }
+
+// diskIsThere tells whether parent, the folder that a missing target was in, shows that
+// its disk is connected. An empty one may be where a disk is connected.
+func diskIsThere(parent string) bool {
+	entries, err := os.ReadDir(parent)
+	return err == nil && len(entries) > 0 && !holdsDisks(parent)
+}
+
+var diskFolders = regexp.MustCompile(`^/(Volumes|mnt|net|(run/)?media(/[^/]+)?)$`)
+
+// holdsDisks tells whether the system shows each connected disk as a folder in this one,
+// so that a missing folder in it may be a disk that is not connected.
+func holdsDisks(folder string) bool { return diskFolders.MatchString(filepath.ToSlash(folder)) }
 
 // backup backs up one folder. It returns false to end the pass.
 func (p *pass) backup(ctx context.Context, f config.Folder) bool {
@@ -499,14 +527,24 @@ func failingFiles(before map[string]time.Time, unreadable []restic.FileError, no
 	return files
 }
 
+// repositoryOpened solves the problem that the repository is gone or cannot be opened,
+// whichever job saw it.
+func (p *pass) repositoryOpened() {
+	for path, f := range p.State.Folders {
+		f.Failures.Problems = without(f.Failures.Problems, RepositoryProblem)
+		p.State.Folders[path] = f
+	}
+	for _, u := range UpkeepOf(p.State) {
+		u.State.Failures.Problems = without(u.State.Failures.Problems, RepositoryProblem)
+	}
+}
+
 // succeeded solves what a success of any job does. Only the job itself shows that
 // there is room for it on the target.
 func (p *pass) succeeded(job string) {
+	p.repositoryOpened()
 	p.State.TargetDown, p.State.LocalDiskFull = false, false
-	p.State.TargetFull = slices.DeleteFunc(p.State.TargetFull, func(s string) bool { return s == job })
-	if len(p.State.TargetFull) == 0 {
-		p.State.TargetFull = nil
-	}
+	p.State.TargetFull = without(p.State.TargetFull, job)
 }
 
 // The names of what is done for the repository now and then.
@@ -629,6 +667,11 @@ func (p *pass) failed(f *state.Failures, job string, err error) {
 	} else {
 		f.Count, f.Offline = f.Count+1, 0
 	}
+	switch kind {
+	case restic.Locked, restic.TargetFull, restic.SourceExcluded: // restic got that far
+		p.repositoryOpened()
+		f.Problems = without(f.Problems, RepositoryProblem) // f may be a copy
+	}
 	problem := ""
 	switch kind {
 	case restic.Offline, restic.AuthRejected, restic.HostKeyChanged:
@@ -669,6 +712,17 @@ func with(list []string, s string) []string {
 		return list
 	}
 	return append(list, s)
+}
+
+// without returns a copy of list without s, or nil if nothing is left.
+func without(list []string, s string) []string {
+	var left []string
+	for _, other := range list {
+		if other != s {
+			left = append(left, other)
+		}
+	}
+	return left
 }
 
 // folderOf returns the folder that a problem is about, or "".

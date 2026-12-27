@@ -484,18 +484,18 @@ func TestEvents(t *testing.T) {
 	b.wantEvents(time.Minute)
 	b.wantEvents(5*time.Minute, folderA)
 
-	// The folder now has another problem. Neither is solved until it is backed up.
+	// The folder now has another problem. The cleanup shows that the repository is
+	// there, but nothing about the folder.
 	b.repo.errs["backup /a"] = failure(restic.NoRepository)
 	b.wantEvents(20*time.Minute, Event{Problem: "repository", Kind: restic.NoRepository})
 	delete(b.repo.errs, "forget")
-	b.wantEvents(21 * time.Minute)
+	b.wantEvents(21*time.Minute, Event{Problem: "repository", Solved: true})
 	if !b.State.LastForget.Equal(b.now) {
 		t.Error("forget did not run")
 	}
 	delete(b.repo.errs, "backup /a")
 	b.wantEvents(80*time.Minute,
-		Event{Problem: "folder:/a", Folder: "/a", Solved: true},
-		Event{Problem: "repository", Solved: true})
+		Event{Problem: "folder:/a", Folder: "/a", Solved: true})
 	b.wantEvents(81 * time.Minute)
 	b.wantEvents(10 * time.Hour)
 }
@@ -737,11 +737,86 @@ func TestLocalTargetGone(t *testing.T) {
 			t.Errorf("%s: events %+v, cleanup paused %v", name, b.events, b.State.CleanupPaused)
 		}
 	}
-	for _, target := range []config.Target{{Path: t.TempDir()}, {Host: "h", User: "u", Path: "gone"}} {
+	full := t.TempDir()
+	write(t, filepath.Join(full, "config"), "")
+	for _, target := range []config.Target{{Path: full}, {Host: "h", User: "u", Path: "gone"}} {
 		b := newBench(t, every4h("/a"))
 		b.Cfg.Target = target
 		b.repo.errs["backup /a"] = failure(restic.Damaged)
 		b.wantEvents(0, Event{Problem: "damage", Kind: restic.Damaged})
+	}
+}
+
+// If the disk is there and the backups are not, somebody has removed them. That must not
+// wait like a disk that will be connected again.
+func TestLocalRepositoryGone(t *testing.T) {
+	disk := t.TempDir()
+	write(t, filepath.Join(disk, "something else"), "")
+	emptied, moved := filepath.Join(disk, "emptied"), filepath.Join(disk, "moved")
+	for _, dir := range []string{emptied, moved} {
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(t, filepath.Join(moved, "README"), "")
+	for path, want := range map[string]Event{
+		filepath.Join(disk, "gone"): {Problem: "repository", Kind: restic.NoRepository},
+		moved:                       {Problem: "repository", Kind: restic.NoRepository},
+		// It may be where a disk is connected when it is there.
+		emptied:                                {Problem: "target", Kind: restic.Offline},
+		filepath.Join(emptied, "gone"):         {Problem: "target", Kind: restic.Offline},
+		filepath.Join(disk, "no", "such disk"): {Problem: "target", Kind: restic.Offline},
+	} {
+		for _, name := range []string{"backup /a", "forget", "prune", "check 5", "snapshots"} {
+			b := newBench(t, every4h("/a"))
+			if name != "backup /a" {
+				b.succeeded("/a")
+			}
+			b.Cfg.Target.Path = path
+			b.repo.errs[name] = failure(restic.NoRepository)
+			b.wantEvents(0, want)
+		}
+	}
+	for path, want := range map[string]bool{
+		"/Volumes": true, "/mnt": true, "/media": true, "/media/anna": true, "/run/media/anna": true,
+		"/Volumes/Disk": false, "/mnt/disk": false, "/home/anna/mnt": false, "/media/anna/disk": false, "/": false,
+	} {
+		if got := holdsDisks(filepath.FromSlash(path)); got != want {
+			t.Errorf("%s: %v, want %v", path, got, want)
+		}
+	}
+}
+
+// The folder that saw no repository may have another problem since, and then says nothing
+// about the repository any more.
+func TestRepositoryIsBack(t *testing.T) {
+	gone := Event{Problem: "repository", Kind: restic.NoRepository}
+	back := Event{Problem: "repository", Solved: true}
+	for _, kind := range []restic.Kind{restic.NoRepository, restic.WrongPassword} {
+		// Another job gets through.
+		b := newBench(t, every4h("/a"), every4h("/b")).succeeded("/b").maintained()
+		b.repo.errs["backup /a"] = failure(kind)
+		b.wantEvents(0, Event{Problem: "repository", Kind: kind})
+		b.wantEvents(4*time.Hour-time.Minute, Event{Problem: "repository", Kind: kind})
+		b.wantEvents(4*time.Hour, back)
+	}
+	for kind, proven := range map[restic.Kind]bool{
+		restic.Locked: true, restic.TargetFull: true, restic.SourceExcluded: true,
+		restic.SourceMissing: false, restic.Offline: false, restic.AuthRejected: false, restic.Unknown: false, restic.LocalDiskFull: false, restic.Damaged: false,
+	} {
+		b := newBench(t, every4h("/a")).maintained()
+		b.repo.errs["backup /a"] = failure(restic.NoRepository)
+		b.wantEvents(0, gone)
+		b.repo.errs["backup /a"] = failure(kind)
+		b.tick(5 * time.Minute)
+		if solved := slices.Contains(b.events, back); solved != proven {
+			t.Errorf("%v: solved %v, want %v: %+v", kind, solved, proven, b.events)
+		}
+		b.State = b.saved()
+		left := b.State.Folders["/a"].Failures.Problems
+		if slices.Contains(left, "repository") == proven || slices.Contains(left, "") {
+			t.Errorf("%v: left in the state: %q", kind, left)
+		}
 	}
 }
 
