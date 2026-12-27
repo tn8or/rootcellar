@@ -482,11 +482,15 @@ var patternEscaper = func() *strings.Replacer {
 	return strings.NewReplacer(pairs...)
 }()
 
+// ErrNotEmpty is why Restore does not begin.
+var ErrNotEmpty = errors.New("is not empty")
+
 // Restore restores the file or folder with the given path from List into
 // targetDir, under its own name, and verifies the content. The path "" or "/"
 // means the whole snapshot. targetDir must be empty or not exist. The error is
 // LocalDiskFull if the disk with targetDir is full.
-// Items of an *Error tells what failed.
+// Items of an *Error tells what failed. The error is ErrNotEmpty if nothing was done
+// because targetDir has files.
 func (r *Repo) Restore(ctx context.Context, snapshotID, item, targetDir string) (err error) {
 	if err := checkSnapshotID(snapshotID); err != nil {
 		return err
@@ -495,7 +499,7 @@ func (r *Repo) Restore(ctx context.Context, snapshotID, item, targetDir string) 
 	case err != nil && !errors.Is(err, fs.ErrNotExist):
 		return err
 	case len(entries) > 0:
-		return fmt.Errorf("%s is not empty", targetDir)
+		return fmt.Errorf("%s %w", targetDir, ErrNotEmpty)
 	}
 
 	args := []string{"restore", "--json", "--verify", "--target=" + targetDir}

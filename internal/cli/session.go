@@ -81,7 +81,11 @@ func (c *call) load() (*session, error) {
 	s.state, err = state.Load(c.dir.State())
 	if unreadable := (*fs.PathError)(nil); err != nil && !errors.As(err, &unreadable) {
 		if !c.join {
-			return nil, notedError{err, `Your backups are not affected. Run "rootcellar setup --join" with your recovery code to go on.`}
+			note := `Your backups are not affected. Run "rootcellar setup --join" with your recovery code to go on.`
+			if _, err := s.secrets.Get(secrets.RepoKey); err == nil {
+				note += "\n\nIf you have lost the recovery code, move the file " + c.dir.State() + ` to another folder and run "rootcellar setup". This computer still has its key to the backups, so that gives you a new code.`
+			}
+			return nil, notedError{err, note}
 		}
 		// Joining makes what is needed of a new one.
 		aside := c.dir.State() + ".damaged"

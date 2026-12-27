@@ -25,6 +25,9 @@ func descriptor() (*windows.SECURITY_DESCRIPTOR, error) {
 }
 
 func makePrivate(path string) error {
+	if err := checkDisk(path); err != nil {
+		return err
+	}
 	name, err := windows.UTF16PtrFromString(path)
 	if err != nil {
 		return err
@@ -37,6 +40,31 @@ func makePrivate(path string) error {
 	sa.Length = uint32(unsafe.Sizeof(sa))
 	if err := windows.CreateDirectory(name, &sa); err != nil {
 		return &os.PathError{Op: "mkdir", Path: path, Err: err}
+	}
+	return nil
+}
+
+// checkDisk refuses a disk without access lists, such as one with exFAT, where
+// everyone can read and change everything.
+func checkDisk(path string) error {
+	name, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return err
+	}
+	root := make([]uint16, windows.MAX_LONG_PATH)
+	if err := windows.GetVolumePathName(name, &root[0], uint32(len(root))); err != nil {
+		return &os.PathError{Op: "find the disk of", Path: path, Err: err}
+	}
+	var flags uint32
+	if err := windows.GetVolumeInformation(&root[0], nil, 0, nil, nil, &flags, nil, 0); err != nil {
+		return &os.PathError{Op: "read about the disk of", Path: path, Err: err}
+	}
+	return checkDiskFlags(path, flags)
+}
+
+func checkDiskFlags(path string, flags uint32) error {
+	if flags&windows.FILE_PERSISTENT_ACLS == 0 {
+		return fmt.Errorf("the disk with %s cannot protect files from other users, as it has no access lists (it may use exFAT or FAT32). The data folder must be on another disk, such as the one with Windows", path)
 	}
 	return nil
 }

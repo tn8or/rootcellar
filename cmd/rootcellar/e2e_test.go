@@ -285,7 +285,19 @@ func TestEndToEnd(t *testing.T) {
 	w.want(0, []string{"restore", "latest", w.docs, "--to=" + all})
 	w.wantFile(filepath.Join(all, "My docs", "note [1].txt"), "another version")
 
-	w.want(1, []string{"restore", "latest", file, "--to", newest}, "not empty")
+	// Nothing is restored to a folder with files, so nothing may be said about them.
+	for text, args := range map[string][]string{
+		"Nothing was changed": {"latest", file},
+		"no snapshot":         {"ffffffff", file},
+		"not in a folder":     {"latest", filepath.Join(w.dir, "elsewhere")},
+	} {
+		output := w.want(1, append([]string{"restore", "--to", newest}, args...), text)
+		if strings.Contains(output, "cut short") || strings.Contains(output, "Some files are in") {
+			t.Errorf("%q said:\n%s", args, output)
+		}
+	}
+	w.want(1, []string{"restore", "latest", file, "--to", newest}, "not empty", "new or empty folder")
+	w.wantFile(filepath.Join(newest, "note [1].txt"), "another version")
 	w.want(1, []string{"restore", "latest", file + "x", "--to", filepath.Join(w.dir, "none")}, "not in")
 	w.want(1, []string{"restore", "ffffffff", file, "--to", filepath.Join(w.dir, "none")}, "ffffffff")
 	w.want(1, []string{"snapshots", filepath.Join(w.dir, "other")}, w.docs)
@@ -610,11 +622,17 @@ func TestRestoreWithoutState(t *testing.T) {
 	w.want(0, []string{"snapshots", w.docs})
 	w.want(0, restore("1"))
 	w.wantFile(filepath.Join(w.dir, "1", "a"), "a")
-	w.want(1, words("status"), "setup --join")
+	w.want(1, words("status"), "setup --join", "lost the recovery code", w.data.State())
 	if err := os.Remove(w.data.State()); err != nil {
 		t.Fatal(err)
 	}
 	w.want(0, restore("2"))
+	first := w.code
+	w.want(0, words("setup"), "Setup is done") // the way for those who have lost the code
+	if w.code == first {
+		t.Error("there is no new code")
+	}
+	w.want(0, words("backup"))
 
 	w.write(w.data.State(), "{damaged")
 	w.secrets = files(t.TempDir())

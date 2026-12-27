@@ -128,7 +128,9 @@ func (c *call) restore() error {
 			}
 			continue
 		}
-		if err != nil {
+		if errors.Is(err, restic.ErrNotEmpty) {
+			return notedError{err, "Nothing was changed. Use a new or empty folder with --to."}
+		} else if err != nil {
 			return notedError{err, restoreNote(err, target)}
 		}
 		c.say("Restored %s\n  from the backup of %s (snapshot %s)\n  to %s", c.args[1],

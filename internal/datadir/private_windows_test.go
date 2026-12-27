@@ -132,3 +132,16 @@ func TestTrusted(t *testing.T) {
 		}
 	}
 }
+
+func TestDiskWithoutAccessLists(t *testing.T) {
+	dir := t.TempDir()
+	if err := checkDisk(dir); err != nil {
+		t.Errorf("the disk with %s: %v", dir, err)
+	}
+	if err := checkDisk(filepath.Join(dir, "not there", "yet")); err != nil {
+		t.Errorf("a new folder: %v", err)
+	}
+	if err := checkDiskFlags(dir, windows.FILE_CASE_PRESERVED_NAMES); err == nil || !strings.Contains(err.Error(), "another disk") {
+		t.Errorf("a disk like exFAT: %v", err)
+	}
+}

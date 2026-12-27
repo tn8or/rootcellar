@@ -70,4 +70,10 @@ func TestEndToEndSFTP(t *testing.T) {
 	w.want(1, words("backup"))
 	w.want(0, words("trust-server"))
 	w.want(0, words("backup"))
+
+	server.Stop()
+	output := w.want(1, []string{"restore", "latest", file, "--to", filepath.Join(w.dir, "restored")}, "online")
+	if strings.Contains(output, "cut short") {
+		t.Errorf("without a connection:\n%s", output)
+	}
 }
