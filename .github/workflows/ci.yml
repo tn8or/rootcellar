@@ -21,5 +21,32 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
+      - name: Install restic
+        shell: bash
+        env:
+          VERSION: 0.19.1
+        run: |
+          case "$RUNNER_OS-$RUNNER_ARCH" in
+            Linux-X64) file="restic_${VERSION}_linux_amd64.bz2" sum=f415415624dcc452f2a02b8c33641791a8c6d6d3b65bbb3543fcf9a25151585c ;;
+            macOS-ARM64) file="restic_${VERSION}_darwin_arm64.bz2" sum=7be0a144ccc377880f294204aa271d76e4b79554b42a751151d425ce6ebac143 ;;
+            Windows-X64) file="restic_${VERSION}_windows_amd64.zip" sum=da948ad707ed690426473aaba2046cd61f8f90f6f0e7dab6be0d5796531de67d ;;
+            *) echo "no restic checksum for $RUNNER_OS-$RUNNER_ARCH" >&2; exit 1 ;;
+          esac
+          mkdir "$RUNNER_TEMP/restic"
+          cd "$RUNNER_TEMP/restic"
+          curl -fsSL --retry 3 -O "https://github.com/restic/restic/releases/download/v$VERSION/$file"
+          if command -v sha256sum >/dev/null; then check=(sha256sum -c); else check=(shasum -a 256 -c); fi
+          echo "$sum  $file" | "${check[@]}"
+          if [[ $file == *.zip ]]; then
+            unzip -q "$file"
+            mv "${file%.zip}.exe" restic.exe
+            bin=$(cygpath -w "$PWD/restic.exe")
+          else
+            bunzip2 "$file"
+            mv "${file%.bz2}" restic
+            chmod +x restic
+            bin="$PWD/restic"
+          fi
+          echo "RESTIC_BIN=$bin" >> "$GITHUB_ENV"
       - run: go vet ./...
       - run: go test ./...
