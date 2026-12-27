@@ -181,6 +181,33 @@ func TestFindSources(t *testing.T) {
 	}
 }
 
+// Another computer that has the path too makes "latest" a guess.
+func TestFindSourcesOfTwoComputers(t *testing.T) {
+	now := time.Date(2026, 12, 27, 10, 0, 0, 0, time.UTC)
+	at := func(id, machine, folder string, days int) restic.Snapshot {
+		return restic.Snapshot{ID: id, Machine: machine, Paths: []string{folder}, Time: now.AddDate(0, 0, days)}
+	}
+	all := []restic.Snapshot{at("a1", "a", "/docs", -9), at("a2", "a", "/docs", -8), at("a3", "a", "/pictures", -8),
+		at("b1", "b", "/docs", -3), at("b2", "b", "/", -2), at("b3", "b", "/music", -1), at("b4", "b", "/docs", 300)}
+	for path, want := range map[string]string{"/docs/x": "b2 a2", "/pictures": "b2 a3", "/": ""} {
+		_, err := findSources(all, "latest", path, now)
+		var several *severalComputers
+		var got []string
+		if errors.As(err, &several) {
+			for _, s := range several.newest {
+				got = append(got, s.ID)
+			}
+		}
+		if strings.Join(got, " ") != want || (want == "") != (err == nil) {
+			t.Errorf("%s: %q, %v, want %q", path, got, err, want)
+		}
+	}
+	// An ID is not a guess.
+	if sources, err := findSources(all, "a2", "/docs", now); err != nil || len(sources) != 1 {
+		t.Errorf("%v, %v", sources, err)
+	}
+}
+
 func TestDoRequests(t *testing.T) {
 	dir := datadir.Dir(filepath.Join(t.TempDir(), "data"))
 	if err := dir.Create(); err != nil {

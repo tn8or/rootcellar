@@ -84,6 +84,37 @@ func TestNewRepository(t *testing.T) {
 	w.want(2, words("setup --new-repository --join"))
 }
 
+// Two sets of backups are used in turn. What is known about one is wrong for the other.
+func TestOtherRepository(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.write(filepath.Join(w.docs, "a"), "a")
+	b, err := os.ReadFile(w.data.Config())
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.setUp().want(0, words("backup"))
+	first := w.code
+	w.configure(strings.Replace(string(b), "backup", "another", 1))
+	w.want(0, words("setup --new-repository"), "Setup is done")
+	w.want(0, words("backup"))
+	w.want(0, words("status"), "just now")
+
+	w.configure(string(b))
+	w.want(0, words("setup"), "other backups than", "Setup is done")
+	if w.want(0, words("status"), "Last backup: never"); w.code == first {
+		t.Error("there is no new code")
+	}
+	w.want(0, words("backup"))
+	w.want(0, words("setup"), "already set up")
+	w.want(0, words("status"), "just now")
+	w.code = first // which no longer works, so it is not the one for joining
+	w.configure(strings.Replace(string(b), "backup", "another", 1))
+	w.want(1, words("setup --join"), "not the right recovery code")
+	w.configure(string(b))
+	w.want(0, words("status"), "just now")
+}
+
 func TestMailPassword(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)

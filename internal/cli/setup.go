@@ -72,7 +72,12 @@ func (c *call) setup() error {
 	if err := s.askMailPassword(); err != nil {
 		return err
 	}
-	c.say("\nSetup is done. Start the backups with \"rootcellar run\".")
+	if c.join {
+		c.say("\nSetup is done.\n\nIf this computer replaces another one, restore your files first. Otherwise the next\nbackups are of folders where they are missing. For example:\n\n  rootcellar snapshots \"%s\"\n  rootcellar restore latest \"%[1]s\" --to \"%s\"\n\nWhen your files are back in place, start the backups with \"rootcellar run\".",
+			s.cfg.Folders[0].Path, filepath.Join(homeDir(), "restored"))
+	} else {
+		c.say("\nSetup is done. Start the backups with \"rootcellar run\".")
+	}
 	if warning := s.noMail(); warning != "" {
 		c.say("\n%s", warning)
 	}
@@ -175,6 +180,15 @@ func (s *session) makeRepository() error {
 		return err
 	}
 	err = s.loggedIn(func() error { return s.repo(key).Open(s.ctx) })
+	if err == nil && confirmed {
+		if err := s.steps().Recognize(s.ctx, s.repo(key)); err != nil {
+			return err
+		}
+		if !s.state.RecoveryConfirmed {
+			s.say("These are other backups than the ones that this computer used before, so what it\nremembers about those no longer counts, and a new recovery code is needed.")
+			return s.makeCode()
+		}
+	}
 	switch {
 	case err == nil && confirmed:
 		s.say("Rootcellar is already set up. \"rootcellar new-code\" replaces the recovery code.")

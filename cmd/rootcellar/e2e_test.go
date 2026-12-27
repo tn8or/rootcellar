@@ -315,9 +315,67 @@ func TestEndToEnd(t *testing.T) {
 	}
 	replacement.configure(string(b))
 	replacement.want(1, words("setup"), "setup --join")
-	replacement.want(0, words("setup --join"), "Setup is done")
+	output := replacement.want(0, words("setup --join"), "Setup is done", "restore your files first",
+		`rootcellar snapshots "`+w.docs+`"`, `rootcellar restore latest "`+w.docs+`" --to `, `"rootcellar run"`)
+	if strings.Index(output, "rootcellar restore") > strings.Index(output, `"rootcellar run"`) {
+		t.Errorf("the backups come before the restore:\n%s", output)
+	}
 	replacement.want(0, []string{"restore", ids[0], file, "--to", filepath.Join(w.dir, "after")})
 	w.wantFile(filepath.Join(w.dir, "after", "note [1].txt"), "the first version")
+}
+
+// The first backup of a replacement is of a folder that is still empty. It must not be
+// taken for the files that were lost.
+func TestRestoreAfterReplacement(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	file := filepath.Join(w.docs, "a")
+	w.write(file, "a")
+	w.setUp().want(0, words("backup"))
+	old := w.state().MachineID[:8]
+	listed := w.want(0, []string{"snapshots", w.docs})
+	if strings.Contains(listed, "omputer") {
+		t.Errorf("there is only one computer:\n%s", listed)
+	}
+	oldID := shortID.FindString(listed)
+
+	b, err := os.ReadFile(w.data.Config())
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.data, w.secrets = datadir.Dir(filepath.Join(w.dir, "data2")), files(t.TempDir())
+	w.configure(string(b))
+	w.want(0, words("setup --join"))
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	to := func(name string) string { return filepath.Join(w.dir, name) }
+	w.want(0, []string{"restore", "latest", w.docs, "--to", to("before")}, "1 file")
+	w.wantFile(filepath.Join(to("before"), "My docs", "a"), "a")
+
+	w.want(0, words("backup"))
+	listed = w.want(0, []string{"snapshots", w.docs}, "another computer ("+old+")", "this computer")
+	ids := shortID.FindAllString(listed, -1)
+	if len(ids) != 2 || ids[0] != oldID {
+		t.Fatalf("snapshots %q", ids)
+	}
+	for _, path := range []string{w.docs, file} {
+		w.want(1, []string{"restore", "latest", path, "--to", to("stopped")}, ids[0], ids[1], "this computer", "another computer ("+old+")",
+			`rootcellar restore <snapshot> "`+path+`" --to "`+to("stopped")+`"`)
+	}
+	if _, err := os.Stat(to("stopped")); err == nil {
+		t.Error("something was restored")
+	}
+	w.want(0, []string{"restore", ids[0], w.docs, "--to", to("old")}, "1 file")
+	w.wantFile(filepath.Join(to("old"), "My docs", "a"), "a")
+	w.want(0, []string{"restore", ids[1], w.docs, "--to", to("new")}, "NO FILES", "empty")
+
+	// Without the state, nobody knows which one this computer is.
+	w.write(w.data.State(), "{damaged")
+	w.want(1, []string{"restore", "latest", w.docs, "--to", to("stopped")}, ids[0], ids[1], "computer "+old)
+	if output := w.want(0, []string{"snapshots", w.docs}, "computer "+old); strings.Contains(output, "this computer") {
+		t.Errorf("it guesses:\n%s", output)
+	}
 }
 
 func TestBackupBeforeSetup(t *testing.T) {

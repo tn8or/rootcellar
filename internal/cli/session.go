@@ -178,11 +178,15 @@ func (s *session) open() (*restic.Repo, error) {
 
 // openToRead returns the repository for commands that only read it. They work while
 // another copy runs, so their ssh has files of its own, which done removes. They also
-// work without the state, as that must not keep anybody from the backups.
+// work without the state, as that must not keep anybody from the backups, but then
+// repo.Machine is "".
 func (c *call) openToRead() (repo *restic.Repo, done func(), err error) {
 	s, err := c.loadConfig()
 	if err != nil {
 		return nil, func() {}, err
+	}
+	if st, err := state.Load(c.dir.State()); err == nil && st.RecoveryConfirmed { // or it is a new one
+		s.state = st
 	}
 	s.ssh.Tag = strconv.Itoa(os.Getpid())
 	repo, err = s.open()

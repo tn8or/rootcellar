@@ -90,7 +90,7 @@ func NormalizeCode(input string) string {
 // earlier code that is confirmed keeps working until Confirm has got the new one,
 // so that the user is never without a code, and backups may go on meanwhile. If
 // the repository belongs to another machine or installation, the error says to
-// use Join, and nothing is changed.
+// join it, and nothing is changed.
 func (s *Setup) Begin(ctx context.Context) (code string, err error) {
 	daily, err := s.Secrets.Get(secrets.RepoKey)
 	stored := err == nil
@@ -106,7 +106,7 @@ func (s *Setup) Begin(ctx context.Context) (code string, err error) {
 	keys, err := repo.Keys(ctx)
 	switch restic.KindOf(err) {
 	case restic.WrongPassword:
-		return "", fmt.Errorf("the repository exists, but this machine has no key to it; use Join with its recovery code: %w", err)
+		return "", fmt.Errorf(`the backups are there, but this computer has no key to them. Run "rootcellar setup --join" with their recovery code: %w`, err)
 	case restic.NoRepository:
 		if s.usedRepository() && !s.NewRepository {
 			return "", fmt.Errorf("this machine has used a repository that is not there now; connect the disk or check the target: %w", err)
@@ -118,6 +118,9 @@ func (s *Setup) Begin(ctx context.Context) (code string, err error) {
 		if err != nil {
 			return "", err
 		}
+	}
+	if err := s.recognize(ctx, repo, keys); err != nil {
+		return "", err
 	}
 
 	for _, k := range keys {
@@ -154,17 +157,88 @@ func (s *Setup) usedRepository() bool {
 	return false
 }
 
-// create makes the repository. What the state says about an earlier one, such as
-// its keys and the last backups, no longer holds.
-func (s *Setup) create(ctx context.Context, repo *restic.Repo, daily string, stored bool) error {
-	err := s.update(func(st *state.State) {
-		*st = state.State{
-			MachineID: st.MachineID,
-			Folders:   map[string]state.FolderState{},
-			Problems:  map[string]state.Problem{},
-		}
-	})
+// forget removes what the state says about a repository, such as its keys and the last
+// backups. The mail has nothing to do with that.
+func forget(st *state.State) {
+	*st = state.State{
+		MachineID: st.MachineID,
+		Folders:   map[string]state.FolderState{},
+		Problems:  map[string]state.Problem{},
+		MailError: st.MailError,
+	}
+}
+
+// Recognize makes the state forget another repository than repo, which is opened with
+// the daily key. If its recovery code is then not known to be confirmed, the state says
+// so.
+func (s *Setup) Recognize(ctx context.Context, repo *restic.Repo) error {
+	keys, err := repo.Keys(ctx)
 	if err != nil {
+		return err
+	}
+	return s.recognize(ctx, repo, keys)
+}
+
+func (s *Setup) recognize(ctx context.Context, repo *restic.Repo, keys []restic.Key) error {
+	change, err := s.compare(ctx, repo, keys)
+	if err != nil || change == nil {
+		return err
+	}
+	return s.update(change)
+}
+
+// compare returns what must change in the state for it to be about repo, or nil. keys
+// are those of repo.
+func (s *Setup) compare(ctx context.Context, repo *restic.Repo, keys []restic.Key) (change func(*state.State), err error) {
+	id, err := repo.ID(ctx)
+	if err != nil {
+		return nil, err
+	}
+	known := s.State.RepositoryID
+	if known == id {
+		return nil, nil
+	}
+	// A state from before the ID was kept may be about this one.
+	keepHistory, keepKeys := false, false
+	if known == "" {
+		if len(s.State.Folders) > 0 {
+			if keepHistory, err = s.hasSnapshots(ctx, repo); err != nil {
+				return nil, err
+			}
+		}
+		keepKeys = slices.ContainsFunc(keys, func(k restic.Key) bool {
+			return k.ID == s.State.RecoveryKey || k.ID == s.State.PendingKey
+		})
+	}
+	return func(st *state.State) {
+		old := *st
+		if !keepHistory {
+			forget(st)
+		}
+		if keepKeys {
+			st.RecoveryKey, st.PendingKey, st.RecoveryConfirmed = old.RecoveryKey, old.PendingKey, old.RecoveryConfirmed
+		}
+		st.RepositoryID = id
+	}, nil
+}
+
+// hasSnapshots tells whether this machine has backups in repo. If some cannot be read,
+// it may have, so that a pause after damage is not forgotten.
+func (s *Setup) hasSnapshots(ctx context.Context, repo *restic.Repo) (bool, error) {
+	// It only reads, and a lock that a lost machine has left must not stop it.
+	runner := *repo.R
+	runner.NoLock = true
+	all, err := (&restic.Repo{R: &runner, Machine: repo.Machine}).AllSnapshots(ctx)
+	if err != nil && restic.KindOf(err) != restic.Damaged {
+		return false, err
+	}
+	return err != nil || slices.ContainsFunc(all, func(snapshot restic.Snapshot) bool { return snapshot.Machine == s.State.MachineID }), nil
+}
+
+// create makes the repository. What the state says about an earlier one no longer
+// holds.
+func (s *Setup) create(ctx context.Context, repo *restic.Repo, daily string, stored bool) error {
+	if err := s.update(forget); err != nil {
 		return err
 	}
 	// Stored first, so that an interruption cannot lock us out.
@@ -249,7 +323,17 @@ func (s *Setup) Join(ctx context.Context, code string) error {
 	if err != nil {
 		return err
 	}
-	return s.setConfirmed(key.ID)
+	change, err := s.compare(ctx, repo, nil)
+	if err != nil {
+		return err
+	}
+	// At once, so that the state is never half about each repository.
+	return s.update(func(st *state.State) {
+		if change != nil {
+			change(st)
+		}
+		confirm(st, key.ID)
+	})
 }
 
 // openWithCode returns the repository opened with a recovery code, and the
@@ -275,9 +359,11 @@ func refused(message string) error {
 
 // setConfirmed saves that the user has the code of the key id.
 func (s *Setup) setConfirmed(id string) error {
-	return s.update(func(st *state.State) {
-		st.RecoveryKey, st.PendingKey, st.RecoveryConfirmed = id, "", true
-	})
+	return s.update(func(st *state.State) { confirm(st, id) })
+}
+
+func confirm(st *state.State, id string) {
+	st.RecoveryKey, st.PendingKey, st.RecoveryConfirmed = id, "", true
 }
 
 // update changes the state and saves it. If that fails, nothing has changed.

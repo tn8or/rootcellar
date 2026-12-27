@@ -1376,6 +1376,24 @@ func TestInitHalfFinished(t *testing.T) {
 	}
 }
 
+func TestID(t *testing.T) {
+	t.Parallel()
+	r, other := newRepo(t), newRepo(t)
+	id, err := r.ID(t.Context())
+	if err != nil || len(id) != 64 {
+		t.Fatalf("%q, %v", id, err)
+	}
+	if again, err := r.ID(t.Context()); err != nil || again != id {
+		t.Errorf("then %q, %v", again, err)
+	}
+	if got, err := other.ID(t.Context()); err != nil || got == id {
+		t.Errorf("another one has %q, %v", got, err)
+	}
+	r.R.Repo = filepath.Join(t.TempDir(), "gone")
+	_, err = r.ID(t.Context())
+	wantError(t, err, NoRepository)
+}
+
 func TestOpenNoRepository(t *testing.T) {
 	r := &Repo{R: realRunner(t)}
 	wantError(t, r.Open(context.Background()), NoRepository)

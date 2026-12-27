@@ -61,18 +61,42 @@ func (c *call) snapshots() error {
 	if len(found) == 0 {
 		return fmt.Errorf("there are no backups of %s. There are of:\n%s", c.args[0], folderList(all))
 	}
-	c.say("%-*s  %-28s  %s", shortIDLength, "Snapshot", "Time", "Files")
+	// Which computer only matters if there is more than one.
+	marked := slices.ContainsFunc(found, func(s restic.Snapshot) bool {
+		return s.Machine != found[0].Machine || repo.Machine != "" && s.Machine != repo.Machine
+	})
+	line := func(id, time, files, computer string) {
+		if !marked {
+			computer = ""
+		}
+		c.say("%s", strings.TrimRight(fmt.Sprintf("%-*s  %-28s  %-9s  %s", shortIDLength, id, time, files, computer), " "))
+	}
+	line("Snapshot", "Time", "Files", "Computer")
 	for _, s := range found {
 		files := "unknown"
 		if s.Summary != nil {
 			files = fmt.Sprint(s.Summary.Files)
 		}
-		c.say("%-*s  %-28s  %s", shortIDLength, shortID(s), s.Time.Local().Format(timeFormat), files)
+		line(shortID(s), s.Time.Local().Format(timeFormat), files, computer(s, repo.Machine))
 	}
 	return nil
 }
 
 func shortID(s restic.Snapshot) string { return s.ID[:min(shortIDLength, len(s.ID))] }
+
+// computer tells which one made a backup. own is the ID of this one, or "" if that is
+// not known.
+func computer(s restic.Snapshot, own string) string {
+	short := []rune(s.Machine)
+	name := string(short[:min(shortIDLength, len(short))])
+	switch own {
+	case "":
+		return "computer " + name
+	case s.Machine:
+		return "this computer"
+	}
+	return "another computer (" + name + ")"
+}
 
 // folderList writes the folders that are in the snapshots, as they are in a listing.
 func folderList(all []restic.Snapshot) string {
@@ -105,7 +129,9 @@ func (c *call) restore() error {
 		return err
 	}
 	sources, err := findSources(all, c.args[0], c.args[1], time.Now())
-	if err != nil {
+	if several := (*severalComputers)(nil); errors.As(err, &several) {
+		return notedError{err, chooseSnapshot(several.newest, repo.Machine, c.args[1], target)}
+	} else if err != nil {
 		return err
 	}
 
@@ -133,14 +159,44 @@ func (c *call) restore() error {
 		} else if err != nil {
 			return notedError{err, restoreNote(err, target)}
 		}
+		restored := filepath.Join(target, path.Base(item))
 		c.say("Restored %s\n  from the backup of %s (snapshot %s)\n  to %s", c.args[1],
-			src.snapshot.Time.Local().Format(timeFormat), shortID(src.snapshot), filepath.Join(target, path.Base(item)))
+			src.snapshot.Time.Local().Format(timeFormat), shortID(src.snapshot), restored)
+		switch files, err := countFiles(target); {
+		case err != nil: // it was restored, but cannot be counted
+		case files == 0:
+			c.say("\nThere were NO FILES to restore, as the folder was empty when it was backed up.\n\"rootcellar snapshots\" lists other backups.")
+		default:
+			c.say("  with %s", count(files, "file"))
+		}
 		return nil
 	}
 	if c.args[0] == latest {
 		return fmt.Errorf(`%s is not in the newest backup. "rootcellar snapshots" lists the older ones`, c.args[1])
 	}
 	return fmt.Errorf("%s is not in the snapshot %s", c.args[1], c.args[0])
+}
+
+// chooseSnapshot tells how to restore from one of the snapshots.
+func chooseSnapshot(newest []restic.Snapshot, own, item, target string) string {
+	var b strings.Builder
+	b.WriteString("Nothing was restored. The newest backup from each computer is:\n\n")
+	for _, s := range newest {
+		fmt.Fprintf(&b, "  %s  %-28s  %s\n", shortID(s), s.Time.Local().Format(timeFormat), computer(s, own))
+	}
+	fmt.Fprintf(&b, "\nIf this computer replaces another one, your files are in the backup from that. Use\nthe ID of the one that you want:\n\n  rootcellar restore <snapshot> \"%s\" --to \"%s\"\n\n\"rootcellar snapshots\" lists the older ones.", item, target)
+	return b.String()
+}
+
+// countFiles returns how many files and links are below folder.
+func countFiles(folder string) (n int, err error) {
+	err = filepath.WalkDir(folder, func(_ string, d os.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			n++
+		}
+		return err
+	})
+	return n, err
 }
 
 const failedListed = 20 // files, after a restore
@@ -185,6 +241,15 @@ func restoreNote(err error, target string) string {
 
 const latest = "latest"
 
+// severalComputers is why "latest" says too little.
+type severalComputers struct {
+	newest []restic.Snapshot // one of each
+}
+
+func (e *severalComputers) Error() string {
+	return "more than one computer has backups of this, so \"latest\" does not tell which one is meant"
+}
+
 // source is where something may be restored from.
 type source struct {
 	snapshot restic.Snapshot
@@ -193,7 +258,9 @@ type source struct {
 
 // findSources returns the snapshots that may hold the file or folder that the user
 // means, the best one first. id is an ID, a part of one from its start, or latest,
-// which is the newest snapshot of each folder that the path is in.
+// which is the newest snapshot of each folder that the path is in. The error is a
+// *severalComputers if latest could be from more than one, as a replacement may have
+// backed up a folder that was still empty.
 func findSources(all []restic.Snapshot, id, given string, now time.Time) ([]source, error) {
 	var found []source
 	if id == latest {
@@ -204,13 +271,24 @@ func findSources(all []restic.Snapshot, id, given string, now time.Time) ([]sour
 		slices.SortStableFunc(newestFirst, func(a, b restic.Snapshot) int {
 			return after(a.Time, now) - after(b.Time, now)
 		})
+		var ofEach []restic.Snapshot // computer, the newest one
 		for _, s := range newestFirst {
 			for _, folder := range s.Paths {
-				if item, ok := itemIn(folder, given); ok && !seen[folder] {
+				item, ok := itemIn(folder, given)
+				if !ok {
+					continue
+				}
+				if !slices.ContainsFunc(ofEach, func(other restic.Snapshot) bool { return other.Machine == s.Machine }) {
+					ofEach = append(ofEach, s)
+				}
+				if !seen[folder] {
 					seen[folder] = true
 					found = append(found, source{s, item})
 				}
 			}
+		}
+		if len(ofEach) > 1 {
+			return nil, &severalComputers{ofEach}
 		}
 		if len(found) == 0 {
 			return nil, fmt.Errorf("%s is not in a folder with backups. There are backups of:\n%s", given, folderList(all))

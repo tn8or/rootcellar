@@ -682,8 +682,8 @@ func TestBeginOnForeignRepository(t *testing.T) {
 		wantUnchanged := m.snapshot(t)
 		_, err := m.Begin(t.Context())
 		wantKind(t, err, restic.WrongPassword)
-		if err == nil || !strings.Contains(err.Error(), "Join") {
-			t.Errorf("%s: error %v does not name Join", name, err)
+		if err == nil || !strings.Contains(err.Error(), "rootcellar setup --join") {
+			t.Errorf("%s: error %v does not name the command", name, err)
 		}
 		wantUnchanged()
 	}
@@ -768,6 +768,147 @@ func TestJoin(t *testing.T) {
 
 	// The new machine can replace the code.
 	m.confirm(t, m.begin(t))
+}
+
+// remember gives the machine a history, as the engine does.
+func (m *machine) remember(t *testing.T) {
+	t.Helper()
+	now := time.Now().Round(0)
+	st := m.State
+	st.Folders = map[string]state.FolderState{"/a": {LastSuccess: now, LastAttempt: now}}
+	st.Problems = map[string]state.Problem{"damage": {Since: now, MailedAt: now}}
+	st.Solved = map[string]state.Problem{"target": {Since: now, MailedAt: now}}
+	st.LastCheck, st.LastTrial, st.PruneWaitFrom, st.CheckedAll = now, now, now, now
+	st.Check.LastSuccess, st.CleanupPaused, st.Reported, st.TargetFull = now, true, []string{"damage"}, []string{"prune"}
+	st.MailError = state.MailError{At: now, Text: "no such host"} // has nothing to do with the repository
+	if err := st.Save(m.StatePath); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// wantHistory checks that the state has all of what remember made, or none of it, and
+// the ID of the repository.
+func (m *machine) wantHistory(t *testing.T, want bool) {
+	t.Helper()
+	saved, err := state.Load(m.StatePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := m.Repo(m.secrets.values[secrets.RepoKey]).ID(t.Context())
+	if err != nil || len(id) != 64 {
+		t.Fatalf("repository ID %q, %v", id, err)
+	}
+	for where, s := range map[string]*state.State{"memory": m.State, "the file": saved} {
+		if s.RepositoryID != id || s.MachineID == "" || s.MailError.Text == "" {
+			t.Errorf("in %s: repository %q, want %q; machine %q, mail error %q", where, s.RepositoryID, id, s.MachineID, s.MailError.Text)
+		}
+		rest := *s
+		rest.MachineID, rest.RepositoryID, rest.RecoveryKey, rest.PendingKey, rest.RecoveryConfirmed, rest.MailError = "", "", "", "", false, state.MailError{}
+		empty := reflect.DeepEqual(rest, state.State{Folders: map[string]state.FolderState{}, Problems: map[string]state.Problem{}})
+		if empty == want || want && (len(s.Folders) != 1 || !s.CleanupPaused || len(s.Problems) != 1) {
+			t.Errorf("in %s: %+v, want the history kept: %v", where, rest, want)
+		}
+	}
+}
+
+// saveSnapshot backs up a file as this machine.
+func (m *machine) saveSnapshot(t *testing.T) {
+	t.Helper()
+	src := t.TempDir()
+	if err := os.WriteFile(filepath.Join(src, "a"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Repo(m.secrets.values[secrets.RepoKey]).Backup(t.Context(), src, nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// use makes the machine use another repository.
+func (m *machine) use(dir string) {
+	real := m.Repo
+	m.dir = dir
+	m.Repo = func(password string) *restic.Repo {
+		r := real(password)
+		r.R.Repo = dir
+		return r
+	}
+}
+
+// The history is about one repository, and is wrong for any other.
+func TestJoinForgetsOtherRepository(t *testing.T) {
+	t.Parallel()
+	owner := newMachine(t, repoDir(t))
+	code := owner.begin(t)
+	owner.confirm(t, code)
+	m := newMachine(t, repoDir(t))
+	m.confirm(t, m.begin(t))
+	m.saveSnapshot(t)
+	m.remember(t)
+
+	m.use(owner.dir)
+	wantUnchanged := m.snapshot(t)
+	wantKind(t, m.Join(t.Context(), NewRecoveryCode()), restic.WrongPassword)
+	wantUnchanged()
+	if err := m.Join(t.Context(), code); err != nil {
+		t.Fatal(err)
+	}
+	m.wantHistory(t, false)
+	m.wantConfirmed(t, true)
+	m.wantKeys(t, owner.State.RecoveryKey, "")
+
+	m.remember(t)
+	if err := m.Join(t.Context(), code); err != nil {
+		t.Fatal(err)
+	}
+	m.wantHistory(t, true)
+
+	// A state from before the ID was kept. Only the snapshots show what it is about.
+	m.State.RepositoryID = ""
+	m.remember(t)
+	if err := m.Join(t.Context(), code); err != nil {
+		t.Fatal(err)
+	}
+	m.wantHistory(t, false)
+	m.saveSnapshot(t)
+	m.State.RepositoryID = ""
+	m.remember(t)
+	if err := m.Join(t.Context(), code); err != nil {
+		t.Fatal(err)
+	}
+	m.wantHistory(t, true)
+}
+
+// Two disks that are used in turn may have the same daily key.
+func TestBeginForgetsOtherRepository(t *testing.T) {
+	t.Parallel()
+	m := newMachine(t, repoDir(t))
+	first := m.dir
+	m.confirm(t, m.begin(t))
+	m.saveSnapshot(t)
+	m.use(repoDir(t))
+	m.NewRepository = true
+	m.confirm(t, m.begin(t))
+	m.remember(t)
+	m.NewRepository = false
+
+	m.begin(t) // a new code for the same repository
+	m.wantHistory(t, true)
+	m.wantConfirmed(t, true)
+
+	m.use(first)
+	m.begin(t)
+	m.wantHistory(t, false)
+	m.wantConfirmed(t, false)
+
+	// Without an ID, the confirmed code shows that it is the same repository, but not
+	// that there are backups in it.
+	m = newMachine(t, repoDir(t))
+	m.confirm(t, m.begin(t))
+	m.State.RepositoryID = ""
+	m.remember(t)
+	m.begin(t)
+	m.wantHistory(t, false)
+	m.wantConfirmed(t, true)
 }
 
 func TestJoinWrongCode(t *testing.T) {

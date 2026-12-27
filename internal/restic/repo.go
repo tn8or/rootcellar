@@ -46,6 +46,8 @@ type Snapshot struct {
 	ID    string    `json:"id"`
 	Time  time.Time `json:"time"`
 	Paths []string  `json:"paths"`
+	// Machine is the ID of the computer that made it, from Repo.Machine there.
+	Machine string `json:"hostname"`
 	// Summary is about the backup that made it; nil if that was not saved.
 	Summary *struct {
 		Files int `json:"total_files_processed"`
@@ -111,6 +113,26 @@ func (r *Repo) Init(ctx context.Context) error {
 // Open checks that the repository exists and that the password opens it.
 func (r *Repo) Open(ctx context.Context) error {
 	return r.R.Run(ctx, nil, "cat", "--json", "config")
+}
+
+// ID returns the ID of the repository, which never changes.
+func (r *Repo) ID(ctx context.Context) (string, error) {
+	var b []byte
+	err := r.R.Run(ctx, func(line []byte) { b = append(b, line...) }, "cat", "--json", "config")
+	if err != nil {
+		return "", err
+	}
+	var config struct {
+		ID string `json:"id"`
+	}
+	// stderr may have added lines before it.
+	if start := bytes.LastIndexByte(b, '{'); start >= 0 {
+		b = b[start:]
+	}
+	if err := json.Unmarshal(b, &config); err != nil || config.ID == "" {
+		return "", errors.New("restic did not tell the ID of the repository")
+	}
+	return config.ID, nil
 }
 
 // Backup saves a snapshot of folder. What could not be read is listed in the
