@@ -38,7 +38,7 @@ jobs:
           if command -v sha256sum >/dev/null; then check=(sha256sum -c); else check=(shasum -a 256 -c); fi
           echo "$sum  $file" | "${check[@]}"
           if [[ $file == *.zip ]]; then
-            unzip -q "$file"
+            /c/Windows/System32/tar.exe -xf "$file"  # Git Bash has no unzip, and its tar cannot read zip
             mv "${file%.zip}.exe" restic.exe
             bin=$(cygpath -w "$PWD/restic.exe")
           else
