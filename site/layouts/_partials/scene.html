@@ -1,0 +1,82 @@
+{{- /* The cellar under the house. The shelves show the retention rule from
+docs/design.md: everything for 90 days, then one snapshot a month for a year.
+The drawing runs past the viewBox on both sides, so wide screens see more soil
+and phones see the cellar. Colours are classes in main.css, since the CSP
+blocks inline styles. */ -}}
+{{- $plants := slice
+  (dict "x" -520 "k" "beet") (dict "x" -400 "k" "carrot") (dict "x" -290 "k" "carrot")
+  (dict "x" -170 "k" "beet") (dict "x" -40 "k" "carrot") (dict "x" 75 "k" "beet") (dict "x" 195 "k" "carrot")
+  (dict "x" 1000 "k" "carrot") (dict "x" 1115 "k" "beet") (dict "x" 1235 "k" "carrot")
+  (dict "x" 1350 "k" "beet") (dict "x" 1480 "k" "carrot") (dict "x" 1590 "k" "carrot") (dict "x" 1710 "k" "beet") -}}
+{{- $stones := slice (slice -440 350 46) (slice -210 400 30) (slice 40 370 52) (slice 230 420 26) (slice 965 390 34) (slice 1180 360 48) (slice 1420 410 30) (slice 1640 350 44) -}}
+<div class="scene">
+<svg viewBox="0 0 1200 480" role="img" aria-label="Et hus med en jordkælder under. På øverste hylde står alt fra de seneste 90 dage, på nederste ét glas for hver måned i et år.">
+  <defs>
+    <symbol id="carrot" viewBox="0 0 80 200" overflow="visible">
+      <path class="leaf" d="M38 62C30 40 12 34 8 10c18 6 26 20 30 34C36 26 34 14 42 0c8 14 6 30 4 44 6-14 14-24 28-28-2 22-20 30-28 46z"/>
+      <path class="carrot" d="M18 66c6-12 38-12 44 0 6 14-8 70-20 122-2 6-6 6-8 0C24 136 12 80 18 66z"/>
+      <path class="carrot-dark" d="M50 59c6 1 10 4 12 7 6 14-8 70-20 122-1 3-2 4-4 4 6-50 18-100 12-133z"/>
+      <path class="carrot-line" d="M18 86h16M26 112h12M27 138h9M48 98h11"/>
+    </symbol>
+    <symbol id="beet" viewBox="0 0 100 200" overflow="visible">
+      <path class="leaf" d="M46 64C20 56 6 36 14 12c20 6 32 26 36 46C46 34 50 12 68 0c12 22 4 46-12 62z"/>
+      <path class="stem" d="M50 70C46 50 36 34 24 24M51 70c2-22 8-38 15-52"/>
+      <path class="beet" d="M50 64c34-4 48 18 44 42-4 24-28 32-38 44-4 8-4 26-6 40-3-14-4-32-8-40C32 138 8 130 6 106 2 82 16 60 50 64z"/>
+      <path class="beet-dark" d="M66 66c22 4 31 22 28 40-4 24-28 32-38 44-4 8-4 26-6 40-1-8-2-16-3-24 6-34 36-50 19-100z"/>
+      <path class="beet-line" d="M22 94c2-8 8-14 16-16"/>
+    </symbol>
+  </defs>
+
+  <circle class="sun" cx="930" cy="40" r="62"/>
+  <path class="far" d="M-900 130C-500 40-200 60 120 92S800 20 1150 70s600 20 950 60v80H-900z"/>
+  <path class="soil" d="M-900 150Q600 90 2100 150V500H-900z"/>
+  <path class="soil-deep" d="M-900 330Q-300 300 200 340T1200 330T2100 330V500H-900z"/>
+  {{- range $stones }}
+  {{- $x := index . 0 }}{{ $y := index . 1 }}{{ $w := index . 2 }}
+  <path class="stone" d="M{{ $x }} {{ $y }}q{{ div $w 4 }}-{{ div $w 2 }} {{ div $w 1.6 }}-{{ div $w 2.4 }}t{{ div $w 1.8 }} {{ div $w 2 }}q-{{ div $w 3 }} {{ div $w 3 }}-{{ add (div $w 1.6) (div $w 1.8) }}-{{ sub (div $w 2) (div $w 2.4) }}z"/>
+  {{- end }}
+  <path class="grass" d="M-900 146Q600 86 2100 146V160Q600 100-900 160z"/>
+  {{- range $plants }}
+  {{- $t := div (add .x 900.0) 3000.0 }}
+  {{- $y := sub 150.0 (mul 120.0 $t (sub 1.0 $t)) }}
+  <use href="#{{ .k }}" x="{{ .x }}" y="{{ printf "%.0f" (sub $y 62) }}" width="{{ cond (eq .k "beet") 95 72 }}" height="190"/>
+  {{- end }}
+
+  <path class="wall" d="M300 458V232A300 94 0 0 1 900 232V458z"/>
+  <path class="room" d="M320 444V232A280 76 0 0 1 880 232V444z"/>
+  <path class="glow" d="M584 157L390 444H810L616 157z"/>
+  <path class="shaft" d="M578 112H622V166H578z"/>
+  <path class="ladder" d="M588 116V240M612 116V240M588 134H612M588 152H612M588 170H612M588 188H612M588 206H612M588 224H612"/>
+
+  <path class="house" d="M520 48H680V122H520z"/>
+  <path class="house-dark" d="M640 48H680V122H640z"/>
+  <path class="chimney" d="M640-14H660V30H640z"/>
+  <path class="roof" d="M502 52L600-22 698 52z"/>
+  <path class="roof-dark" d="M600-22L698 52H640z"/>
+  <path class="window" d="M540 64H590V98H540z"/>
+  <path class="laptop" d="M552 78H578V94H552zM548 94H582V98H548z"/>
+  <path class="door" d="M606 66H632V122H606z"/>
+
+  {{- range seq 0 19 }}
+  {{- $x := add 338 (mul . 26.4) }}
+  {{- if or (lt . 9) (gt . 10) }}
+  <g transform="translate({{ printf "%.1f" $x }} 242)">
+    <path class="fill{{ mod (mul . 7) 4 }}" d="M1 12Q1 8 5 8H17Q21 8 21 12V40H1z"/>
+    <path class="shade" d="M15 8H17Q21 8 21 12V40H15z"/>
+    <path class="lid" d="M3 2H19V8H3z"/><path class="label" d="M4 20H14V30H4z"/>
+  </g>
+  {{- end }}
+  {{- end }}
+  <path class="board" d="M320 282H880V291H320z"/>
+  <text x="600" y="315">Alt fra de seneste 90 dage</text>
+  {{- range seq 0 11 }}
+  <g transform="translate({{ add 338 (mul . 44.4) }} 336)">
+    <path class="fill{{ mod (mul . 3) 4 }}" d="M1 20Q1 12 8 12H28Q35 12 35 20V62H1z"/>
+    <path class="shade" d="M26 12H28Q35 12 35 20V62H26z"/>
+    <path class="lid" d="M5 3H31V12H5z"/><path class="label" d="M6 28H24V46H6z"/>
+  </g>
+  {{- end }}
+  <path class="board" d="M320 398H880V407H320z"/>
+  <text x="600" y="432">Derefter én om måneden i et år</text>
+</svg>
+</div>
