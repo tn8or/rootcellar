@@ -369,6 +369,38 @@ func TestCleanupIsNotOverdueWhilePaused(t *testing.T) {
 	})
 }
 
+// The prune waits for a folder that is never finished. The mail about the folder is
+// enough, but a prune that then fails by itself is told about.
+func TestHeldPruneIsNotOverdue(t *testing.T) {
+	simulate(t, func(t *testing.T, m *machine) {
+		m.folders[0].Every = day
+		m.folders = append(m.folders, config.Folder{Path: folderB, Every: day})
+		m.backup = func(_ context.Context, folder string) error {
+			if folder == folderB {
+				return broken(restic.Interrupted)
+			}
+			return nil
+		}
+		pruned := false
+		m.upkeep = func(name string) error {
+			if name == "prune" {
+				pruned = true
+				return broken(restic.Unknown)
+			}
+			return nil
+		}
+		m.on(29 * day)
+		m.want(bStale)
+		if pruned {
+			t.Error("pruned before the backup was finished")
+		}
+		m.on(10 * day)
+		m.want()
+		m.on(2 * day)
+		m.want("unused space has not been freed for too long")
+	})
+}
+
 // The check that finds damage again and again is the reminder.
 func TestReminderAboutDamage(t *testing.T) {
 	simulate(t, func(t *testing.T, m *machine) {

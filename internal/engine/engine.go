@@ -28,6 +28,10 @@ const (
 	checkEvery  = 7 * day
 	trialEvery  = 30 * day
 
+	// longestPruneWait is how long unfinished backups may hold the prune back. A folder
+	// that is gone for good must not fill the target.
+	longestPruneWait = 30 * day
+
 	checkPercent = 5 // of the data, in each check
 
 	tickEvery = time.Minute
@@ -104,6 +108,7 @@ type Engine struct {
 	reported map[string]bool // open problems with an event in this pass
 	soon     map[string]bool // folders that a person has asked to back up
 	hurry    bool            // whether Run should not wait for its next Tick
+	held     bool            // whether the prune is due but held back, as holdPrune found
 }
 
 // now returns the wall-clock time. The monotonic clock can stop while the machine
@@ -253,6 +258,7 @@ func (e *Engine) newPass() (*pass, error) {
 	p := &pass{Engine: e}
 	p.countRunning()
 	p.countFrom(p.now())
+	p.holdPrune(p.now())
 	p.save()
 	p.reportSolved() // what was not reported before a restart, or is about a removed folder
 	return p, nil
@@ -313,6 +319,42 @@ func (p *pass) countFrom(now time.Time) {
 			u.State.NoSuccessSince = now
 		}
 	}
+	if !valid(p.State.PruneWaitFrom) {
+		p.State.PruneWaitFrom = now
+		if valid(p.State.LastPrune) { // in a state from before there was a wait
+			p.State.PruneWaitFrom = p.State.LastPrune
+		}
+	}
+}
+
+// pruneMustWait tells whether unfinished backups hold the prune back. What they have
+// stored is in no snapshot, so a prune would remove it, and a large first backup on a
+// laptop might never get to its end. It must not be called while a backup runs, as
+// that looks unfinished too.
+func (e *Engine) pruneMustWait(now time.Time) bool {
+	from := e.State.PruneWaitFrom // zero before the first success, and in an older state
+	if e.targetFull() || !from.IsZero() && passed(longestPruneWait, from, now) {
+		return false
+	}
+	return slices.ContainsFunc(e.Cfg.Folders, func(f config.Folder) bool {
+		s := e.State.Folders[f.Path]
+		// The end of a success is both the last attempt and NoSuccessSince.
+		ended := s.LastAttempt.Equal(s.NoSuccessSince) || s.LastAttempt.Equal(s.LastSuccess)
+		return s.LastSuccess.IsZero() || !ended
+	})
+}
+
+// holdPrune notes whether the prune is due but must wait. The wait is on purpose, so
+// the prune gets its full time again before it is overdue.
+func (e *Engine) holdPrune(now time.Time) {
+	e.held = passed(pruneEvery, e.State.LastPrune, now) && e.pruneMustWait(now)
+	e.countHeld(now)
+}
+
+func (e *Engine) countHeld(now time.Time) {
+	if e.held && !e.State.Prune.NoSuccessSince.IsZero() {
+		e.State.Prune.NoSuccessSince = now
+	}
 }
 
 // wait runs restic in a goroutine and returns its error. Meanwhile it saves the
@@ -330,6 +372,7 @@ func (p *pass) wait(ctx context.Context, run func() error) error {
 		case <-time.After(tickEvery):
 		}
 		p.countRunning()
+		p.countHeld(p.now())
 		p.save()
 		if p.AfterTick != nil && ctx.Err() == nil {
 			p.AfterTick(ctx)
@@ -388,8 +431,12 @@ func (p *pass) backup(ctx context.Context, f config.Folder) bool {
 		s.FailingFiles = failingFiles(s.FailingFiles, result.Unreadable, s.LastAttempt)
 		s.Failures = state.Failures{}
 		p.succeeded(job)
+		if p.State.PruneWaitFrom.IsZero() && p.State.LastPrune.IsZero() {
+			p.State.PruneWaitFrom = s.LastAttempt // this is the first success
+		}
 	}
 	p.State.Folders[f.Path] = s
+	p.holdPrune(p.now())
 	p.save()
 	p.reportSolved()
 	if p.Done != nil {
@@ -490,7 +537,9 @@ func (p *pass) maintenance() []maintenance {
 		run: func(ctx context.Context) error { return repo.Forget(ctx, keep.KeepAllDays, keep.KeepMonthly) },
 	}, {
 		Upkeep: all[1], last: &s.LastPrune,
-		due: func(now time.Time) bool { return !s.CleanupPaused && passed(pruneEvery, s.LastPrune, now) },
+		due: func(now time.Time) bool {
+			return !s.CleanupPaused && passed(pruneEvery, s.LastPrune, now) && !p.pruneMustWait(now)
+		},
 		run: repo.Prune,
 	}, {
 		Upkeep: all[2], last: &s.LastCheck, looks: true,
@@ -528,6 +577,9 @@ func (p *pass) perform(ctx context.Context, m maintenance) error {
 	m.State.LastAttempt = now
 	if err == nil || m.looks && restic.KindOf(err) == restic.Damaged {
 		*m.last = now
+	}
+	if err == nil && m.Name == PruneJob {
+		p.State.PruneWaitFrom = now
 	}
 	if err != nil {
 		p.failed(&m.State.Failures, m.Name, err)
@@ -611,20 +663,25 @@ func folderOf(problem string) string {
 	return path
 }
 
+// targetFull tells whether the target was full for something that has not succeeded
+// since. A folder that is no longer backed up will never succeed again.
+func (e *Engine) targetFull() bool {
+	return slices.ContainsFunc(e.State.TargetFull, func(job string) bool {
+		path := folderOf(job)
+		return path == "" || slices.ContainsFunc(e.Cfg.Folders, func(f config.Folder) bool { return f.Path == path })
+	})
+}
+
 // open returns the problems that are not solved.
 func (p *pass) open() []string {
 	var open []string
-	full := false
-	// A folder that is no longer backed up will never succeed again.
 	for _, f := range p.Cfg.Folders {
 		open = append(open, p.State.Folders[f.Path].Failures.Problems...)
-		full = full || slices.Contains(p.State.TargetFull, FolderProblem+f.Path)
 	}
 	for _, u := range UpkeepOf(p.State) {
 		open = append(open, u.State.Failures.Problems...)
-		full = full || slices.Contains(p.State.TargetFull, u.Name)
 	}
-	if p.State.TargetDown || full {
+	if p.State.TargetDown || p.targetFull() {
 		open = append(open, TargetProblem)
 	}
 	if p.State.LocalDiskFull {
