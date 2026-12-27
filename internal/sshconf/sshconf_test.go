@@ -361,3 +361,31 @@ func TestTag(t *testing.T) {
 		t.Errorf("left %q, want %q", files, want)
 	}
 }
+
+// ssh refuses a key that others can read, which looks like a rejected login.
+func TestKeyPermissionsAreRepaired(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the mode does not limit access")
+	}
+	f := Files{Dir: t.TempDir()}
+	if _, err := f.EnsureKey(); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Pin("h", 22, newSigner(t, "ed25519").PublicKey()); err != nil {
+		t.Fatal(err)
+	}
+	for name, use := range map[string]func() error{
+		"EnsureKey":   func() error { _, err := f.EnsureKey(); return err },
+		"WriteConfig": func() error { return f.WriteConfig(config.Target{User: "u", Host: "h", Port: 22, Path: "p"}) },
+	} {
+		if err := os.Chmod(f.path(keyFile), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := use(); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		if info, err := os.Stat(f.path(keyFile)); err != nil || info.Mode().Perm() != 0o600 {
+			t.Errorf("%s: mode %v, %v", name, info.Mode(), err)
+		}
+	}
+}

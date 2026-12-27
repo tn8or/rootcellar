@@ -360,3 +360,35 @@ func TestHomeFolder(t *testing.T) {
 		t.Errorf("rules %q, want %q", got, want)
 	}
 }
+
+func TestInvalidExclude(t *testing.T) {
+	const start = "target: sftp://u@h/p\nfolders: [{path: ~/a"
+	for name, yaml := range map[string]string{
+		"exclude":            start + "}]\nexclude: [ok, 'photos [2024']",
+		"folders[0].exclude": start + ", exclude: [ok, 'photos [2024']}]",
+	} {
+		_, err := Parse([]byte(yaml), t.TempDir())
+		if err == nil || !strings.Contains(err.Error(), name+": ") || !strings.Contains(err.Error(), `"photos [2024"`) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func TestUnknownSetting(t *testing.T) {
+	_, err := Parse([]byte("target: sftp://u@h/p\nretentoin: {}\nfolders: [{path: ~/a, evry: 4h}]\nexclude: 3"), t.TempDir())
+	if err == nil {
+		t.Fatal("no error")
+	}
+	for _, text := range []string{
+		`line 2: unknown setting "retentoin", misspelled or from a newer version of Rootcellar`,
+		`line 3: unknown setting "evry", misspelled or from a newer version of Rootcellar`,
+		"line 4: ",
+	} {
+		if !strings.Contains(err.Error(), text) {
+			t.Errorf("%q does not say %q", err, text)
+		}
+	}
+	if strings.Contains(err.Error(), "config.file") || strings.Contains(err.Error(), "struct") {
+		t.Errorf("%q is for programmers", err)
+	}
+}

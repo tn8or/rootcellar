@@ -105,6 +105,10 @@ var textKinds = []struct {
 		"file is too short", "unknown blob ", "not found in repository"}},
 }
 
+// lostSSH matches what restic and ssh say when the connection has ended, whatever the
+// cause. It is only looked for when nothing tells a cause.
+var lostSSH = regexp.MustCompile(`(?im)((^|: )ssh command exited: exit status 255|closed by remote host\.?)$`)
+
 const gone = `(no such file or directory|file does not exist|the system cannot find the (file|path) specified\.?)`
 
 // lostData matches messages about a missing data file of the repository, both
@@ -134,6 +138,7 @@ func classify(exitCode int, stdout, stderr string, localFull func(string) bool) 
 	// names, which may look like any error. They are never matched. Fatal lines
 	// are restic's final message when it does not write it as JSON.
 	var plain, fatal, other []string
+	var ends string // the lines that may tell that ssh has ended
 	for line := range strings.Lines(stderr) {
 		line = strings.TrimRight(line, "\r\n")
 		if msg, ok := exitMessage([]byte(line)); ok {
@@ -147,6 +152,7 @@ func classify(exitCode int, stdout, stderr string, localFull func(string) bool) 
 		switch {
 		case strings.HasPrefix(line, "Fatal: "):
 			fatal = append(fatal, reason(line))
+			ends += quoted.ReplaceAllString(line, "") + "\n"
 		case !strings.HasPrefix(line, "error: ") && !strings.HasSuffix(line, " does not exist, skipping"):
 			other = append(other, line)
 		}
@@ -179,6 +185,11 @@ func classify(exitCode int, stdout, stderr string, localFull func(string) bool) 
 			}
 			break
 		}
+	}
+	first, _, _ := strings.Cut(final, "\n")
+	ends += quoted.ReplaceAllString(first, "") + "\n" + strings.Join(other, "\n")
+	if e.Kind == Unknown && lostSSH.MatchString(ends) {
+		e.Kind = Offline
 	}
 	return e
 }

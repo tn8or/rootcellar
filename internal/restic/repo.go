@@ -482,6 +482,20 @@ var patternEscaper = func() *strings.Replacer {
 	return strings.NewReplacer(pairs...)
 }()
 
+// CheckPattern returns an error if restic would refuse the exclude pattern. As restic
+// does, it checks each name in the path by itself.
+func CheckPattern(pattern string) error {
+	if pattern == "" {
+		return nil // which restic skips
+	}
+	for name := range strings.SplitSeq(filepath.ToSlash(filepath.Clean(pattern)), "/") {
+		if _, err := filepath.Match(name, name); err != nil {
+			return fmt.Errorf(`%q is not a valid pattern; a "[" needs a "]" after it, and "[[]" matches a "[" in a name`, pattern)
+		}
+	}
+	return nil
+}
+
 // ErrNotEmpty is why Restore does not begin.
 var ErrNotEmpty = errors.New("is not empty")
 

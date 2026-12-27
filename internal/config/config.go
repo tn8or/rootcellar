@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -23,6 +24,8 @@ import (
 	"unicode"
 
 	"go.yaml.in/yaml/v3"
+
+	"github.com/tn8or/rootcellar/internal/restic"
 )
 
 // Config is a validated configuration.
@@ -123,7 +126,7 @@ func Parse(b []byte, home string) (*Config, error) {
 	dec.KnownFields(true)
 	// An empty file gives io.EOF, and is then reported as a missing target.
 	if err := dec.Decode(&f); err != nil && !errors.Is(err, io.EOF) {
-		return nil, err
+		return nil, explain(err)
 	}
 
 	c := &Config{
@@ -213,6 +216,21 @@ func Parse(b []byte, home string) (*Config, error) {
 	return c, nil
 }
 
+var unknownSetting = regexp.MustCompile(`^(line \d+: )field (.*) not found in type (?s:.*)$`)
+
+// explain writes what is wrong with the YAML for someone who does not know our types.
+func explain(err error) error {
+	var wrong *yaml.TypeError
+	if !errors.As(err, &wrong) {
+		return err
+	}
+	var lines []string
+	for _, line := range wrong.Errors {
+		lines = append(lines, unknownSetting.ReplaceAllString(line, `${1}unknown setting "${2}", misspelled or from a newer version of Rootcellar`))
+	}
+	return errors.New(strings.Join(lines, "\n"))
+}
+
 // Fingerprint returns a hash that differs between configurations that mean something
 // else, but not when only the text of the file does.
 func (c *Config) Fingerprint() string {
@@ -224,11 +242,15 @@ func (c *Config) Fingerprint() string {
 	return hex.EncodeToString(sum[:])
 }
 
-// checkExclude refuses the rules that restic would read as exceptions to others.
+// checkExclude refuses the rules that restic would refuse, or read as exceptions to
+// others.
 func checkExclude(rules []string) error {
 	for _, rule := range rules {
 		if strings.HasPrefix(rule, "!") {
 			return fmt.Errorf(`%q must not start with "!"; write "[!]" to match a name that does`, rule)
+		}
+		if err := restic.CheckPattern(rule); err != nil {
+			return err
 		}
 	}
 	return nil

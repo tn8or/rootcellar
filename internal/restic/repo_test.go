@@ -280,6 +280,31 @@ func TestExcludes(t *testing.T) {
 	}
 }
 
+// CheckPattern must refuse the patterns that restic does, and no others.
+func TestCheckPattern(t *testing.T) {
+	t.Parallel()
+	r := newRepo(t)
+	src := t.TempDir()
+	write(t, src, "a")
+	patterns := []string{"*.tmp", "[", "a[", "[]a]", "[z-a]", `a\`, `\[`, "[^]", "**/[", "a/[/b", "[a]/ok", "[-]", "[a-]", "[!]x",
+		"[[]", "**", "a//[b", "[/]", "../[", "[/../a", "Ø[æ-å]", "name [1", "name [1]"}
+	args := []string{"backup", "--dry-run"}
+	for _, pattern := range patterns {
+		args = append(args, "--exclude="+pattern)
+	}
+	err := r.R.Run(t.Context(), nil, append(args, src)...)
+	if err == nil {
+		t.Fatal("restic refuses nothing")
+	}
+	refused := strings.Split(err.Error(), "\n") // one on each line after the first
+	refused[len(refused)-1] = strings.TrimSuffix(refused[len(refused)-1], " (exit code 1)")
+	for _, pattern := range patterns {
+		if got := CheckPattern(pattern); (got != nil) != slices.Contains(refused, pattern) {
+			t.Errorf("%q: %v, but restic refuses %q", pattern, got, refused)
+		}
+	}
+}
+
 func TestSamePath(t *testing.T) {
 	a, b := filepath.Join("x", "Docs"), filepath.Join("x", "docs")
 	if !samePath(a, a+string(filepath.Separator)) || samePath(a, filepath.Join(a, "y")) {

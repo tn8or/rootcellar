@@ -17,6 +17,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"unicode"
@@ -70,6 +71,9 @@ func (f Files) EnsureKey() (publicKey string, err error) {
 	if errors.Is(err, fs.ErrNotExist) {
 		b, err = f.newKey()
 	}
+	if err == nil {
+		err = f.protectKey()
+	}
 	if err != nil {
 		return "", err
 	}
@@ -91,6 +95,33 @@ func (f Files) newKey() ([]byte, error) {
 	}
 	b := pem.EncodeToMemory(block)
 	return b, f.write(keyFile, b)
+}
+
+// protectKey keeps other users from the private key, if there is one. ssh does not use
+// a key that they can read, and the server then seems to reject the login. On Windows
+// the mode says nothing.
+func (f Files) protectKey() error {
+	path := f.path(keyFile)
+	loose := func() (bool, error) {
+		info, err := os.Stat(path)
+		if errors.Is(err, fs.ErrNotExist) || runtime.GOOS == "windows" {
+			return false, nil
+		} else if err != nil {
+			return false, err
+		}
+		return info.Mode().Perm()&0o077 != 0, nil
+	}
+	if open, err := loose(); err != nil || !open {
+		return err
+	}
+	err := os.Chmod(path, 0o600)
+	if open, _ := loose(); err == nil && open { // some disks do not keep the mode
+		err = errors.New("the disk does not keep the change")
+	}
+	if err != nil {
+		return fmt.Errorf(`other users can read the SSH key %s, so ssh does not use it, and that could not be changed: %w. Run "chmod 600" on it, or move Rootcellar's data folder to the disk of this computer`, path, err)
+	}
+	return nil
 }
 
 var errGotHostKey = errors.New("got the host key")
@@ -150,6 +181,9 @@ func (f Files) WriteConfig(t config.Target) error {
 	// Neither ssh nor restic can be given such a folder name.
 	if strings.ContainsFunc(f.Dir, func(r rune) bool { return r == '"' || unicode.IsControl(r) }) {
 		return fmt.Errorf("the folder %q must not hold a double quote or control characters", f.Dir)
+	}
+	if err := f.protectKey(); err != nil {
+		return err
 	}
 	algorithms, err := f.pinnedAlgorithms(t.Host, t.Port)
 	if err != nil {
