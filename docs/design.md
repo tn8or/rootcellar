@@ -71,12 +71,16 @@ One mail per problem, and one when it is solved.
 
 | Event | Reaction |
 | --- | --- |
-| No network, or the target does not answer | Retry. Mail after 3 days without a successful backup |
+| No network, the target does not answer, or another failure that may go away by itself | Retry. No mail about it |
+| A folder has had no successful backup for `no_success_for`, or for `every` plus that time if `every` is longer | Mail with the reason, one for all such folders. Not if a mail about that reason was already sent |
+| Cleanup, check or trial restore cannot run for `no_success_for` | Mail |
 | Some files could not be read | Shown in the UI. Mail if the same files fail for 3 days |
-| Login rejected or host key changed | Mail at once |
+| Login rejected or host key changed | Mail at once. `rootcellar trust-server` approves a new host key |
 | Target full | Mail at once |
 | A chosen folder has disappeared | Mail at once |
 | Repository damaged, or the trial restore fails | Mail at once, and cleanup is paused until the user resumes it |
+
+Each folder is judged by itself, so one that never gets through is not hidden by others that do. The mail about it goes only just after an attempt that failed, so a laptop that was closed for weeks backs up before it complains.
 
 Mail goes through ordinary SMTP with a separate account. If it cannot be sent, the tray icon shows the failure and the app tries again.
 

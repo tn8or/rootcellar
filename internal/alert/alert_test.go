@@ -95,6 +95,28 @@ func (b *bench) lastSuccess(folder string, at time.Time) *bench {
 	return b
 }
 
+// backup records an attempt to back up folder as the engine does: a failure that is
+// reported as problem, or a success if problem is "".
+func (b *bench) backup(folder, problem string, kind restic.Kind) *bench {
+	if b.State.Folders == nil {
+		b.State.Folders = map[string]state.FolderState{}
+	}
+	f := b.State.Folders[folder]
+	f.LastAttempt = b.now
+	if f.NoSuccessSince.IsZero() || f.NoSuccessSince.After(b.now) {
+		f.NoSuccessSince = b.now
+	}
+	if problem == "" {
+		f.LastSuccess, f.NoSuccessSince, f.Failures = b.now, b.now, state.Failures{}
+	} else {
+		f.Failures.Count++
+		f.Failures.Newest, f.Failures.Text = problem, "restic: the last message (exit code 1)"
+		b.fail(problem, kind)
+	}
+	b.State.Folders[folder] = f
+	return b
+}
+
 func (b *bench) failingFiles(folder string, since map[string]time.Time) *bench {
 	if b.State.Folders == nil {
 		b.State.Folders = map[string]state.FolderState{}
@@ -153,6 +175,8 @@ const (
 	bMissing      = `the folder "` + folderB + `" is missing`
 	aFiles        = `some files in the folder "` + folderA + `" cannot be read`
 	solved        = "solved: "
+	aStale        = `the folder "` + folderA + `" has not been backed up for too long`
+	bStale        = `the folder "` + folderB + `" has not been backed up for too long`
 )
 
 func TestOneMailPerProblem(t *testing.T) {
@@ -173,18 +197,24 @@ func TestOneMailPerProblem(t *testing.T) {
 func TestAtOnce(t *testing.T) {
 	atOnce := []restic.Kind{restic.AuthRejected, restic.HostKeyChanged, restic.TargetFull, restic.SourceMissing,
 		restic.SourceUnreadable, restic.WrongPassword, restic.NoRepository, restic.Damaged}
-	problems := []string{"target", "repository", "trial", "local-disk", "folder:" + folderA}
-	// Beyond the last one are those that are added later. They must not be silent.
+	// Beyond the last kind are those that are added later. They must not be silent.
 	for kind := restic.Unknown; kind <= restic.LocalDiskFull+3; kind++ {
-		for _, problem := range problems {
+		for _, problem := range []string{"target", "repository", "trial", "local-disk", "folder:" + folderA} {
 			b := newBench(t).fail(problem, kind)
 			b.Flush(t.Context())
 			if got, want := len(b.mails) == 1, slices.Contains(atOnce, kind); got != want {
 				t.Errorf("%s with kind %d: mail at once %v, want %v", problem, kind, got, want)
 			}
 			b.at(3 * day).Flush(t.Context())
-			if len(b.mails) != 1 {
-				t.Errorf("%s with kind %d: %d mails after 3 days", problem, kind, len(b.mails))
+			// Those about backups are left to the mail about the folder.
+			want := 0
+			if slices.Contains(atOnce, kind) || problem == "repository" || problem == "trial" {
+				want = 1
+			}
+			if len(b.mails) != want {
+				t.Errorf("%s with kind %d: %d mails after 3 days, want %d", problem, kind, len(b.mails), want)
+			}
+			if want == 0 || len(b.mails) == 0 {
 				continue
 			}
 			if m := b.mails[0]; strings.ContainsAny(m.subject+m.body, "{}") {
@@ -199,51 +229,303 @@ func TestAtOnce(t *testing.T) {
 	}
 }
 
-func TestOfflineWaitsThreeDays(t *testing.T) {
-	b := newBench(t).lastSuccess(folderA, start.Add(-day)).lastSuccess(folderB, start)
-	b.at(4*hour).fail("target", restic.Offline).want()
-	b.at(2*day+23*hour).fail("target", restic.Offline).want()
-	b.at(3 * day).want(unreachable)
-	b.wantText("Last successful backup: Sunday 27 December 2026 at 10:00")
-	b.at(9*day).fail("target", restic.Offline).want()
-	b.at(9 * day).solve("target").want(solved + unreachable)
+func TestHostKeyChangedText(t *testing.T) {
+	b := newBench(t).fail("target", restic.HostKeyChanged).want("the backup server has changed its identity")
+	b.wantText("confirmed", `"rootcellar trust-server"`)
 }
 
-func TestNoSuccessFor(t *testing.T) {
-	a, target := "folder:"+folderA, "target"
+func TestStaleFolder(t *testing.T) {
+	kinds := map[restic.Kind]string{
+		restic.Offline: "target", restic.LocalDiskFull: "local-disk", restic.Locked: "folder:" + folderA,
+		restic.Interrupted: "folder:" + folderA, restic.Unknown: "folder:" + folderA, restic.SourceExcluded: "folder:" + folderA,
+		restic.LocalDiskFull + 3: "folder:" + folderA,
+	}
+	for kind, problem := range kinds {
+		t.Run(fmt.Sprint(kind), func(t *testing.T) {
+			b := newBench(t)
+			b.Folders = b.Folders[:1]
+			b.backup(folderA, "", 0).want()
+			for d := range 3 {
+				b.at(time.Duration(d)*day+hour).backup(folderA, problem, kind).want()
+			}
+			b.at(3*day-time.Second).backup(folderA, problem, kind).want()
+			b.at(3*day).backup(folderA, problem, kind).want(aStale)
+			b.wantText("The folder", "Last backup: Sunday 27 December 2026 at 10:00", "What happened: ", "What to do: ",
+				"Technical message:", "the last message")
+			if strings.ContainsAny(b.mails[0].body, "{}") {
+				t.Errorf("a name is not filled in: %q", b.mails[0])
+			}
+			b.at(9*day).backup(folderA, problem, kind).want()
+			b.at(10*day).solve(problem).backup(folderA, "", 0).want(solved + aStale)
+			b.at(11*day).backup(folderA, problem, kind).want()
+		})
+	}
+}
+
+func TestStaleAfter(t *testing.T) {
+	const never = 0
 	for name, tc := range map[string]struct {
-		problem string
-		a, b    time.Duration // the last successes before start; 0 means never
-		mailAt  time.Duration
+		every   time.Duration
+		success time.Duration // before the first failure
+		want    time.Duration // after it
 	}{
-		"folder":                 {a, 1 * day, 2 * day, 2 * day},
-		"folder, never":          {a, 0, 1 * day, 3 * day},
-		"folder, long ago":       {a, 9 * day, 1 * day, 0},
-		"folder, in the future":  {a, -9 * day, 1 * day, 3 * day},
-		"shared, newest counts":  {target, 9 * day, 1 * day, 2 * day},
-		"shared, never":          {target, 0, 0, 3 * day},
-		"shared, one never":      {target, 0, 2 * day, 1 * day},
-		"shared, in the future":  {target, 9 * day, -9 * day, 3 * day},
-		"shared, just succeeded": {target, 9 * day, time.Second, 3*day - time.Second},
+		"often":              {4 * hour, day, 2 * day},
+		"as often as judged": {3 * day, day, 2 * day},
+		"seldom":             {7 * day, 7 * day, 3 * day},
+		"never":              {4 * hour, never, 3 * day},
+		"seldom, never":      {7 * day, never, 10 * day},
+		"in the future":      {4 * hour, -900 * day, 3 * day},
 	} {
 		t.Run(name, func(t *testing.T) {
 			b := newBench(t)
-			if tc.a != 0 {
-				b.lastSuccess(folderA, start.Add(-tc.a))
+			b.Folders = []config.Folder{{Path: folderA, Every: tc.every}}
+			if tc.success != never {
+				b.at(-tc.success).backup(folderA, "", 0)
 			}
-			if tc.b != 0 {
-				b.lastSuccess(folderB, start.Add(-tc.b))
-			}
-			// A folder that is no longer backed up does not count.
-			b.lastSuccess("/removed", start.Add(-time.Second))
-			b.fail(tc.problem, restic.Offline)
-			if tc.mailAt > 0 {
-				b.at(tc.mailAt - time.Second).want()
-			}
-			if b.at(tc.mailAt).Flush(t.Context()); len(b.mails) != 1 {
-				t.Errorf("no mail after %v", tc.mailAt)
+			b.at(0).backup(folderA, "target", restic.Offline).want()
+			b.at(tc.want-time.Second).backup(folderA, "target", restic.Offline).want()
+			b.at(tc.want).backup(folderA, "target", restic.Offline).want(aStale)
+			if tc.success == never {
+				b.wantText("Last backup: none; first tried on Sunday 27 December 2026 at 10:00")
 			}
 		})
+	}
+}
+
+// The first backup can take longer than the time without one that is accepted.
+func TestLongBackupIsNotStale(t *testing.T) {
+	b := newBench(t).at(5 * day)
+	b.State.Folders = map[string]state.FolderState{folderA: {LastSuccess: start, NoSuccessSince: b.now, LastAttempt: b.now}}
+	b.want()
+}
+
+// What other folders do does not hide one that never gets through.
+func TestOneFolderNeverSucceeds(t *testing.T) {
+	b := newBench(t)
+	for d := range 3 {
+		b.at(time.Duration(d)*day).backup(folderA, "target", restic.Offline).want()
+		b.at(time.Duration(d)*day+hour).solve("target").backup(folderB, "", 0).want()
+	}
+	b.at(3*day).backup(folderA, "target", restic.Offline)
+	b.solve("target").backup(folderB, "", 0) // in the same pass, so there is no open problem
+	b.want(aStale)
+	b.wantText("A large folder can take", "the last message")
+	b.at(4*day).backup(folderA, "", 0).want(solved + aStale)
+}
+
+func TestStaleFoldersShareMail(t *testing.T) {
+	b := newBench(t).backup(folderA, "", 0).at(6*hour).backup(folderB, "", 0)
+	offline := func(after time.Duration) *bench {
+		return b.at(after).backup(folderA, "target", restic.Offline).backup(folderB, "target", restic.Offline)
+	}
+	offline(day).want()
+	// The second folder is too old six hours later, but that is no news.
+	offline(3 * day).want(aStale)
+	offline(3*day + 6*hour).want()
+	offline(5 * day).want()
+	b.at(6*day).solve("target").backup(folderA, "", 0).backup(folderB, "", 0).want(solved + aStale)
+
+	offline(6*day + hour).want()
+	offline(10 * day).want("2 folders have not been backed up for too long")
+	b.wantText(folderA, "Saturday 2 January 2027 at 10:00", folderB, "The backup storage cannot be reached", "What to do: ")
+	if strings.Count(b.mails[0].body, "What to do: ") != 1 {
+		t.Errorf("one cause is explained twice:\n%s", b.mails[0].body)
+	}
+	// They succeed a few minutes apart.
+	b.at(11*day).solve("target").backup(folderA, "", 0).want()
+	b.at(11*day+10*time.Minute).backup(folderB, "", 0).want(solved + aStale + ", and 1 more")
+
+	// If the other one does not follow, the news does not wait for long.
+	offline(20 * day).want("2 folders have not been backed up for too long")
+	b.at(21*day).solve("target").backup(folderA, "", 0).want()
+	b.at(21*day + hour).want(solved + aStale)
+
+	// Each has its own problem.
+	b = newBench(t).backup(folderA, "folder:"+folderA, restic.Locked).backup(folderB, "folder:"+folderB, restic.Unknown).want()
+	b.at(3*day).backup(folderA, "folder:"+folderA, restic.Locked).backup(folderB, "folder:"+folderB, restic.Unknown)
+	b.want(aStale + ", and 1 more")
+	b.wantText(folderA, "locked", "What to do: ", folderB, "does not recognise", "What to do: ")
+}
+
+// Once the user knows that nothing can work, the folders are no news.
+func TestStaleAfterMailAtOnce(t *testing.T) {
+	for problem, kind := range map[string]restic.Kind{
+		"target": restic.AuthRejected, "repository": restic.NoRepository, "folder:" + folderA: restic.SourceMissing,
+	} {
+		b := newBench(t)
+		b.Folders = b.Folders[:1]
+		b.backup(folderA, problem, kind).Flush(t.Context())
+		if len(b.mails) != 1 {
+			t.Fatalf("%s: %d mails", problem, len(b.mails))
+		}
+		b.at(9*day).backup(folderA, problem, kind).want()
+		b.solve(problem).backup(folderA, "", 0)
+		b.Flush(t.Context())
+		if len(b.mails) != 1 || strings.Contains(b.mails[0].body, "too long") {
+			t.Errorf("%s: solved with %q", problem, b.mails)
+		}
+	}
+
+	// It is mailed at the same time.
+	b := newBench(t).backup(folderA, "target", restic.Offline)
+	b.at(4*day).backup(folderA, "target", restic.AuthRejected).want(loginRejected)
+	if strings.Contains(b.mails[0].body, "too long") {
+		t.Errorf("body %q", b.mails[0].body)
+	}
+
+	// The mail was about something else that is still open.
+	b = newBench(t).backup(folderA, "folder:"+folderA, restic.SourceMissing).want(aMissing)
+	b.at(day).backup(folderA, "target", restic.Offline).want()
+	b.at(3*day).backup(folderA, "target", restic.Offline).want(aStale)
+
+	// The login works again, and then the folder has another problem.
+	b = newBench(t).backup(folderA, "target", restic.AuthRejected).want(loginRejected)
+	b.at(3*day).solve("target").backup(folderA, "folder:"+folderA, restic.Locked).want(aStale + ", and 1 more")
+}
+
+func TestSolvedBeforeMail(t *testing.T) {
+	b := newBench(t).backup(folderA, "", 0)
+	b.at(hour).backup(folderA, "target", restic.Offline).want()
+	b.at(2*day).solve("target").backup(folderA, "", 0).want()
+	b.at(4 * day).want()
+
+	b.fail("repository", restic.NoRepository).solve("repository").want()
+	b.solve("trial").want() // never reported
+	if len(b.State.Problems) != 0 {
+		t.Errorf("left %+v", b.State.Problems)
+	}
+}
+
+func TestKindChanges(t *testing.T) {
+	// Not mailed yet, so the newest kind decides.
+	b := newBench(t).backup(folderA, "", 0)
+	b.at(hour).backup(folderA, "target", restic.Offline).want()
+	b.at(2*hour).backup(folderA, "target", restic.AuthRejected).want(loginRejected)
+	b.at(3*hour).backup(folderA, "target", restic.Offline).want()
+	b.at(9*day).backup(folderA, "target", restic.Offline).want() // it was mailed, and is still open
+	b.fail("target", restic.AuthRejected).want()
+	b.solve("target").backup(folderA, "", 0).want(solved + loginRejected)
+
+	b = newBench(t)
+	b.mailErr = errors.New("no route to host")
+	b.backup(folderA, "target", restic.AuthRejected).Flush(t.Context())
+	b.mailErr = nil
+	b.at(hour).backup(folderA, "target", restic.Offline).want()
+	b.at(3*day).backup(folderA, "target", restic.Offline).want(aStale)
+
+	// Now something needs action.
+	b.backup(folderA, "target", restic.AuthRejected).want(loginRejected)
+	b.at(4*day).backup(folderA, "target", restic.AuthRejected).want()
+	// The user can act on the login and then not know about this.
+	b.backup(folderA, "target", restic.TargetFull).want(storageFull)
+	b.backup(folderA, "target", restic.AuthRejected).want()
+	b.backup(folderA, "target", restic.Offline).want()
+	b.at(9 * day).want()
+	b.solve("target").want(solved + storageFull)
+}
+
+func TestStaleAndClockSetBack(t *testing.T) {
+	b := newBench(t).at(900*day).backup(folderA, "", 0)
+	b.at(0).want() // nothing was tried yet
+	b.backup(folderA, "target", restic.Offline).want()
+	b.at(3*day-1).backup(folderA, "target", restic.Offline).want()
+	b.at(3*day).backup(folderA, "target", restic.Offline).want(aStale)
+	b.at(day).backup(folderA, "target", restic.Offline).want() // not solved by it
+	b.at(9*day).backup(folderA, "target", restic.Offline).want()
+	b.solve("target").backup(folderA, "", 0).want(solved + aStale)
+}
+
+// fakeRepo is a repository for the engine, where backups fail with what fail
+// returns and nothing else does.
+type fakeRepo struct {
+	engine.Repo
+	fail func(folder string) error
+}
+
+func (r fakeRepo) Backup(_ context.Context, folder string, _ []string) (restic.BackupResult, error) {
+	return restic.BackupResult{SnapshotID: "1"}, r.fail(folder)
+}
+
+// run does passes of the engine with a flush after each, as Run does, and returns
+// the mails that were sent.
+func (b *bench) run(from, to, step time.Duration, fail func(folder string) error) []sentMail {
+	b.t.Helper()
+	b.mails = nil
+	e := &engine.Engine{
+		Cfg: &config.Config{Folders: b.Folders}, State: b.State, StatePath: filepath.Join(b.t.TempDir(), "state.json"),
+		Repo: fakeRepo{fail: fail}, Now: b.Now, Report: b.Report,
+	}
+	for after := from; after < to; after += step {
+		b.at(after)
+		s := b.State
+		s.LastForget, s.LastPrune, s.LastCheck, s.LastTrial = b.now, b.now, b.now, b.now
+		if err := e.Tick(b.t.Context()); err != nil {
+			b.t.Fatal(err)
+		}
+		b.Flush(b.t.Context())
+	}
+	return b.mails
+}
+
+func works(string) error { return nil }
+
+func offline(string) error { return &restic.Error{Kind: restic.Offline, Message: "timed out"} }
+
+// A laptop that was closed for two weeks backs up before it complains.
+func TestLaptopAfterLongPause(t *testing.T) {
+	for name, restart := range map[string]bool{"sleep": false, "restart": true} {
+		t.Run(name, func(t *testing.T) {
+			b := newBench(t)
+			if mails := b.run(0, 10*time.Minute, time.Minute, works); len(mails) != 0 {
+				t.Errorf("mails %q", mails)
+			}
+			const wake = 14 * day
+			b.mailErr = errors.New("no such host")
+			if mails := b.run(wake, wake+time.Minute, time.Minute, offline); len(mails) != 0 || b.attempts == 0 {
+				t.Errorf("mails %q after %d attempts", mails, b.attempts)
+			}
+			if restart {
+				a := *b.Alerter
+				b.Alerter = &Alerter{State: a.State, Cfg: a.Cfg, Folders: a.Folders, Mail: a.Mail, Now: a.Now, Host: a.Host}
+			}
+			// Mail works at once, but the engine waits before it tries again.
+			b.mailErr = nil
+			if mails := b.run(wake+time.Minute, wake+2*hour, time.Minute, works); len(mails) != 0 {
+				t.Errorf("mails %q", mails)
+			}
+			if len(b.State.Problems) != 0 {
+				t.Errorf("left %+v", b.State.Problems)
+			}
+
+			if mails := b.run(wake+2*hour, wake+16*day, 20*time.Minute, works); len(mails) != 0 {
+				t.Errorf("mails %q", mails)
+			}
+		})
+	}
+}
+
+func TestStaleWithEngine(t *testing.T) {
+	b := newBench(t)
+	b.Folders = append(b.Folders, config.Folder{Path: "/c", Every: 12 * hour}, config.Folder{Path: "/weekly", Every: 7 * day})
+	b.run(0, day, 10*time.Minute, works)
+	mails := b.run(day, 5*day, 10*time.Minute, offline)
+	if len(mails) != 1 {
+		t.Errorf("%d mails: %q", len(mails), mails)
+	}
+	mails = b.run(5*day, 6*day, 10*time.Minute, works)
+	if len(mails) != 1 || !strings.Contains(mails[0].subject, solved) || len(b.State.Problems) != 0 {
+		t.Errorf("mails %q, left %+v", mails, b.State.Problems)
+	}
+
+	// Only one folder gets through.
+	mails = b.run(6*day, 12*day, 10*time.Minute, func(folder string) error {
+		if folder == folderA {
+			return offline(folder)
+		}
+		return nil
+	})
+	if len(mails) != 1 || !strings.Contains(mails[0].subject, folderA) {
+		t.Errorf("mails %q", mails)
 	}
 }
 
@@ -259,19 +541,6 @@ func TestCleanupFailsWhileBackupsSucceed(t *testing.T) {
 		if len(b.mails) != 1 {
 			t.Errorf("%s: %d mails", problem, len(b.mails))
 		}
-	}
-}
-
-func TestSolvedBeforeMail(t *testing.T) {
-	b := newBench(t).lastSuccess(folderA, start)
-	b.at(hour).fail("target", restic.Offline).want()
-	b.at(2 * day).solve("target").want()
-	b.at(9 * day).want()
-
-	b.fail("repository", restic.NoRepository).solve("repository").want()
-	b.solve("trial").want() // never reported
-	if len(b.State.Problems) != 0 {
-		t.Errorf("left %+v", b.State.Problems)
 	}
 }
 
@@ -312,7 +581,7 @@ func TestWaitBetweenAttempts(t *testing.T) {
 			t.Errorf("minute %d: error %v", minute, err)
 		}
 	}
-	if want := []int{0, 1, 3, 8, 23, 38, 53}; !slices.Equal(got, want) {
+	if want := []int{0, 1, 3, 7, 21, 35, 49}; !slices.Equal(got, want) {
 		t.Errorf("attempts at minutes %d, want %d", got, want)
 	}
 
@@ -363,34 +632,6 @@ func TestMailNotConfigured(t *testing.T) {
 		b.Cfg = cfg
 		b.want(loginRejected)
 	}
-}
-
-func TestKindChanges(t *testing.T) {
-	// Not mailed yet, so the newest kind decides.
-	b := newBench(t).lastSuccess(folderA, start)
-	b.fail("target", restic.Offline).want()
-	b.at(hour).fail("target", restic.AuthRejected).want(loginRejected)
-	b.at(2*hour).fail("target", restic.Offline).want()
-	b.at(9 * day).want() // it was mailed, and this is not worse
-	b.fail("target", restic.AuthRejected).want()
-	b.solve("target").want(solved + loginRejected)
-
-	b = newBench(t).lastSuccess(folderA, start)
-	b.mailErr = errors.New("no route to host")
-	b.fail("target", restic.AuthRejected).Flush(t.Context())
-	b.mailErr = nil
-	b.at(hour).fail("target", restic.Offline).want()
-	b.at(3 * day).want(unreachable)
-
-	// Mailed, and now something needs action.
-	b.fail("target", restic.AuthRejected).want(loginRejected)
-	b.at(4*day).fail("target", restic.AuthRejected).want()
-	// The user can act on the login and then not know about this.
-	b.fail("target", restic.TargetFull).want(storageFull)
-	b.fail("target", restic.AuthRejected).want()
-	b.fail("target", restic.Offline).want()
-	b.at(9 * day).want()
-	b.solve("target").want(solved + storageFull)
 }
 
 // It begins again before the mail about its solution was sent.
@@ -445,7 +686,7 @@ func TestSharedMail(t *testing.T) {
 }
 
 func TestUnreadableFileWaitsThreeDays(t *testing.T) {
-	b := newBench(t).lastSuccess(folderA, start)
+	b := newBench(t)
 	one, two := folderA+"/1 æ", folderA+"/2"
 	b.failingFiles(folderA, map[string]time.Time{one: start}).want()
 	b.at(3*day - time.Second).want()
@@ -507,6 +748,7 @@ func TestRemovedFolder(t *testing.T) {
 	b := newBench(t).fail("folder:"+folderA, restic.SourceMissing).want(aMissing)
 	b.failingFiles(folderA, map[string]time.Time{"/x": start}).at(3 * day).want(aFiles)
 	b.fail("folder:"+folderB, restic.Unknown)
+	b.State.Problems["stale:"+folderA] = state.Problem{Since: start, MailedAt: b.now}
 	b.Folders = b.Folders[1:]
 	b.solve("folder:" + folderA) // the engine says so
 	b.want()
@@ -524,12 +766,7 @@ func TestRemovedFolder(t *testing.T) {
 }
 
 func TestClockSetBack(t *testing.T) {
-	b := newBench(t).at(900*day).fail("target", restic.Offline)
-	b.at(0).want()
-	b.at(3*day - 1).want()
-	b.at(3 * day).want(unreachable)
-
-	b = newBench(t).at(900*day).failingFiles(folderA, map[string]time.Time{"/x": start.Add(890 * day)}).want(aFiles)
+	b := newBench(t).at(900*day).failingFiles(folderA, map[string]time.Time{"/x": start.Add(890 * day)}).want(aFiles)
 	b.at(0).failingFiles(folderA, map[string]time.Time{"/x": start.Add(890 * day), "/y": start}).want()
 	b.failingFiles(folderA, map[string]time.Time{"/x": start, "/y": start}).want() // the engine moves it to now
 	b.at(3 * day).want(aFiles)

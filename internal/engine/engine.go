@@ -243,6 +243,7 @@ func (p *pass) backup(ctx context.Context, f config.Folder) bool {
 		return false
 	}
 	started := p.now()
+	p.countFrom(f.Path, started)
 	result, err := p.Repo.Backup(ctx, f.Path, p.Cfg.ExcludesFor(f))
 	err = p.blameTarget(err)
 	if stopped(ctx, err) {
@@ -255,17 +256,31 @@ func (p *pass) backup(ctx context.Context, f config.Folder) bool {
 	} else {
 		// What changed after the start may be missing. If the machine slept for
 		// days in the middle, the next backup is due at once.
-		s.LastSuccess = started
+		s.LastSuccess, s.NoSuccessSince = started, s.LastAttempt
 		s.FailingFiles = failingFiles(s.FailingFiles, result.Unreadable, s.LastAttempt)
 		s.Failures = state.Failures{}
 		p.State.TargetDown, p.State.TargetFull, p.State.LocalDiskFull = false, false, false
 	}
-	if p.State.Folders == nil {
-		p.State.Folders = map[string]state.FolderState{}
-	}
 	p.State.Folders[f.Path] = s
 	p.save()
 	return !concernsAll(restic.KindOf(err))
+}
+
+// countFrom saves the time of the first attempt to back up a folder, also if the
+// attempt never ends. A time from before the clock was set back is replaced.
+func (p *pass) countFrom(path string, now time.Time) {
+	if p.State.Folders == nil {
+		p.State.Folders = map[string]state.FolderState{}
+	}
+	s := p.State.Folders[path]
+	for _, t := range []time.Time{s.NoSuccessSince, s.LastSuccess} {
+		if !t.IsZero() && !t.After(now) {
+			return
+		}
+	}
+	s.NoSuccessSince = now
+	p.State.Folders[path] = s
+	p.save()
 }
 
 // concernsAll tells whether every other folder would fail in the same way.
@@ -413,6 +428,7 @@ func (p *pass) failed(f *state.Failures, problem string, err error) {
 		}
 		f.Problems = with(f.Problems, problem)
 	}
+	f.Newest, f.Text = problem, err.Error()
 	p.State.Reported = with(p.State.Reported, problem)
 	if !p.reported[problem] {
 		p.reported[problem] = true

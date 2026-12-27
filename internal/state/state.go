@@ -45,8 +45,11 @@ type State struct {
 // first could not be read; it may be nil.
 type FolderState struct {
 	LastSuccess, LastAttempt time.Time
-	FailingFiles             map[string]time.Time
-	Failures                 Failures
+	// NoSuccessSince is when the last successful backup ended or, before there is
+	// one, when the first attempt began. LastSuccess is when it began.
+	NoSuccessSince time.Time
+	FailingFiles   map[string]time.Time
+	Failures       Failures
 }
 
 // Operation is about the attempts at something other than a backup. A success is
@@ -61,6 +64,8 @@ type Failures struct {
 	Count    int      // without those from having no connection
 	Offline  int      // from having no connection, since the last other one
 	Problems []string // that a success solves
+	Newest   string   // the problem that the last failure was reported as
+	Text     string   // the message of the last failure
 }
 
 // Problem is a problem that is open, or solved with a mail about that still to be
@@ -71,6 +76,7 @@ type Problem struct {
 	Kind            string    // the newest one, by its name in package alert
 	Mailed          []string  // the kinds that a mail was sent about, or the files
 	Text            string    // the newest message from restic
+	Tried           time.Time // the last attempt to back up that was looked at, if it is about having no backup
 }
 
 // Load reads the state. If there is no file, it returns an empty state with a

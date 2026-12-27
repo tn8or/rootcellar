@@ -590,6 +590,46 @@ func TestLocalDiskEvents(t *testing.T) {
 	b.wantEvents(time.Minute, Event{Problem: "local-disk", Solved: true})
 }
 
+// These are what the mail about a folder without backups needs.
+func TestNoSuccessSince(t *testing.T) {
+	b := newBench(t, every4h("/a")).maintained()
+	want := func(since time.Time, newest string) {
+		t.Helper()
+		f := b.saved().Folders["/a"]
+		if !f.NoSuccessSince.Equal(since) || f.Failures.Newest != newest || (f.Failures.Text != "") != (newest != "") {
+			t.Errorf("saved %+v, want since %v and newest %q", f, since, newest)
+		}
+	}
+	// The first attempt is saved when it begins, as the machine may stop before it ends.
+	b.repo.errs["backup /a"] = failure(restic.Offline)
+	b.repo.during = func(string) {
+		want(start, "")
+		b.now = b.now.Add(time.Hour)
+	}
+	b.tick(0)
+	want(start, "target")
+	b.repo.during = nil
+	b.repo.errs["backup /a"] = failure(restic.SourceMissing)
+	b.tick(2 * time.Hour)
+	want(start, "folder:/a")
+
+	delete(b.repo.errs, "backup /a")
+	b.repo.during = func(string) { b.now = b.now.Add(96 * time.Hour) }
+	b.tick(4 * time.Hour)
+	b.repo.during = nil
+	ended := start.Add(100 * time.Hour)
+	want(ended, "")
+	b.repo.errs["backup /a"] = failure(restic.Unknown)
+	b.maintained().tick(101 * time.Hour)
+	want(ended, "folder:/a")
+
+	// The clock is set back.
+	b.tick(time.Hour)
+	want(start.Add(time.Hour), "folder:/a")
+	b.tick(10 * time.Hour)
+	want(start.Add(time.Hour), "folder:/a")
+}
+
 func TestTrialEvents(t *testing.T) {
 	for kind, want := range map[restic.Kind]string{
 		restic.Unknown: "trial", restic.LocalDiskFull: "local-disk", restic.Offline: "target",

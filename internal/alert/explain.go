@@ -48,7 +48,7 @@ var explanations = map[restic.Kind]explanation{
 	restic.Interrupted: {
 		name:     "interrupted",
 		title:    "{work} is cut off",
-		happened: "It was stopped before it was done.",
+		happened: "The work was stopped before it was done.",
 		todo:     "Leave this computer on, awake and online until it is done. Rootcellar keeps trying.",
 	},
 	restic.LocalDiskFull: {
@@ -75,7 +75,7 @@ var explanations = map[restic.Kind]explanation{
 		atOnce:   true,
 		title:    "the backup server has changed its identity",
 		happened: "The server does not have the key that was approved during setup. It may have been replaced, or another computer may be pretending to be it. No backup is made until this is settled.",
-		todo:     "Ask those who run the server if they have changed its key. Do not approve the new key before they have confirmed it.",
+		todo:     `Ask those who run the server if they have changed its key. When they have confirmed it, open a terminal and run "rootcellar trust-server", which shows the old and the new key and asks if you trust it.`,
 	},
 	restic.TargetFull: {
 		name:     "target-full",
@@ -128,6 +128,13 @@ var trialDamage = explanation{
 	title:    "a trial restore shows that backups are damaged",
 	happened: "Rootcellar restored a few files as a test, and at least one was wrong or could not be read. " + paused,
 	todo:     resume,
+}
+
+// noCause explains a folder without backups when no open problem does, for example
+// because another folder got through to the storage in the meantime.
+var noCause = explanation{
+	happened: "The backup of the folder has not been completed, although other backups may work.",
+	todo:     "A large folder can take many hours the first time. Leave this computer on, awake and online until it is done. If that does not help, show the technical message below to someone who can help. Rootcellar keeps trying.",
 }
 
 const (
