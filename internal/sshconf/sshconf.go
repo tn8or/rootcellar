@@ -122,6 +122,34 @@ func (f Files) SetPrivateKey(pem string) error {
 	return nil
 }
 
+// Remove removes a key from PrivateKey and the host key of t, if they are there, and
+// what WriteConfig and ssh have made. Other keys are kept.
+func (f Files) Remove(t config.Target, pem string, hostKey ssh.PublicKey) error {
+	names := []string{f.configName(), logFile}
+	if there, err := f.PrivateKey(); err == nil && there == pem {
+		names = append(names, keyFile)
+	} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	for _, name := range names {
+		if err := os.Remove(f.path(name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+	}
+	pinned, err := f.PinnedKey(t.Host, t.Port)
+	if err != nil || pinned == nil || publicLine(pinned) != publicLine(hostKey) {
+		return err
+	}
+	kept, err := f.otherHosts(t.Host, t.Port)
+	if err != nil {
+		return err
+	}
+	if len(kept) == 0 {
+		return os.Remove(f.path(knownHostsFile))
+	}
+	return f.write(knownHostsFile, kept)
+}
+
 // protectKey keeps other users from the private key, if there is one. ssh does not use
 // a key that they can read, and the server then seems to reject the login. On Windows
 // the mode says nothing.
@@ -186,18 +214,25 @@ func FetchHostKey(ctx context.Context, host string, port int) (key ssh.PublicKey
 
 // Pin makes key the only one accepted from the server.
 func (f Files) Pin(host string, port int, key ssh.PublicKey) error {
-	old, err := os.ReadFile(f.path(knownHostsFile))
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+	kept, err := f.otherHosts(host, port)
+	if err != nil {
 		return err
 	}
-	name := knownHost(host, port)
-	var kept []byte
+	return f.write(knownHostsFile, append(kept, knownHost(host, port)+" "+publicLine(key)+"\n"...))
+}
+
+// otherHosts returns the lines of known_hosts that are not about the server.
+func (f Files) otherHosts(host string, port int) (kept []byte, err error) {
+	old, err := os.ReadFile(f.path(knownHostsFile))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
 	for line := range bytes.Lines(old) {
-		if !bytes.HasPrefix(line, []byte(name+" ")) {
+		if !bytes.HasPrefix(line, []byte(knownHost(host, port)+" ")) {
 			kept = append(kept, line...)
 		}
 	}
-	return f.write(knownHostsFile, append(kept, name+" "+publicLine(key)+"\n"...))
+	return kept, nil
 }
 
 // WriteConfig writes the ssh_config for the SFTP target t. The server's host key

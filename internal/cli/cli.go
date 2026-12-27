@@ -11,7 +11,9 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"unicode"
 
 	"github.com/tn8or/rootcellar/internal/alert"
 	"github.com/tn8or/rootcellar/internal/bundle"
@@ -273,3 +275,26 @@ func shortUsage() string {
 
 // say writes to the user.
 func (c *call) say(format string, args ...any) { fmt.Fprintf(c.Out, format+"\n", args...) }
+
+// command returns a command for the user to run, for the same data folder.
+func (c *call) command(rest string) string {
+	if c.dataDir == "" {
+		return "rootcellar " + rest
+	}
+	return "rootcellar " + rest + " --data-dir " + quoted(c.dataDir)
+}
+
+// quoted returns a path as one argument for the shell, with quotes only if it needs them.
+func quoted(path string) string {
+	windows := runtime.GOOS == "windows"
+	plain := func(r rune) bool {
+		return unicode.IsLetter(r) || unicode.IsDigit(r) || strings.ContainsRune("/:._-+~", r) || windows && r == '\\'
+	}
+	switch {
+	case !strings.ContainsFunc(path, func(r rune) bool { return !plain(r) }):
+		return path
+	case windows: // where no name has a double quote
+		return `"` + path + `"`
+	}
+	return "'" + strings.ReplaceAll(path, "'", `'\''`) + "'"
+}

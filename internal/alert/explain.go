@@ -85,7 +85,7 @@ var explanations = map[restic.Kind]explanation{
 		atOnce:   true,
 		title:    "this computer can no longer open the backups",
 		happened: "The backups are encrypted, and the key that is stored on this computer does not open them.",
-		todo:     `Find your recovery code, open a terminal and run "rootcellar setup --join". Never send the code to anyone.`,
+		todo:     `Find the recovery code, open a terminal and run "rootcellar setup --join", which asks for it. If another person made the setup for you, that person has the code, so ask them for help. Give it to nobody else.`,
 	},
 	restic.NoRepository: {
 		atOnce:   true,

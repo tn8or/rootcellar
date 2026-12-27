@@ -82,3 +82,16 @@ func TestIssuesUpkeepAndFiles(t *testing.T) {
 	b.fail(engine.RepositoryProblem, restic.WrongPassword).failingFiles(folderB, nil)
 	b.wantIssues(`|this computer can no longer open the backups`)
 }
+
+// Someone whose setup was made by another person has no code, and must get it from them.
+func TestAdviceAboutRecoveryCode(t *testing.T) {
+	advice := Advice(&restic.Error{Kind: restic.WrongPassword})
+	for _, text := range []string{"setup --join", "made the setup for you", "has the code"} {
+		if !strings.Contains(advice, text) {
+			t.Errorf("%q does not say %q", advice, text)
+		}
+	}
+	if strings.Contains(advice, "Never send the code to anyone") {
+		t.Errorf("%q forbids what the other person must do", advice)
+	}
+}

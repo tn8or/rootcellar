@@ -321,8 +321,8 @@ func TestEndToEnd(t *testing.T) {
 	replacement.configure(string(b))
 	replacement.want(1, words("setup"), "setup --join")
 	output := replacement.want(0, words("setup --join"), "Setup is done", "restore your files first",
-		`rootcellar snapshots "`+w.docs+`"`, `rootcellar restore latest "`+w.docs+`" --to `, `"rootcellar run"`)
-	if strings.Index(output, "rootcellar restore") > strings.Index(output, `"rootcellar run"`) {
+		`rootcellar snapshots "`+w.docs+`"`, `rootcellar restore latest "`+w.docs+`" --to `, "rootcellar run --data-dir")
+	if strings.Index(output, "rootcellar restore") > strings.Index(output, "rootcellar run --data-dir") {
 		t.Errorf("the backups come before the restore:\n%s", output)
 	}
 	replacement.want(0, []string{"restore", ids[0], file, "--to", filepath.Join(w.dir, "after")})

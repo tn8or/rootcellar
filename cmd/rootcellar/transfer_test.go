@@ -24,6 +24,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/tn8or/rootcellar/internal/datadir"
+	"github.com/tn8or/rootcellar/internal/restic"
 	"github.com/tn8or/rootcellar/internal/secrets"
 	"github.com/tn8or/rootcellar/internal/sshtest"
 	"github.com/tn8or/rootcellar/internal/transfer"
@@ -151,6 +152,17 @@ func (w *world) contents() map[string]string {
 	return all
 }
 
+// shown is a folder as it is in a command.
+func shown(dir datadir.Dir) string {
+	switch {
+	case !strings.Contains(string(dir), " "):
+		return string(dir)
+	case runtime.GOOS == "windows":
+		return `"` + string(dir) + `"`
+	}
+	return "'" + string(dir) + "'"
+}
+
 func wantGone(t *testing.T, path string) {
 	t.Helper()
 	if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
@@ -160,9 +172,9 @@ func wantGone(t *testing.T, path string) {
 
 func TestExportImport(t *testing.T) {
 	w := newPreparer(t)
-	w.setUp()
+	w.want(0, words("setup"), "Setup is done", "rootcellar run --data-dir "+shown(w.data), "rootcellar export <file> --data-dir "+shown(w.data))
 	id := w.state().MachineID
-	file, password := w.export("another way", string(w.data), "recovery code")
+	file, password := w.export("another way", string(w.data), "recovery code", "on one computer only")
 	if info, err := os.Stat(file); err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
 		t.Errorf("the file: %v, %v", info, err)
 	}
@@ -172,13 +184,14 @@ func TestExportImport(t *testing.T) {
 		}
 	}
 	code := w.code
+	prepared := *w
 
 	w.moveTo("bo")
 	letter := filepath.Join(w.docs, "letter")
 	w.write(letter, "dear me")
 	w.answers = []string{" " + strings.ToUpper(strings.ReplaceAll(password, "-", " ")) + "."}
 	output := w.want(0, []string{"import", file}, w.data.Config(), w.docs, "It works", "recovery code",
-		file, "rootcellar run", "nobody will be told")
+		file, "rootcellar run --data-dir "+shown(w.data), "nobody will be told")
 	if strings.Contains(output, "restore") || strings.Contains(output, "not exist") || strings.Contains(strings.ToLower(output), password) {
 		t.Errorf("import said:\n%s", output)
 	}
@@ -191,6 +204,14 @@ func TestExportImport(t *testing.T) {
 	w.wantFile(filepath.Join(restored, "letter"), "dear me")
 	bo := w.docs
 
+	// The prepared folder has no backups of its own, but the other computer does.
+	w.moveTo("anna")
+	w.data, w.secrets = prepared.data, prepared.secrets
+	second := filepath.Join(w.dir, "second")
+	w.answers = []string{"no"}
+	w.want(1, []string{"export", second}, "already backups", "share")
+	wantGone(t, second)
+
 	// The preparer still has the way back in.
 	w.moveTo("anna later")
 	w.configure(w.localConfig())
@@ -201,7 +222,7 @@ func TestExportImport(t *testing.T) {
 	// The same file for a computer that replaces the other.
 	w.moveTo("new bo")
 	w.answers = []string{password}
-	w.want(0, []string{"import", file}, "restore your files first", `rootcellar snapshots "`+bo+`"`)
+	w.want(0, []string{"import", file}, "restore your files first", `rootcellar snapshots "`+bo+`" --data-dir `+shown(w.data))
 }
 
 func TestExportRefuses(t *testing.T) {
@@ -276,7 +297,7 @@ func TestExportOfUsedSetup(t *testing.T) {
 	file := filepath.Join(w.dir, "file")
 	for _, answer := range []string{"no", "y", ""} {
 		w.answers = []string{answer}
-		w.want(1, []string{"export", file}, "already made backups", "share")
+		w.want(1, []string{"export", file}, "already backups", "share")
 		wantGone(t, file)
 	}
 	w.answers = []string{"yes"}
@@ -314,7 +335,7 @@ func TestImportRefuses(t *testing.T) {
 	refuse(other, nil, "not a file from rootcellar export")
 	w.write(other, string(sealed)+strings.Repeat("\n", transfer.MaxSize))
 	refuse(other, nil, "not a file from rootcellar export")
-	refuse(filepath.Join(w.dir, "nothing"), nil, "nothing")
+	refuse(filepath.Join(w.dir, "nothing"), nil, "there is no file "+filepath.Join(w.dir, "nothing"), "Check its name and folder")
 
 	for text, change := range map[string]func(*transfer.Bundle){
 		"plan9":          func(b *transfer.Bundle) { b.System = "plan9" },
@@ -372,7 +393,7 @@ func TestImportOverExample(t *testing.T) {
 	b := serverSetup(t)
 	file, password := w.seal(b)
 	w.moveTo("bo")
-	w.want(1, words("setup"), "example")
+	w.want(1, words("setup"), "example", "rootcellar setup --data-dir "+shown(w.data))
 	w.answers = []string{password}
 	w.want(1, []string{"import", file}, "The setup is in place")
 	w.wantFile(w.data.Config(), b.Config)
@@ -452,18 +473,26 @@ func TestImportOffline(t *testing.T) {
 	if err := os.Rename(disk, disk+"2"); err != nil {
 		t.Fatal(err)
 	}
-	w.moveTo("bo")
-	w.write(filepath.Join(w.docs, "a"), "a")
-	w.answers = []string{password}
-	output := w.want(1, []string{"import", file}, "The setup is in place", "not shown to work", "connected",
-		"Nothing needs to be done again", "rootcellar backup", w.data.Config())
-	if strings.Contains(output, "It works") || strings.Contains(output, "keeps trying") {
-		t.Errorf("it says:\n%s", output)
+	// The second computer finds the backups of the first.
+	for _, tt := range []struct{ user, ending string }{{"bo", "Start the backups"}, {"eve", "restore your files first"}} {
+		w.moveTo(tt.user)
+		w.write(filepath.Join(w.docs, "a"), "a")
+		w.answers = []string{password}
+		output := w.want(1, []string{"import", file}, "The setup is in place", "not finished", "connected",
+			"No backups are made yet", "import the same file again", "Keep the file", w.data.Config())
+		if strings.Contains(output, "It works") || strings.Contains(output, "keeps trying") || strings.Contains(output, "rootcellar backup") {
+			t.Errorf("it says:\n%s", output)
+		}
+		if err := os.Rename(disk+"2", disk); err != nil {
+			t.Fatal(err)
+		}
+		w.answers = []string{password}
+		w.want(0, []string{"import", file}, "It works", "Delete the file", tt.ending, "rootcellar run --data-dir "+shown(w.data))
+		w.want(0, words("backup"), "1 new")
+		if err := os.Rename(disk, disk+"2"); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if err := os.Rename(disk+"2", disk); err != nil {
-		t.Fatal(err)
-	}
-	w.want(0, words("backup"), "1 new")
 }
 
 // The key in the file is no longer one of the repository, or that was made anew.
@@ -480,33 +509,81 @@ func TestImportOfOldFile(t *testing.T) {
 	w.write(filepath.Join(w.docs, "a"), "a")
 	otherKey, otherID := good, good
 	otherKey.RepoKey, otherID.RepositoryID = "another", "another"
-	for _, b := range []transfer.Bundle{otherKey, otherID} {
-		file, password := w.seal(b)
+	otherKey.Config += "alert: {mail_to: me@example.com, smtp_host: mail.example.com, smtp_user: me}\n"
+	otherKey.SMTPPassword = "from the file"
+	reject := func(file, password string) {
+		t.Helper()
 		w.answers = []string{password}
 		output := w.want(1, []string{"import", file}, "no longer valid", "Ask the person", "new file")
-		if strings.Contains(output, "--join") || strings.Contains(output, "in place.") {
+		if strings.Contains(output, "--join") || strings.Contains(output, "The setup is in place") {
 			t.Errorf("it says:\n%s", output)
 		}
+	}
+	// What was there before is there again.
+	if err := w.secrets.Set(secrets.SMTPPassword, "my own"); err != nil {
+		t.Fatal(err)
+	}
+	for _, b := range []transfer.Bundle{otherKey, otherID} {
+		reject(w.seal(b))
 		for _, path := range []string{w.data.Config(), w.data.State(), filepath.Join(string(w.secrets), secrets.RepoKey)} {
 			wantGone(t, path)
 		}
+		w.wantFile(filepath.Join(string(w.secrets), secrets.SMTPPassword), "my own")
 	}
+	if err := w.secrets.Delete(secrets.SMTPPassword); err != nil {
+		t.Fatal(err)
+	}
+	// The same when an import without the disk had put it in place.
+	disk := filepath.Join(w.dir, "disk")
+	if err := os.Rename(disk, disk+"2"); err != nil {
+		t.Fatal(err)
+	}
+	file, password := w.seal(otherKey)
+	w.answers = []string{password}
+	w.want(1, []string{"import", file}, "not finished")
+	if err := os.Rename(disk+"2", disk); err != nil {
+		t.Fatal(err)
+	}
+	reject(file, password)
+	for path, content := range w.contents() {
+		if strings.Contains(content, otherKey.RepoKey) || strings.Contains(content, otherKey.SMTPPassword) || path == w.data.State() {
+			t.Errorf("%s is left", path)
+		}
+	}
+
 	// So a new file can be used at once.
-	file, password := w.seal(good)
+	file, password = w.seal(good)
 	w.answers = []string{password}
 	w.want(0, []string{"import", file}, "It works")
-
-	// A setup that has made backups is never removed.
 	w.want(0, words("backup"))
-	if err := os.RemoveAll(filepath.Join(w.dir, "disk", "backup")); err != nil {
+
+	// A setup that has made backups is never removed. If its key is revoked, the recovery
+	// code gives it a new one.
+	repo := func(password string) *restic.Repo {
+		return &restic.Repo{R: &restic.Runner{Bin: os.Getenv("RESTIC_BIN"), Repo: filepath.Join(disk, "backup"), Password: password, CacheDir: t.TempDir()}}
+	}
+	keys, err := repo(key).Keys(t.Context())
+	if err != nil {
 		t.Fatal(err)
+	}
+	for _, k := range keys {
+		if k.Current {
+			if err := repo(w.code).RemoveKey(t.Context(), k.ID); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 	before := w.contents()
 	w.answers = []string{password}
-	w.want(1, []string{"import", file})
+	output := w.want(1, []string{"import", file}, "recovery code", "person who made the file", "rootcellar setup --join --data-dir "+shown(w.data))
+	if strings.Contains(output, "new file") {
+		t.Errorf("a new file would be refused, but it says:\n%s", output)
+	}
 	if after := w.contents(); !maps.Equal(before, after) {
 		t.Errorf("before %q, after %q", before, after)
 	}
+	w.want(0, words("setup --join"), "Setup is done")
+	w.want(0, words("backup"))
 }
 
 func TestImportNamesMissingFolders(t *testing.T) {

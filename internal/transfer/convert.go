@@ -26,6 +26,9 @@ var systems = map[string]struct {
 	"windows": {"Windows", []string{
 		"~/AppData/Local/Temp",
 		"~/AppData/Local/Microsoft/Windows/INetCache",
+		"~/AppData/Local/Microsoft/Windows/WebCache",
+		"~/AppData/Local/*/User Data/*/Cache", // Chromium, and browsers made from it
+		"~/AppData/Local/*/*/User Data/*/Cache",
 		"~/AppData/Local/Microsoft/Windows/Explorer",
 		"~/AppData/Local/Microsoft/Windows/UsrClass.dat*",
 		"~/NTUSER.DAT*",

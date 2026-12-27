@@ -151,6 +151,55 @@ func TestSetPrivateKey(t *testing.T) {
 	}
 }
 
+func TestRemove(t *testing.T) {
+	f := Files{Dir: t.TempDir()}
+	if _, err := f.EnsureKey(); err != nil {
+		t.Fatal(err)
+	}
+	private, err := f.PrivateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	newKey := func() ssh.PublicKey {
+		signer, err := ssh.NewSignerFromKey(sshtest.NewKey(t, "ed25519"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return signer.PublicKey()
+	}
+	target := config.Target{User: "me", Host: "example.com", Port: 23, Path: "x"}
+	server, other := newKey(), newKey()
+	if err := errors.Join(f.Pin("example.com", 23, server), f.Pin("example.com", 22, other), f.WriteConfig(target),
+		os.WriteFile(filepath.Join(f.Dir, "mine"), nil, 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	// Another key, of this computer or the server, is somebody else's.
+	if err := f.Remove(target, "another", other); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := f.PrivateKey(); err != nil || got != private {
+		t.Errorf("the private key is %q, %v", got, err)
+	}
+	if got, err := f.PinnedKey("example.com", 23); err != nil || got == nil {
+		t.Errorf("pinned %v, %v", got, err)
+	}
+	for range 2 { // the second time, there is nothing to remove
+		if err := f.Remove(target, private, server); err != nil {
+			t.Fatal(err)
+		}
+	}
+	entries, err := os.ReadDir(f.Dir)
+	if err != nil || len(entries) != 2 || entries[0].Name() != "known_hosts" || entries[1].Name() != "mine" {
+		t.Errorf("left: %v, %v", entries, err)
+	}
+	if got, err := f.PinnedKey("example.com", 23); err != nil || got != nil {
+		t.Errorf("pinned %v, %v", got, err)
+	}
+	if got, err := f.PinnedKey("example.com", 22); err != nil || got == nil {
+		t.Errorf("the other server: %v, %v", got, err)
+	}
+}
+
 // serve accepts connections and hands each to handle.
 func serve(t *testing.T, handle func(net.Conn)) (port int) {
 	t.Helper()

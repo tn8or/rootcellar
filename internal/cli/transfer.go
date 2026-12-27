@@ -39,13 +39,13 @@ func (c *call) export() error {
 	if err != nil {
 		return err
 	}
-	content, err := s.exported()
+	content, used, err := s.exported()
 	if err != nil {
 		return err
 	}
-	if hasBackedUp(s.state) {
-		c.say("This setup has already made backups. If two computers use it, they share the keys to\nthe same backups, and either of them can destroy those of the other.\n")
-		if ok, err := c.person.yes(c.ctx, "Is the file for a computer that takes over from the one that made them?"); err != nil {
+	if used {
+		c.say("There are already backups from this setup, so a computer may be using it. If two\ncomputers do, they share the keys to the same backups, and either of them can destroy\nthose of the other.\n")
+		if ok, err := c.person.yes(c.ctx, "Is the file for the computer that made the backups, or one that takes over from it?"); err != nil {
 			return err
 		} else if !ok {
 			return errors.New("no file was made. Make a setup of its own for the other computer")
@@ -65,61 +65,66 @@ func hasBackedUp(st *state.State) bool {
 }
 
 // exported returns what the file must hold, after it has shown that the setup works and
-// fits another computer.
-func (s *session) exported() (transfer.Bundle, error) {
+// fits another computer. used means that there are backups, from any computer.
+func (s *session) exported() (b transfer.Bundle, used bool, err error) {
 	none := transfer.Bundle{}
 	text, err := os.ReadFile(s.dir.Config())
 	if err != nil {
-		return none, err
+		return none, false, err
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return none, err
+		return none, false, err
 	}
 	// Not the one that was loaded, as the person may be writing it now.
 	if _, err := config.Parse(text, home); err != nil {
-		return none, fmt.Errorf("%s: %w", s.dir.Config(), err)
+		return none, false, fmt.Errorf("%s: %w", s.dir.Config(), err)
 	}
 	if err := s.checkTilde(text, home); err != nil {
-		return none, err
+		return none, false, err
 	}
 
-	b := transfer.Bundle{System: runtime.GOOS, Config: string(text)}
+	b = transfer.Bundle{System: runtime.GOOS, Config: string(text)}
 	if s.cfg.Alert.SMTPUser != "" {
 		b.SMTPPassword, err = s.secrets.Get(secrets.SMTPPassword)
 		if errors.Is(err, secrets.ErrNotFound) {
-			return none, errors.New(`the password for the mail server is not stored, so the other computer could not send mail. Run "rootcellar setup --mail-password" first`)
+			return none, false, errors.New("the password for the mail server is not stored, so the other computer could not send mail. First run: " + s.command("setup --mail-password"))
 		} else if err != nil {
-			return none, fmt.Errorf("the password for the mail server: %w", err)
+			return none, false, fmt.Errorf("the password for the mail server: %w", err)
 		}
 	}
 
 	s.say("Checking that the backups can be opened. This can take a moment.")
 	repo, err := s.open()
 	if err != nil {
-		return none, err
+		return none, false, err
 	}
 	if err := s.steps().Recognize(s.ctx, repo); err != nil {
-		return none, engine.BlameTarget(s.cfg.Target, err)
+		return none, false, engine.BlameTarget(s.cfg.Target, err)
 	}
 	if !s.state.RecoveryConfirmed {
-		return none, errors.New(`these are other backups than the ones that this setup was made for. Run "rootcellar setup" to get a recovery code for them`)
+		return none, false, errors.New("these are other backups than the ones that this setup was made for. To get a recovery code for them, run: " + s.command("setup"))
 	}
+	all, err := s.listSnapshots(repo)
+	if err != nil && len(all) == 0 {
+		return none, false, err
+	}
+	used = len(all) > 0 || hasBackedUp(s.state)
 	b.RepositoryID, b.RecoveryKey = s.state.RepositoryID, s.state.RecoveryKey
 	if b.RepoKey, err = s.secrets.Get(secrets.RepoKey); err != nil {
-		return none, err
+		return none, false, err
 	}
 	if t := s.cfg.Target; t.Host != "" {
 		if b.SSHKey, err = s.ssh.PrivateKey(); err != nil {
-			return none, err
+			return none, false, err
 		}
 		key, err := s.ssh.PinnedKey(t.Host, t.Port) // which open has found
 		if err != nil {
-			return none, err
+			return none, false, err
 		}
 		b.HostKey = strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key)))
 	}
-	return b, nil
+	return b, used, nil
 }
 
 // checkTilde refuses paths that only fit the home folder of this user.
@@ -174,7 +179,7 @@ func (s *session) handOver(path string, content transfer.Bundle) (err error) {
 		return err
 	}
 
-	where := "It works on macOS and Windows."
+	where := "It works on macOS and Windows. On the other one of\nthem, the whole home folder is backed up instead of the folders and exclude rules that\nyou have chosen."
 	if s.cfg.Target.Host == "" {
 		where = "That must have the same system as this one, and reach the backups at\n" + s.cfg.Target.Path + "."
 	}
@@ -190,6 +195,8 @@ Its password is only shown now:
 Send the password another way than the file, for example by phone, as both together
 open the backups. On the other computer, "rootcellar import" and the name of the file
 sets everything up. %s
+
+Use the file on one computer only.
 
 Keep the recovery code. It is not in the file, and the other person is told that you
 have it.
@@ -238,29 +245,33 @@ func (c *call) importSetup() error {
 	}
 
 	c.say("Putting the setup in place, and checking that the backups can be opened. This can take\na few minutes the first time.")
-	if err := s.putInPlace(b, text, finished); err != nil {
+	mailBefore, err := s.putInPlace(b, text, finished)
+	if err != nil {
 		return notedError{fmt.Errorf("the setup is not fully in place: %w", err), "When that is solved, import the same file again to go on."}
 	}
 	others, err := s.prove(b.RepositoryID)
 	if errors.Is(err, errOldFile) {
-		return s.takeBack(err)
+		return s.takeBack(b, mailBefore, err)
 	}
 	s.sayImported(b)
 	if err != nil {
-		note := "Nothing needs to be done again."
+		note := "No backups are made yet."
+		if hasBackedUp(s.state) {
+			note = "Backups were made with it before."
+		}
 		// The advice is written for when the engine runs, which it does not yet.
 		if advice := strings.TrimSuffix(alert.Advice(err), " Rootcellar keeps trying."); advice != "" {
 			note += "\n\nWhat to do: " + advice
 		}
-		return notedError{fmt.Errorf("the setup is in place, but was not shown to work: %w", err),
-			note + "\n\n\"rootcellar backup\" shows when it works. Keep the file until then."}
+		return notedError{fmt.Errorf("the setup is in place, but not finished, as it was not shown to work: %w", err),
+			note + "\n\nWhen that is done, import the same file again. That finishes the setup.\nKeep the file until then."}
 	}
 	c.say("\nIt works: this computer can open the backups. Delete the file\n\n  %s\n\nas it is no longer needed.\n", path)
 	if others != nil {
 		c.say("There are already backups from another computer.\n")
 		c.sayRestoreFirst(others.Paths[0])
 	} else {
-		c.say("Start the backups with \"rootcellar run\".")
+		c.say("Start the backups with\n\n  %s", c.command("run"))
 	}
 	return nil
 }
@@ -268,7 +279,9 @@ func (c *call) importSetup() error {
 // openFile asks for the password of the file and returns its content.
 func (c *call) openFile(path string) (b transfer.Bundle, err error) {
 	f, err := os.Open(path)
-	if err != nil {
+	if errors.Is(err, fs.ErrNotExist) {
+		return b, fmt.Errorf("there is no file %s. Check its name and folder", path)
+	} else if err != nil {
 		return b, err
 	}
 	defer f.Close()
@@ -393,26 +406,26 @@ func (s *session) compare(b transfer.Bundle, text string) (finished bool, err er
 
 // putInPlace writes the setup in b. The configuration is last, as it shows that the rest
 // is there. After an import that was finished, the person may have changed the mail
-// password or approved a new host key, so those are kept.
-func (s *session) putInPlace(b transfer.Bundle, text string, finished bool) error {
+// password or approved a new host key, so those are kept. mailBefore is a mail password
+// that was there before the first import, or "".
+func (s *session) putInPlace(b transfer.Bundle, text string, finished bool) (mailBefore string, err error) {
 	if t := s.cfg.Target; t.Host != "" {
 		if err := s.ssh.SetPrivateKey(b.SSHKey); err != nil {
-			return err
+			return "", err
 		}
 		var pinned ssh.PublicKey
-		var err error
 		if finished {
 			if pinned, err = s.ssh.PinnedKey(t.Host, t.Port); err != nil {
-				return err
+				return "", err
 			}
 		}
 		if pinned == nil {
 			key, err := parseHostKey(b.HostKey)
 			if err != nil {
-				return err
+				return "", err
 			}
 			if err := s.ssh.Pin(t.Host, t.Port, key); err != nil {
-				return err
+				return "", err
 			}
 		}
 	}
@@ -425,21 +438,26 @@ func (s *session) putInPlace(b transfer.Bundle, text string, finished bool) erro
 				continue
 			}
 		}
+		if secret.name == secrets.SMTPPassword && !finished {
+			if mailBefore, err = s.secrets.Get(secret.name); err != nil && !errors.Is(err, secrets.ErrNotFound) {
+				return "", err
+			}
+		}
 		if err := s.secrets.Set(secret.name, secret.value); err != nil {
-			return err
+			return "", err
 		}
 	}
 	if !s.state.RecoveryConfirmed {
 		// export only takes a setup whose recovery code is confirmed.
 		s.state.RepositoryID, s.state.RecoveryKey, s.state.RecoveryConfirmed = b.RepositoryID, b.RecoveryKey, true
 		if err := s.state.Save(s.dir.State()); err != nil {
-			return err
+			return "", err
 		}
 	}
 	if finished {
-		return nil
+		return "", nil
 	}
-	return atomicfile.Write(s.dir.Config(), []byte(text), atomicfile.UserAndAdministrators)
+	return mailBefore, atomicfile.Write(s.dir.Config(), []byte(text), atomicfile.UserAndAdministrators)
 }
 
 // errOldFile means that the repository is not, or no longer, the one of the file.
@@ -461,11 +479,7 @@ func (s *session) prove(id string) (others *restic.Snapshot, err error) {
 	if got != id {
 		return nil, fmt.Errorf("%w, as there are other backups now at %s", errOldFile, address(s.cfg.Target))
 	}
-	var all []restic.Snapshot
-	err = s.reading(repo, func() (err error) {
-		all, err = repo.AllSnapshots(s.ctx)
-		return err
-	})
+	all, err := s.listSnapshots(repo)
 	if err != nil {
 		return nil, err
 	}
@@ -477,25 +491,42 @@ func (s *session) prove(id string) (others *restic.Snapshot, err error) {
 	return others, nil
 }
 
-// takeBack removes what putInPlace has written from a file that is no longer valid, so
-// that a new one can be imported. All of it is still in the file. A setup that has made
-// backups is kept.
-func (s *session) takeBack(why error) error {
-	const ask = "Ask the person who made the file for a new file."
+// takeBack removes what this and earlier imports have written from a file that is no
+// longer valid, so that a new one can be imported. All of it is still in the file. A mail
+// password that was replaced is put back. A setup that has made backups is kept.
+func (s *session) takeBack(b transfer.Bundle, mailBefore string, why error) error {
 	if hasBackedUp(s.state) {
-		return notedError{why, ask + " This computer has made backups with this setup, so it is\nkept as it was."}
+		return notedError{why, "This computer has made backups with this setup, so it is kept as it was.\nAsk the person who made the file for the recovery code, and run this, which asks for\nit:\n\n  " + s.command("setup --join")}
 	}
-	err := errors.Join(
-		removeIfThere(s.dir.Config()),
-		removeIfThere(s.dir.State()),
-		s.secrets.Delete(secrets.SMTPPassword),
-		s.secrets.Delete(secrets.RepoKey),
-		os.RemoveAll(s.dir.SSH()),
-	)
-	if err != nil {
+	const ask = "Ask the person who made the file for a new file."
+	if err := s.removeImport(b, mailBefore); err != nil {
 		return notedError{why, fmt.Sprintf("%s What was put in place could not be removed again, so\nmove the folder %s to another place before you import that: %v", ask, s.dir, err)}
 	}
 	return notedError{why, ask + " What this one had put in place was removed again, so you\ncan import the new file in the same way."}
+}
+
+func (s *session) removeImport(b transfer.Bundle, mailBefore string) error {
+	// The configuration, the state and the key are those of the file, or compare had refused.
+	err := errors.Join(removeIfThere(s.dir.Config()), removeIfThere(s.dir.State()), s.secrets.Delete(secrets.RepoKey))
+	if t := s.cfg.Target; t.Host != "" {
+		key, keyErr := parseHostKey(b.HostKey)
+		if keyErr == nil {
+			keyErr = s.ssh.Remove(t, b.SSHKey, key)
+		}
+		err = errors.Join(err, keyErr)
+	}
+	if b.SMTPPassword == "" {
+		return err
+	}
+	switch now, mailErr := s.secrets.Get(secrets.SMTPPassword); {
+	case errors.Is(mailErr, secrets.ErrNotFound) || mailErr == nil && now != b.SMTPPassword:
+		return err // the person has changed it since
+	case mailErr != nil:
+		return errors.Join(err, mailErr)
+	case mailBefore != "":
+		return errors.Join(err, s.secrets.Set(secrets.SMTPPassword, mailBefore))
+	}
+	return errors.Join(err, s.secrets.Delete(secrets.SMTPPassword))
 }
 
 func removeIfThere(path string) error {
@@ -507,7 +538,7 @@ func removeIfThere(path string) error {
 
 // sayImported tells what is in place now, whether it was shown to work or not.
 func (s *session) sayImported(b transfer.Bundle) {
-	s.say("\nThe setup is in place. It backs up\n")
+	s.say("\nThe setup is in place, to back up\n")
 	var missing []string
 	for _, f := range s.cfg.Folders {
 		s.say("  %s", f.Path)

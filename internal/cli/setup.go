@@ -51,7 +51,7 @@ func (c *call) setup() error {
 		if err := atomicfile.Write(c.dir.Config(), example, atomicfile.UserAndAdministrators); err != nil {
 			return err
 		}
-		c.say("There was no configuration, so an example was written to\n\n  %s\n\nOpen it in a text editor, fill in where the backups go and what to back up,\nand run \"rootcellar setup\" again.", c.dir.Config())
+		c.say("There was no configuration, so an example was written to\n\n  %s\n\nOpen it in a text editor, fill in where the backups go and what to back up,\nand run this again:\n\n  %s", c.dir.Config(), c.command("setup"))
 		return errDone
 	}
 	s, err := c.load()
@@ -76,7 +76,10 @@ func (c *call) setup() error {
 		c.say("\nSetup is done.\n")
 		c.sayRestoreFirst(s.cfg.Folders[0].Path)
 	} else {
-		c.say("\nSetup is done. Start the backups with \"rootcellar run\".")
+		c.say("\nSetup is done. Start the backups with\n\n  %s", c.command("run"))
+		if c.dataDir != "" {
+			c.say("\nOr hand this setup to another computer, which then makes the backups, with\n\n  %s", c.command("export <file>"))
+		}
 	}
 	if warning := s.noMail(); warning != "" {
 		c.say("\n%s", warning)
@@ -87,8 +90,10 @@ func (c *call) setup() error {
 // sayRestoreFirst is for a computer that may replace another one, which has backed up
 // folder.
 func (c *call) sayRestoreFirst(folder string) {
-	c.say("If this computer replaces another one, restore your files first. Otherwise the next\nbackups are of folders where they are missing. For example:\n\n  rootcellar snapshots \"%s\"\n  rootcellar restore latest \"%[1]s\" --to \"%s\"\n\nWhen your files are back in place, start the backups with \"rootcellar run\".",
-		folder, filepath.Join(homeDir(), "restored"))
+	c.say("If this computer replaces another one, restore your files first. Otherwise the next\nbackups are of folders where they are missing. For example:\n\n  %s\n  %s\n\nWhen your files are back in place, start the backups with\n\n  %s",
+		c.command(`snapshots "`+folder+`"`),
+		c.command(`restore latest "`+folder+`" --to "`+filepath.Join(homeDir(), "restored")+`"`),
+		c.command("run"))
 }
 
 // connect makes sure that the target can be used, after the user has approved the
@@ -327,7 +332,7 @@ func (s *session) askMailPassword() error {
 	if err := s.secrets.Set(secrets.SMTPPassword, password); err != nil {
 		return err
 	}
-	s.say("The password is stored. \"rootcellar test-mail\" shows if it works.")
+	s.say("The password is stored. This shows if it works:\n\n  %s", s.command("test-mail"))
 	return nil
 }
 

@@ -22,14 +22,19 @@ import (
 
 const shortIDLength = 8
 
-// allSnapshots returns every snapshot. If some cannot be read, the user is told, and
-// gets the others.
-func (c *call) allSnapshots(repo *restic.Repo) ([]restic.Snapshot, error) {
-	var all []restic.Snapshot
-	err := c.reading(repo, func() (err error) {
+// listSnapshots returns every snapshot that can be read, and an error if some cannot.
+func (c *call) listSnapshots(repo *restic.Repo) (all []restic.Snapshot, err error) {
+	err = c.reading(repo, func() (err error) {
 		all, err = repo.AllSnapshots(c.ctx)
 		return err
 	})
+	return all, err
+}
+
+// allSnapshots returns every snapshot. If some cannot be read, the user is told, and
+// gets the others.
+func (c *call) allSnapshots(repo *restic.Repo) ([]restic.Snapshot, error) {
+	all, err := c.listSnapshots(repo)
 	if len(all) == 0 {
 		if err == nil {
 			err = errors.New("there are no backups yet")

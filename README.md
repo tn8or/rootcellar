@@ -43,7 +43,7 @@ Send the file, and send the password another way. On the other computer:
 ./rootcellar run
 ```
 
-macOS and Windows can use each other's files if the backups go to a server. The whole home folder is then backed up, as the folders differ. When the import has worked, delete the file and the folder that you prepared. One file is for one computer.
+macOS and Windows can use each other's files if the backups go to a server. The whole home folder is then backed up, as the folders differ. When the import has worked, delete the file and the folder that you prepared. One file is for one computer. If import says that the setup is not finished, for example without a connection, run it again later with the same file.
 
 ## License
 

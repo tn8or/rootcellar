@@ -221,7 +221,7 @@ func (s *session) noMail() string {
 		case err != nil && !errors.Is(err, secrets.ErrNotFound):
 			return fmt.Sprintf("The password for the mail server cannot be read, so nobody will be told when a backup fails: %v", err)
 		case password == "":
-			return `The password for the mail server is not stored, so no mail can be sent and nobody will be told when a backup fails. Run "rootcellar setup --mail-password".`
+			return `The password for the mail server is not stored, so no mail can be sent and nobody will be told when a backup fails. To store it, run: ` + s.command("setup --mail-password")
 		}
 		return ""
 	}

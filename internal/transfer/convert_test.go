@@ -3,6 +3,8 @@
 package transfer
 
 import (
+	"errors"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -10,6 +12,8 @@ import (
 	"time"
 
 	"github.com/tn8or/rootcellar/internal/config"
+	"github.com/tn8or/rootcellar/internal/restic"
+	"github.com/tn8or/rootcellar/internal/sshtest"
 )
 
 // The folders of a configuration from Windows are not valid on other systems, and the
@@ -74,6 +78,8 @@ func TestConfigForOtherSystem(t *testing.T) {
 		}},
 		{"darwin", "windows", "# Made for Windows from a setup that was made on macOS.", []string{
 			"~/AppData/Local/Temp", "~/AppData/Local/Microsoft/Windows/INetCache",
+			"~/AppData/Local/Microsoft/Windows/WebCache",
+			"~/AppData/Local/*/User Data/*/Cache", "~/AppData/Local/*/*/User Data/*/Cache",
 			"~/AppData/Local/Microsoft/Windows/Explorer", "~/AppData/Local/Microsoft/Windows/UsrClass.dat*",
 			"~/NTUSER.DAT*", "~/ntuser.dat*", "~/ntuser.ini", "Thumbs.db", "Code Cache", "GPUCache",
 		}},
@@ -126,6 +132,60 @@ func TestConfigForOtherSystem(t *testing.T) {
 				t.Errorf("alert %+v, want %+v", got.Alert, want)
 			}
 		})
+	}
+}
+
+// The rules leave out caches, but not what looks like one.
+func TestWindowsExcludes(t *testing.T) {
+	bin := os.Getenv("RESTIC_BIN")
+	if bin == "" {
+		sshtest.Missing(t, "RESTIC_BIN is not set")
+	}
+	text, err := ConfigFor(Bundle{System: "darwin", Config: configs["darwin"]}, "windows")
+	if err != nil {
+		t.Fatal(err)
+	}
+	home := filepath.Join(t.TempDir(), "anna")
+	cfg, err := config.Parse([]byte(text), home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const local = "AppData/Local/"
+	files := map[string]bool{ // whether they are in the backup
+		"Cache/a":                                                    true,
+		"Documents/Cache/a":                                          true,
+		"Documents/User Data/me/Cache/a":                             true,
+		"Documents/WebCache/a":                                       true,
+		local + "Program/Cache/a":                                    true,
+		local + "Microsoft/Windows/other/a":                          true,
+		local + "Google/Chrome/User Data/Default/History":            true,
+		local + "Google/Chrome/User Data/Default/Cache/Cache_Data/a": false,
+		local + "Microsoft/Edge/User Data/Profile 1/Cache/a":         false,
+		local + "Chromium/User Data/Default/Cache/a":                 false,
+		local + "Microsoft/Windows/WebCache/WebCacheV01.dat":         false,
+	}
+	for name := range files {
+		path := filepath.Join(home, filepath.FromSlash(name))
+		if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o700), os.WriteFile(path, nil, 0o600)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	repo := &restic.Repo{Machine: "m", R: &restic.Runner{Bin: bin, Repo: filepath.Join(t.TempDir(), "repo"), Password: "p", CacheDir: t.TempDir()}}
+	if err := repo.Init(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	result, err := repo.Backup(t.Context(), home, cfg.ExcludesFor(cfg.Folders[0]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	nodes, err := repo.List(t.Context(), result.SnapshotID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range files {
+		if got := slices.ContainsFunc(nodes, func(n restic.Node) bool { return strings.HasSuffix(n.Path, "/anna/"+name) }); got != want {
+			t.Errorf("%s in the backup: %v, want %v", name, got, want)
+		}
 	}
 }
 
