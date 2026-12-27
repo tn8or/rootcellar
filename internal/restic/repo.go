@@ -137,7 +137,7 @@ func (r *Repo) Backup(ctx context.Context, folder string, excludes []string) (Ba
 
 	var res BackupResult
 	files := 0
-	err = r.run(ctx, func(m message) {
+	err = r.runUnlocked(ctx, func(m message) {
 		switch {
 		case m.Type == "summary":
 			res.SnapshotID, res.BytesAdded = m.SnapshotID, m.BytesAdded
@@ -232,6 +232,18 @@ func snapshotPath(folder string) []string {
 func leadsTo(node string, folder []string) bool {
 	elements := strings.Split(strings.Trim(node, "/"), "/")
 	return len(elements) <= len(folder) && slices.EqualFunc(elements, folder[:len(elements)], sameName)
+}
+
+// LocalPath returns where the item with the given path from List was on this
+// machine, given the folder from Snapshot.Paths. It returns "" if the item is not
+// inside the folder.
+func LocalPath(folder, item string) string {
+	stored := snapshotPath(folder)
+	elements := strings.Split(strings.Trim(item, "/"), "/")
+	if len(elements) <= len(stored) || !slices.EqualFunc(stored, elements[:len(stored)], sameName) {
+		return ""
+	}
+	return filepath.Join(folder, filepath.Join(elements[len(stored):]...))
 }
 
 // removeSnapshot removes one snapshot, given its full ID.

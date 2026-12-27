@@ -476,6 +476,15 @@ func TestBackupRootError(t *testing.T) {
 	}
 }
 
+// Before the first backup, nothing else runs that would remove the lock.
+func TestBackupRemovesStaleLock(t *testing.T) {
+	t.Setenv("ROOTCELLAR_FAKE_LOG", filepath.Join(t.TempDir(), "unlocked"))
+	res, err := (&Repo{R: fakeRunner(t, "stale-lock"), Machine: "m"}).Backup(t.Context(), t.TempDir(), nil)
+	if err != nil || res.SnapshotID != fakeSnapshot {
+		t.Errorf("result %+v, error %v", res, err)
+	}
+}
+
 // The user must be able to find a snapshot that may be empty.
 func TestBackupNamesSnapshotThatCannotBeListed(t *testing.T) {
 	src := t.TempDir()
@@ -1115,5 +1124,23 @@ func TestSnapshotsWithoutOutput(t *testing.T) {
 	r := &Repo{R: fakeRunner(t, "backup-no-summary"), Machine: "m"}
 	if _, err := r.Snapshots(t.Context(), ""); err == nil {
 		t.Error("no error")
+	}
+}
+
+func TestLocalPath(t *testing.T) {
+	tests := [][3]string{
+		{"/a b", "/a b/c/d", "/a b/c/d"},
+		{"/", "/c", "/c"},
+		{"/a", "/a", ""},
+		{"/a", "/ab/c", ""},
+		{"/a/b", "/a", ""},
+	}
+	if runtime.GOOS == "windows" {
+		tests = [][3]string{{`C:\a b`, "/C/a b/c/d", `C:\a b\c\d`}, {`C:\`, "/C/c", `C:\c`}, {`C:\a`, "/D/a/b", ""}}
+	}
+	for _, tc := range tests {
+		if got := LocalPath(tc[0], tc[1]); got != tc[2] {
+			t.Errorf("LocalPath(%q, %q) = %q, want %q", tc[0], tc[1], got, tc[2])
+		}
 	}
 }

@@ -26,9 +26,13 @@ type State struct {
 	Folders           map[string]FolderState
 	LastForget        time.Time
 	LastPrune         time.Time
+	LastCheck         time.Time
 	LastTrial         time.Time
-	CleanupPaused     bool
-	Problems          map[string]Problem
+	CleanupPaused     bool // after damage, until the user resumes it
+
+	Forget, Prune, Check, Trial Operation
+
+	Problems map[string]Problem
 }
 
 // FolderState is about one folder. FailingFiles has the time when each file
@@ -36,6 +40,21 @@ type State struct {
 type FolderState struct {
 	LastSuccess, LastAttempt time.Time
 	FailingFiles             map[string]time.Time
+	Failures                 Failures
+}
+
+// Operation is about the attempts at something other than a backup. A success is
+// in State.LastForget and so on.
+type Operation struct {
+	LastAttempt time.Time
+	Failures    Failures
+}
+
+// Failures is about what has failed since the last success.
+type Failures struct {
+	Count    int
+	Offline  bool     // the last one was because there was no connection
+	Problems []string // that were reported, but not yet as solved
 }
 
 // Problem is an open problem. MailedAt is zero until a mail about it was sent.

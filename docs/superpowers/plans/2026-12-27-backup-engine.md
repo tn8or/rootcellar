@@ -264,7 +264,7 @@ func (s *Setup) Join(ctx context.Context, code string) error        // new machi
 ```go
 type Repo interface { /* the methods of restic.Repo that the engine calls */ }
 type Event struct{ Problem string; Kind restic.Kind; Folder, Text string; Solved bool }
-type Engine struct{ Cfg *config.Config; State *state.State; Repo Repo; Now func() time.Time; Report func(Event) }
+type Engine struct{ Cfg *config.Config; State *state.State; StatePath string; Repo Repo; Now func() time.Time; Report func(Event) }
 func (e *Engine) Due(now time.Time) []config.Folder  // longest overdue first
 func (e *Engine) Tick(ctx context.Context) error     // one pass: due backups, then cleanup, then trial
 func (e *Engine) Run(ctx context.Context) error      // Tick every minute until ctx ends
