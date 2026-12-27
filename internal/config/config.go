@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -196,8 +197,9 @@ func parseTarget(s, home string) (Target, error) {
 	}
 	if !strings.Contains(s, "://") {
 		path := expandHome(s, home)
-		// A UNC path is only absolute to filepath on Windows.
-		if !filepath.IsAbs(path) && !strings.HasPrefix(path, `\\`) {
+		// A UNC path is only absolute on Windows. Elsewhere it names a local
+		// file, so it must not pass.
+		if !filepath.IsAbs(path) {
 			return Target{}, errors.New("must be an sftp:// URL or an absolute path")
 		}
 		return Target{Path: path}, nil
@@ -223,6 +225,13 @@ func parseTarget(s, home string) (Target, error) {
 	if t.User == "" || t.Host == "" || t.Path == "" {
 		return Target{}, errors.New("needs a user, a host and a path: sftp://user@host/path")
 	}
+	// The user and host are written to ssh_config.
+	if !safeForSSHConfig(t.User) || !safeForSSHConfig(t.Host) {
+		return Target{}, errors.New(`user and host must not hold spaces, quotes or control characters, or start with "-"`)
+	}
+	if strings.ContainsFunc(t.Path, unicode.IsControl) {
+		return Target{}, errors.New("path must not hold control characters")
+	}
 	if p := u.Port(); p != "" {
 		n, err := strconv.ParseUint(p, 10, 16)
 		if err != nil || n == 0 {
@@ -231,6 +240,12 @@ func parseTarget(s, home string) (Target, error) {
 		t.Port = int(n)
 	}
 	return t, nil
+}
+
+func safeForSSHConfig(s string) bool {
+	return !strings.HasPrefix(s, "-") && !strings.ContainsFunc(s, func(r rune) bool {
+		return unicode.IsControl(r) || unicode.IsSpace(r) || r == '"' || r == '\''
+	})
 }
 
 // parseDuration reads Go syntax or whole days ("90d"). Empty gives def.
@@ -243,6 +258,10 @@ func parseDuration(s string, def time.Duration) (time.Duration, error) {
 		n, err := strconv.ParseInt(days, 10, 64)
 		if err != nil || n > int64(math.MaxInt64/day) {
 			return 0, fmt.Errorf("%q is not a number of days", s)
+		}
+		// Checked before multiplying, as a large negative count wraps around.
+		if n <= 0 {
+			return 0, fmt.Errorf("%q must be more than zero", s)
 		}
 		d = time.Duration(n) * day
 	} else {

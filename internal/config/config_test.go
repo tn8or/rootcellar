@@ -132,13 +132,57 @@ func TestParseLocalTarget(t *testing.T) {
 	}
 }
 
+// A UNC path is a relative file name anywhere but on Windows.
 func TestParseUNCTarget(t *testing.T) {
-	c := mustParse(t, `
+	c, err := Parse([]byte(`
 target: '\\server\share\backup'
 folders: [{path: ~/a}]
-`, t.TempDir())
+`), t.TempDir())
+	if runtime.GOOS != "windows" {
+		if err == nil || !strings.Contains(err.Error(), "target") {
+			t.Fatalf("error = %v, want one naming target", err)
+		}
+		return
+	}
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
 	if want := (Target{Path: `\\server\share\backup`}); c.Target != want {
 		t.Errorf("target = %+v, want %+v", c.Target, want)
+	}
+}
+
+func TestParseRejectsUnsafeSFTPParts(t *testing.T) {
+	// Each value holds "zzz", which the error must not repeat.
+	for name, url := range map[string]string{
+		"newline in user":        "sftp://zzz%0AProxyCommand@host.example/backup",
+		"control char in user":   "sftp://zzz%01@host.example/backup",
+		"space in user":          "sftp://zzz%20x@host.example/backup",
+		"double quote in user":   "sftp://zzz%22@host.example/backup",
+		"single quote in user":   "sftp://zzz'@host.example/backup",
+		"leading dash in user":   "sftp://-zzz@host.example/backup",
+		"space in host":          "sftp://u12345@zzz%20x/backup",
+		"no-break space in host": "sftp://u12345@zzz%C2%A0x/backup",
+		"control char in host":   "sftp://u12345@zzz%C2%85x/backup",
+		"double quote in host":   `sftp://u12345@zzz"x/backup`,
+		"single quote in host":   "sftp://u12345@zzz'x/backup",
+		"leading dash in host":   "sftp://u12345@-zzz/backup",
+		"newline in path":        "sftp://u12345@host.example/zzz%0Ax",
+		"control char in path":   "sftp://u12345@host.example/zzz%7F",
+	} {
+		t.Run(name, func(t *testing.T) {
+			yaml := "target: |-\n  " + url + "\nfolders: [{path: ~/a}]\n"
+			_, err := Parse([]byte(yaml), t.TempDir())
+			if err == nil {
+				t.Fatal("no error")
+			}
+			if !strings.Contains(err.Error(), "target") {
+				t.Errorf("error %q does not name target", err)
+			}
+			if strings.Contains(err.Error(), "zzz") {
+				t.Errorf("error repeats the value: %q", err)
+			}
+		})
 	}
 }
 
@@ -210,6 +254,9 @@ func TestParseRejects(t *testing.T) {
 		{"negative keep_monthly", target + folders + "retention: {keep_monthly: -1}\n", "keep_monthly"},
 		{"zero no_success_for", target + folders + "alert: {no_success_for: 0d}\n", "no_success_for"},
 		{"bad smtp_port", target + folders + "alert: {smtp_port: 70000}\n", "smtp_port"},
+		{"wrapping every", target + "folders: [{path: ~/a, every: -213503d}]\n", "every"},
+		{"wrapping keep_all", target + folders + "retention: {keep_all: -213503d}\n", "keep_all"},
+		{"wrapping no_success_for", target + folders + "alert: {no_success_for: -213503d}\n", "no_success_for"},
 		{"same folder twice", target + "folders: [{path: ~/a}, {path: ~/a/}]\n", "path"},
 		{"relative folder", target + "folders: [{path: Documents}]\n", "path"},
 		{"no folder path", target + "folders: [{every: 1h}]\n", "path"},
