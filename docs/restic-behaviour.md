@@ -39,6 +39,7 @@ The final message can quote a path, so only the reason at its end says what went
 - **Restore:** a damaged file gives an `error` line and exit code 1, and the remaining files are restored.
 - **Restore, exit text:** the final message only counts the errors. A damaged file (`ciphertext verification failed`) and a full disk show only in the per-file lines.
 - **Restore of one item:** `<snapshot>:<parent>` with `--include=/<name>` puts the item directly in the target. The parent is taken literally, the name is a pattern, so `*`, `?`, `[` and `\` must be escaped. A name that matches nothing gives exit code 0 and an empty target; `total_files` is then missing from the summary.
+- **Missing or cut off data file:** a restore says so only in the per-file lines: `ReadFull(<data/...>): open ...: no such file or directory` (`file does not exist` over SFTP) or `file is too short`. After `repair index` it ends with `Unknown blob ...` or `id ... not found in repository`. An unplugged disk gives the first text too, so the engine then checks that the repository can still be opened.
 - **Dropped connection during `check`:** every file restic could not fetch counts as damage, so it ends with `repository contains errors`. Only `ssh command exited` in the error lines tells the two apart.
 - **Damaged key, index or snapshot file:** the text is `invalid data returned`.
 - **Excludes:** `--exclude=` takes the pattern literally, also with a leading `-`, a comma, `$` or `#`. `--exclude-file` expands `$VAR`, trims spaces and skips lines starting with `#`.

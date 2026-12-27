@@ -29,6 +29,7 @@ const (
 	SourceExcluded // the exclude rules leave out everything in the folder
 	Damaged
 	Interrupted
+	NotInSnapshot // the file or folder to restore
 )
 
 const sshLimit = 1 << 10
@@ -75,8 +76,16 @@ var textKinds = []struct {
 	{Offline, []string{"connection refused", "could not resolve hostname", "timed out", "no route to host",
 		"network is unreachable", "connection lost", "connection reset"}},
 	{SourceMissing, []string{"all source directories/files do not exist"}},
-	{Damaged, []string{"repository contains errors", "ciphertext verification failed", "invalid data returned"}},
+	{Damaged, []string{"repository contains errors", "ciphertext verification failed", "invalid data returned",
+		"file is too short", "unknown blob ", "not found in repository"}},
 }
+
+const gone = `(no such file or directory|file does not exist|cannot find the (file|path) specified\.?)`
+
+// lostData matches messages about a missing data file of the repository, both
+// with the reason last and, with a stack trace, with the reason first.
+var lostData = regexp.MustCompile(`(?i)^((path .*: )?ReadFull\(<data/[0-9a-f]+>\): open .*` + gone + `(\n|$)` +
+	`|(open .*: )?` + gone + `\n(ReadFull\(<data/|Open .*/data/[0-9a-f]{2}/[0-9a-f]{64}\n))`)
 
 // Classify turns the result of a restic run into an *Error, or nil if exitCode is 0.
 func Classify(exitCode int, stdout, stderr string) *Error {

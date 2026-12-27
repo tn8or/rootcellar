@@ -60,6 +60,10 @@ func TestClassify(t *testing.T) {
 		{"quoted path that looks like an SFTP error", 1, exitError(1, `no matching ID found for prefix "x sftp: \"quota exceeded\""`), Unknown},
 		{"disk full on Windows", 1, exitError(1, `cannot create target directory: mkdir C:\x: There is not enough space on the disk.`), TargetFull},
 		{"damaged key file", 1, exitError(1, "Fatal: LoadRaw(<key/c14e767d35>): invalid data returned"), Damaged},
+		{"truncated data file", 1, "Load(<data/f973bc86d2>, 300050, 44) failed: file is too short: unexpected EOF\n" + exitError(1, "Fatal: There were 2 errors"), Damaged},
+		{"connection dropped inside a data file", 1, "Load(<data/f973bc86d2>, 300050, 44) failed: file is too short: unexpected EOF\nLoad(<data/f973bc86d2>, 300050, 44) returned error, retrying after 1.3s: connection lost\n" + exitError(1, "Fatal: There were 2 errors"), Offline},
+		{"content missing from the index", 1, exitError(1, "Unknown blob 9118ad97fc2e5e5e790845c5b74be5b6f49ea18e70e0f832769dbcef962fbde3\ngithub.com/restic/restic/internal/restorer.(*fileRestorer).forEachBlob"), Damaged},
+		{"folder missing from the index", 1, exitError(1, "path tmp: id 9118ad97fc2e5e5e790845c5b74be5b6f49ea18e70e0f832769dbcef962fbde3 not found in repository"), Damaged},
 		{"plain per-file error", 1, "error: open /x/connection lost.txt\n" + exitError(1, "Fatal: something else"), Unknown},
 	}
 	for _, tc := range tests {

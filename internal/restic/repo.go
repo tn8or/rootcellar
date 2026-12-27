@@ -375,7 +375,7 @@ func (r *Repo) List(ctx context.Context, snapshotID string) ([]Node, error) {
 			nodes = append(nodes, n.Node)
 		}
 	}, "ls", "--json", "--", snapshotID)
-	if err := errors.Join(err, bad); err != nil {
+	if err := errors.Join(r.checkLost(ctx, err), bad); err != nil {
 		return nil, err
 	}
 	return nodes, nil
@@ -404,7 +404,8 @@ var escapePattern = func() *strings.Replacer {
 
 // Restore restores the file or folder with the given path from List into
 // targetDir, under its own name, and verifies the content. The path "" or "/"
-// means the whole snapshot. targetDir must be empty or not exist.
+// means the whole snapshot. targetDir must be empty or not exist. The error is
+// TargetFull if the disk with targetDir is full.
 func (r *Repo) Restore(ctx context.Context, snapshotID, item, targetDir string) error {
 	if err := checkSnapshotID(snapshotID); err != nil {
 		return err
@@ -424,6 +425,7 @@ func (r *Repo) Restore(ctx context.Context, snapshotID, item, targetDir string) 
 	}
 	restored := 0
 	fileKind, fileMessage := Unknown, ""
+	lost := ""
 	err := r.run(ctx, func(m message) {
 		switch m.Type {
 		case "summary":
@@ -434,6 +436,9 @@ func (r *Repo) Restore(ctx context.Context, snapshotID, item, targetDir string) 
 			if kind == Damaged || kind == TargetFull && fileKind == Unknown {
 				fileKind, fileMessage = kind, m.Error.Message
 			}
+			if lost == "" && lostData.MatchString(m.Error.Message) {
+				lost = m.Error.Message
+			}
 		}
 	}, append(args, "--", snapshotID+":"+parent)...)
 	var e *Error
@@ -441,8 +446,29 @@ func (r *Repo) Restore(ctx context.Context, snapshotID, item, targetDir string) 
 		return &Error{Kind: fileKind, ExitCode: e.ExitCode, Message: e.Message + "\n" + fileMessage}
 	}
 	if err == nil && restored == 0 {
-		return notReported(Unknown, "%s is not in the snapshot", item)
+		return notReported(NotInSnapshot, "%s is not in the snapshot", item)
 	}
+	if e != nil && e.Kind == Unknown {
+		if strings.HasPrefix(e.Message, "path ") && reason(e.Message) == "not found" {
+			e.Kind = NotInSnapshot
+		} else if lost != "" {
+			e.Message = lost
+		}
+	}
+	return r.checkLost(ctx, err)
+}
+
+// checkLost returns err as Damaged if it is about a missing data file, unless the
+// whole repository is out of reach, such as on a disk that was unplugged.
+func (r *Repo) checkLost(ctx context.Context, err error) error {
+	var e *Error
+	if !errors.As(err, &e) || e.Kind != Unknown || !lostData.MatchString(e.Message) {
+		return err
+	}
+	if err := r.Open(ctx); err != nil {
+		return err
+	}
+	e.Kind = Damaged
 	return err
 }
 

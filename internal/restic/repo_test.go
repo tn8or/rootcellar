@@ -8,6 +8,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -218,7 +219,9 @@ func TestRestoreMissingPath(t *testing.T) {
 	write(t, src, "a")
 	id := backup(t, r, src).SnapshotID
 	file := find(t, list(t, r, id), "/a").Path
-	wantError(t, r.Restore(t.Context(), id, file+"b", filepath.Join(t.TempDir(), "out")), Unknown)
+	for _, missing := range []string{file + "b", path.Dir(file) + "x/a"} {
+		wantError(t, r.Restore(t.Context(), id, missing, filepath.Join(t.TempDir(), "out")), NotInSnapshot)
+	}
 }
 
 func TestRestoreRefusesNonEmptyTarget(t *testing.T) {
@@ -901,6 +904,81 @@ func TestCheckFindsDamage(t *testing.T) {
 	}
 	wantError(t, r.Check(t.Context(), 100), Damaged)
 	wantError(t, r.Restore(t.Context(), id, "", filepath.Join(t.TempDir(), "out")), Damaged)
+}
+
+// A pack file that is gone or cut off is damage, but not if the whole target is
+// gone, such as a disk that was unplugged.
+func TestLostPacks(t *testing.T) {
+	t.Parallel()
+	r := newRepo(t)
+	src := t.TempDir()
+	writeNoise(t, filepath.Join(src, "noise"), 200<<10)
+	id := backup(t, r, src).SnapshotID
+	noise := find(t, list(t, r, id), "/noise").Path
+	restore := func() error {
+		return r.Restore(t.Context(), id, noise, filepath.Join(t.TempDir(), "out"))
+	}
+	pack := largestPack(t, r.R.Repo)
+	if err := os.Remove(pack); err != nil {
+		t.Fatal(err)
+	}
+	wantError(t, restore(), Damaged)
+
+	config := filepath.Join(r.R.Repo, "config")
+	if err := os.Rename(config, config+".away"); err != nil {
+		t.Fatal(err)
+	}
+	// Without the config, restic stops before it looks for the pack.
+	wantError(t, restore(), NoRepository)
+	lost := &Error{Kind: Unknown, Message: "ReadFull(<data/f973bc86d2>): open x: no such file or directory"}
+	wantError(t, r.checkLost(t.Context(), lost), NoRepository)
+	if err := os.Rename(config+".away", config); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(pack, make([]byte, 1000), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	wantError(t, restore(), Damaged)
+
+	// The folders are in a pack of their own, now without a copy in the cache.
+	if err := os.Remove(pack); err != nil {
+		t.Fatal(err)
+	}
+	trees := largestPack(t, r.R.Repo)
+	if err := os.Remove(trees); err != nil {
+		t.Fatal(err)
+	}
+	r.R.CacheDir = t.TempDir()
+	_, err := r.List(t.Context(), id)
+	wantError(t, err, Damaged)
+	wantError(t, restore(), Damaged)
+	if err := r.R.Run(t.Context(), nil, "repair", "index"); err != nil {
+		t.Fatal(err)
+	}
+	_, err = r.List(t.Context(), id)
+	wantError(t, err, Damaged)
+	wantError(t, restore(), Damaged)
+}
+
+func TestLostData(t *testing.T) {
+	for message, want := range map[string]bool{
+		"ReadFull(<data/f973bc86d2>): open /r/data/f9/f973: no such file or directory":                           true,
+		"ReadFull(<data/f973bc86d2>): Open /r/data/f9/f973: file does not exist":                                 true,
+		`ReadFull(<data/f973bc86d2>): open R:\data\f9\f973: The system cannot find the file specified.`:          true,
+		"path tmp: ReadFull(<data/f973bc86d2>): open /r/data/f9/f973: no such file or directory":                 true,
+		"open /r/data/f9/f973: no such file or directory\nReadFull(<data/f973bc86d2>)\ngithub.com/restic/restic": true,
+		"file does not exist\nOpen /r/data/ee/" + fakeSnapshot + "\ngithub.com/restic/restic/internal":           true,
+		"ReadFull(<data/f973bc86d2>): circuit breaker open for file <data/f973bc86d2>":                           false,
+		"ReadFull(<data/f973bc86d2>): connection lost":                                                           false,
+		"lchown /x/noise: no such file or directory":                                                             false,
+		"lchown /x/ReadFull(<data/f973bc86d2>): no such file or directory":                                       false,
+		"open /x/ReadFull(<data/f973bc86d2>): /y: no such file or directory":                                     false,
+	} {
+		if got := lostData.MatchString(message); got != want {
+			t.Errorf("%q: %v, want %v", message, got, want)
+		}
+	}
 }
 
 func TestCheckIgnoresFileNames(t *testing.T) {
