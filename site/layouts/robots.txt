@@ -1,0 +1,5 @@
+# Staging builds (params.staging) disallow everything.
+User-agent: *
+{{ if site.Params.staging }}Disallow: /{{ else }}Allow: /{{ end }}
+
+Sitemap: {{ "sitemap.xml" | absURL }}

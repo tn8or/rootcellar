@@ -9,6 +9,7 @@ Rootcellar takes encrypted backups of the folders you choose to a Hetzner Storag
 - [Design for version 1](docs/design.md)
 - [Plan for stage 1: the backup engine](docs/superpowers/plans/2026-12-27-backup-engine.md)
 - [How restic behaves: test results](docs/restic-behaviour.md)
+- [The website, rootcellar.dk](site/README.md)
 
 ## Try it
 

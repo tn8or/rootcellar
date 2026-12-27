@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="{{ site.Language.Locale }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  {{- $title := cond .IsHome "Rootcellar: backup til Mac og Windows" (printf "%s — %s" .Title site.Title) }}
+  <title>{{ $title }}</title>
+  <meta name="description" content="{{ site.Params.description }}">
+  {{- if site.Params.staging }}
+  <meta name="robots" content="noindex, nofollow">
+  {{- end }}
+  <link rel="canonical" href="{{ .Permalink }}">
+  <meta property="og:title" content="{{ $title }}">
+  <meta property="og:description" content="{{ site.Params.description }}">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="{{ .Permalink }}">
+  <meta property="og:locale" content="da_DK">
+  <meta property="og:image" content="{{ "og.png" | absURL }}">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="preload" href="/fonts/gabarito-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/figtree-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  {{- $css := resources.Get "css/main.css" | minify | fingerprint }}
+  <link rel="stylesheet" href="{{ $css.RelPermalink }}" integrity="{{ $css.Data.Integrity }}">
+  {{- if .IsHome }}
+  {{- $creator := dict "@type" "Person" "@id" "https://tommyeriksen.dk/#person" "name" "Tommy Eriksen" "url" "https://tommyeriksen.dk/" }}
+  <script type="application/ld+json">{{ dict "@context" "https://schema.org" "@type" "WebSite" "name" site.Title "url" .Permalink "inLanguage" "da" "creator" $creator | jsonify | safeJS }}</script>
+  {{- end }}
+</head>
+<body>
+  <header class="band top">
+    <a class="brand" href="/">Rootcellar</a>
+    <a href="{{ site.Params.repo }}">GitHub</a>
+  </header>
+  <main>
+    {{- block "main" . }}{{ end }}
+  </main>
+  <footer class="band">
+    <p><a href="{{ site.Params.repo }}">Kildekoden</a> er åben under <a href="{{ site.Params.repo }}/blob/main/LICENSE">MPL 2.0</a>.</p>
+    <p>Rootcellar bygger på <a href="https://restic.net">restic</a>, men er ikke tilknyttet restic eller Hetzner.</p>
+    <p>Lavet af <a href="https://tommyeriksen.dk/">Tommy Eriksen</a> fra Lolland. Derfor er ikonet en sukkerroe.</p>
+  </footer>
+</body>
+</html>

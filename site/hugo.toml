@@ -1,0 +1,10 @@
+baseURL = "https://rootcellar.dk/"
+locale = "da-DK"
+defaultContentLanguage = "da"
+title = "Rootcellar"
+enableRobotsTXT = true
+disableKinds = ["taxonomy", "term", "rss", "section"]
+
+[params]
+  description = "Rootcellar tager krypteret backup af dine mapper fra Mac og Windows til din egen lagerplads. Appen er under bygning."
+  repo = "https://github.com/tn8or/rootcellar"
