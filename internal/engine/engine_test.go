@@ -620,7 +620,7 @@ func TestDamageStaysOpenUntilResumed(t *testing.T) {
 		}
 		b.State = b.saved()
 		b.events = nil
-		if err := b.ResumeCleanup(); err != nil {
+		if err := b.ResumeCleanup(true); err != nil {
 			t.Error(err)
 		}
 		if want := []Event{{Problem: problem, Solved: true}}; !slices.Equal(b.events, want) {
@@ -639,18 +639,18 @@ func TestDamageStaysOpenUntilResumed(t *testing.T) {
 	b.repo.errs["backup /b"] = failure(restic.WrongPassword)
 	b.tick(0)
 	b.events = nil
-	if err := b.ResumeCleanup(); err != nil || !slices.Equal(b.events, []Event{{Problem: problem, Solved: true}}) {
+	if err := b.ResumeCleanup(true); err != nil || !slices.Equal(b.events, []Event{{Problem: problem, Solved: true}}) {
 		t.Errorf("events %+v, error %v", b.events, err)
 	}
 	clear(b.repo.errs)
 	b.wantEvents(5*time.Minute, Event{Problem: "repository", Solved: true})
 	b.events = nil
-	b.ResumeCleanup()
+	b.ResumeCleanup(true)
 	if len(b.events) != 0 {
 		t.Errorf("events %+v without a pause", b.events)
 	}
 	b.StatePath = filepath.Join(b.StatePath, "state.json")
-	if err := b.ResumeCleanup(); err == nil {
+	if err := b.ResumeCleanup(true); err == nil {
 		t.Error("the state was not saved, but there is no error")
 	}
 }

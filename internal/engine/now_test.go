@@ -53,15 +53,61 @@ func TestBackUp(t *testing.T) {
 
 func TestCheckNow(t *testing.T) {
 	b := newBench(t, every4h("/a")).succeeded("/a").maintained()
-	if err := b.CheckNow(t.Context()); err != nil || !slices.Equal(b.repo.calls, []string{"check 5"}) {
+	if err := b.CheckNow(t.Context(), false); err != nil || !slices.Equal(b.repo.calls, []string{"check 5"}) {
 		t.Errorf("error %v, calls %q", err, b.repo.calls)
 	}
 	b.repo.errs["check 5"] = failure(restic.Damaged)
-	if err := b.CheckNow(t.Context()); restic.KindOf(err) != restic.Damaged {
+	if err := b.CheckNow(t.Context(), false); restic.KindOf(err) != restic.Damaged {
 		t.Errorf("error %v", err)
 	}
 	if !b.saved().CleanupPaused || len(b.events) != 1 || b.events[0].Problem != DamageProblem {
 		t.Errorf("paused %v, events %+v", b.State.CleanupPaused, b.events)
+	}
+}
+
+// Only a check of all data that was made after the damage was found tells anything
+// about it, and even that does not start the cleanup by itself.
+func TestResumeNeedsFullCheck(t *testing.T) {
+	b := newBench(t, every4h("/a")).succeeded("/a").maintained()
+	check := func(all bool) error { return b.CheckNow(t.Context(), all) }
+	refused := func(when string) {
+		t.Helper()
+		b.State, b.events = b.saved(), nil
+		if err := b.ResumeCleanup(false); !errors.Is(err, ErrNotChecked) || !b.State.CleanupPaused || len(b.events) != 0 {
+			t.Errorf("%s: %v, paused %v, events %+v", when, err, b.State.CleanupPaused, b.events)
+		}
+	}
+	// This one is too old.
+	if err := check(true); err != nil || !slices.Equal(b.repo.calls, []string{"check 100"}) || b.saved().CheckedAll.IsZero() {
+		t.Errorf("error %v, calls %q, checked %v", err, b.repo.calls, b.State.CheckedAll)
+	}
+	b.repo.errs["backup /a"] = failure(restic.Damaged)
+	b.tick(4 * time.Hour)
+	refused("after damage")
+	if err := check(false); err != nil {
+		t.Error(err)
+	}
+	refused("after a check of a part")
+	b.repo.errs["check 100"] = failure(restic.Damaged)
+	check(true)
+	refused("after a check that found damage")
+	b.repo.errs["check 100"] = failure(restic.Offline)
+	check(true)
+	refused("after a check that failed")
+
+	delete(b.repo.errs, "check 100")
+	if err := check(true); err != nil || !b.saved().CleanupPaused || !b.saved().CheckedAll.Equal(b.now) {
+		t.Errorf("error %v, state %+v", err, b.saved())
+	}
+	b.State = b.saved()
+	if err := b.ResumeCleanup(false); err != nil || b.saved().CleanupPaused {
+		t.Errorf("after a clean check: %v", err)
+	}
+
+	b.tick(5 * time.Hour) // the backup finds damage again
+	refused("after new damage")
+	if err := b.ResumeCleanup(true); err != nil || b.saved().CleanupPaused {
+		t.Errorf("anyway: %v", err)
 	}
 }
 
@@ -119,7 +165,7 @@ func TestResumeCleanupDuringPass(t *testing.T) {
 			}
 		}
 		b.AfterTick = func(context.Context) {
-			if err := b.ResumeCleanup(); err != nil {
+			if err := b.ResumeCleanup(true); err != nil {
 				t.Error(err)
 			}
 		}

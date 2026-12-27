@@ -181,6 +181,7 @@ const (
 	bMissing      = `the folder "` + folderB + `" is missing`
 	aFiles        = `some files in the folder "` + folderA + `" cannot be read`
 	solved        = "solved: "
+	resumed       = "the cleanup of the backups was started again"
 	aStale        = `the folder "` + folderA + `" has not been backed up for too long`
 	bStale        = `the folder "` + folderB + `" has not been backed up for too long`
 )
@@ -466,7 +467,27 @@ func TestBackBeforeSolvedMail(t *testing.T) {
 
 func TestDamageText(t *testing.T) {
 	b := newBench(t).fail("damage", restic.Damaged).want(damaged)
-	b.wantText("Cleanup is paused", "nothing is deleted", `"rootcellar check"`, `"rootcellar resume-cleanup"`)
+	b.wantText("Cleanup is paused", "nothing is deleted", `"rootcellar check"`, "all data", "long", `"rootcellar resume-cleanup"`)
+}
+
+// Nobody has shown that the damage is gone, only that a person wants the cleanup.
+func TestCleanupStartedAgainText(t *testing.T) {
+	for _, checked := range []bool{false, true} {
+		b := newBench(t).fail("damage", restic.Damaged).want(damaged).at(hour)
+		if checked {
+			b.State.CheckedAll = b.now
+		}
+		b.at(2 * hour).solve("damage").want(resumed)
+		body := b.mails[0].body
+		b.wantText(sentence(resumed), "at 12:00", "person", "at 10:00")
+		if strings.Contains(strings.ToLower(body), "solved") || strings.Contains(body, "do not need to do anything") {
+			t.Errorf("the mail says that all is well:\n%s", body)
+		}
+		if got := strings.Contains(body, "read all data on Sunday 27 December 2026 at 11:00 and found no damage"); got != checked {
+			t.Errorf("checked %v:\n%s", checked, body)
+		}
+		b.at(3 * hour).want()
+	}
 }
 
 func TestHostKeyChangedText(t *testing.T) {

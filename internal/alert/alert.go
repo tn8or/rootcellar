@@ -249,6 +249,10 @@ func (a *Alerter) dueSolved(now time.Time) []notice {
 	}
 	var due []notice
 	for key, p := range a.State.Solved {
+		if key == engine.DamageProblem {
+			due = append(due, a.cleanupResumed(p, now))
+			continue
+		}
 		if isOverdue(key) && overdue && now.Sub(p.Solved) < solvedTogether {
 			continue
 		}
@@ -272,6 +276,22 @@ func (a *Alerter) dueSolved(now time.Time) []notice {
 		})
 	}
 	return due
+}
+
+// cleanupResumed is the notice that the cleanup runs again after damage, p. Only a
+// person can start it, and nothing shows for certain that the damage is gone.
+func (a *Alerter) cleanupResumed(p state.Problem, now time.Time) notice {
+	const title = "the cleanup of the backups was started again"
+	result := "Some files may still not be possible to restore."
+	if at := a.State.CheckedAll; !at.IsZero() {
+		result = fmt.Sprintf("Before that, a check read all data on %s and found no damage.", dateOrNone(at, now))
+	}
+	return notice{
+		problem: engine.DamageProblem, order: orderSolved, title: title,
+		text: fmt.Sprintf("%s.\n\nOn %s, a person started it. It was paused because of the damage that was found on %s. This message only says that old backups are removed again. %s\n",
+			sentence(title), date(p.Solved, now), date(p.Since, now), result),
+		sent: func() { delete(a.State.Solved, engine.DamageProblem) },
+	}
 }
 
 func filesTitle(path string) string {

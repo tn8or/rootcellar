@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"slices"
 	"strings"
@@ -135,16 +136,22 @@ func TestLockOfDeadProcess(t *testing.T) {
 func TestRequests(t *testing.T) {
 	d := newDir(t)
 	folders := []string{filepath.Join(string(d), "a"), filepath.Join(string(d), "b c")}
-	if backups, resume, unknown := d.TakeRequests(folders); len(backups)+len(unknown) != 0 || resume {
-		t.Errorf("got %q, %v, %q from an empty folder", backups, resume, unknown)
+	if got := d.TakeRequests(folders); !reflect.DeepEqual(got, Requests{}) {
+		t.Errorf("got %+v from an empty folder", got)
 	}
-	if err := errors.Join(d.RequestBackup(folders[1]), d.RequestBackup("/not backed up"), d.RequestResume(),
+	if err := errors.Join(d.RequestBackup(folders[1]), d.RequestBackup("/not backed up"), d.RequestResume(false),
 		os.WriteFile(filepath.Join(string(d), requestPrefix+"rm -rf"), []byte("rm"), 0o600)); err != nil {
 		t.Fatal(err)
 	}
-	backups, resume, unknown := d.TakeRequests(folders)
-	if !slices.Equal(backups, folders[1:]) || !resume || len(unknown) != 2 {
-		t.Errorf("got %q, %v, %q", backups, resume, unknown)
+	got := d.TakeRequests(folders)
+	if !slices.Equal(got.Backups, folders[1:]) || !got.Resume || got.ResumeAnyway || len(got.Unknown) != 2 {
+		t.Errorf("got %+v", got)
+	}
+	if err := d.RequestResume(true); err != nil {
+		t.Fatal(err)
+	}
+	if got := d.TakeRequests(folders); got.Resume || !got.ResumeAnyway {
+		t.Errorf("got %+v", got)
 	}
 	if left, _ := filepath.Glob(filepath.Join(string(d), requestPrefix+"*")); len(left) != 0 {
 		t.Errorf("left: %q", left)

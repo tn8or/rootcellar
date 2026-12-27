@@ -357,17 +357,64 @@ var (
 	wrongPack   = regexp.MustCompile(`^pack [0-9a-f]{64} contains [0-9]+ errors: `)
 	// partialPack is a wrongPack that only says that the reading was cut short.
 	partialPack = regexp.MustCompile(`^pack [0-9a-f]{64} contains 1 errors: \[partial download error: `)
+	// lostItem is a folder, or content of a file, that no pack has.
+	lostItem = regexp.MustCompile(`^\s*(tree [0-9a-f]{64}: |id [0-9a-f]{64} not found)`)
+	// notDamage is what check says about its attempts, and its advice.
+	notDamage = regexp.MustCompile(`^\s*((Load|List|Save)\(|download error|error for tree |The repository contains|restic |Damaged pack files|$)`)
 )
 
+// lines keeps the first few lines that it gets, for a message that is not too long.
+type lines struct {
+	kept []string
+	more int
+}
+
+func (l *lines) add(text, password string) {
+	const most, longest = 5, 300
+	if len(l.kept) == most {
+		l.more++
+		return
+	}
+	if password != "" { // before it is cut, as that could leave a part
+		text = strings.ReplaceAll(text, password, "***")
+	}
+	if r := []rune(strings.TrimSpace(text)); len(r) > longest {
+		text = string(r[:longest]) + "..."
+	}
+	l.kept = append(l.kept, strings.TrimSpace(text))
+}
+
+// after returns message followed by the lines.
+func (l *lines) after(message string) string {
+	message = strings.Join(append([]string{message}, l.kept...), "\n")
+	if l.more > 0 {
+		message += fmt.Sprintf("\nand %d more", l.more)
+	}
+	return message
+}
+
 // Check looks for damage. It reads readPercent of the data; with 0 it only
-// checks that the files are there and fit together.
+// checks that the files are there and fit together. If there is damage, the error has
+// the first few lines about it.
 func (r *Repo) Check(ctx context.Context, readPercent int) error {
 	args := []string{"check", "--json"}
-	if readPercent > 0 {
+	if readPercent >= 100 {
+		args = append(args, "--read-data")
+	} else if readPercent > 0 {
 		args = append(args, "--read-data-subset="+strconv.Itoa(readPercent)+"%")
 	}
 	var dropped, full, missing, listFailed, cutOff, wrong bool
+	var gone, bad, unknown lines
 	err := r.runUnlocked(ctx, func(m message) {
+		switch text := m.Text; {
+		case missingPack.MatchString(text):
+			gone.add(text, r.R.Password)
+		case partialPack.MatchString(text), notDamage.MatchString(text):
+		case cutOffPack.MatchString(text), wrongPack.MatchString(text), lostItem.MatchString(text):
+			bad.add(text, r.R.Password)
+		default:
+			unknown.add(text, r.R.Password)
+		}
 		// Other messages quote file names.
 		dropped = dropped || strings.HasPrefix(m.Text, "Load(<") && strings.Contains(m.Text, " failed: ssh command exited")
 		full = full || strings.HasPrefix(m.Text, "Load(<") && r.R.localFull(m.Text)
@@ -383,6 +430,13 @@ func (r *Repo) Check(ctx context.Context, readPercent int) error {
 		return err
 	}
 	e.WrongData = wrong
+	if listFailed {
+		gone = lines{} // they may be there
+	}
+	if len(gone.kept)+len(bad.kept) == 0 {
+		bad = unknown
+	}
+	e.Message = bad.after(gone.after(e.Message))
 	switch {
 	// When the list of packs was cut short, the rest of them seem to be missing.
 	case wrong, cutOff, missing && !listFailed:

@@ -233,12 +233,12 @@ func TestDamageAgainAfterResume(t *testing.T) {
 				m.on(time.Hour)
 				m.want(damaged)
 				m.mailWorks = func() bool { return mailWorks }
-				if err := m.start().ResumeCleanup(); err == nil {
+				if err := m.start().ResumeCleanup(true); err == nil {
 					t.Error("the state cannot be saved here")
 				}
 				if mailWorks {
 					m.on(time.Hour)
-					m.want(solved + damaged)
+					m.want(resumed)
 				}
 				m.on(7 * day)
 				m.mailWorks = func() bool { return true }
@@ -246,7 +246,7 @@ func TestDamageAgainAfterResume(t *testing.T) {
 				if mailWorks {
 					m.want(damaged)
 				} else {
-					m.want(damaged + ", and 1 more") // the old one is solved
+					m.want(damaged + ", and 1 more") // the cleanup was started again before
 				}
 				m.on(8 * day)
 				m.want("the backups have not been checked for too long")
@@ -363,9 +363,9 @@ func TestCleanupIsNotOverdueWhilePaused(t *testing.T) {
 		}
 		m.on(20 * day)
 		m.want(damaged)
-		m.start().ResumeCleanup()
+		m.start().ResumeCleanup(true)
 		m.on(4 * time.Hour)
-		m.want(solved + damaged)
+		m.want(resumed)
 	})
 }
 

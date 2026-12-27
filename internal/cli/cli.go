@@ -45,6 +45,7 @@ type options struct {
 	newRepository bool
 	mailPassword  bool
 	to            string
+	anyway        bool
 }
 
 // errStopped says that ctx has ended, instead of what restic said about it.
@@ -92,8 +93,12 @@ var commands = []command{
 		least: 2, most: 2,
 		flags: func(f *flag.FlagSet, o *options) { f.StringVar(&o.to, "to", "", "") },
 		run:   (*call).restore},
-	{name: "check", help: "Look for damage, and read 5 percent of the data.", run: (*call).check},
-	{name: "resume-cleanup", help: "Start the cleanup again after damage.", run: (*call).resumeCleanup},
+	{name: "check", help: "Look for damage, and read 5 percent of the data, or all\nof it while the cleanup is paused after damage.", run: (*call).check},
+	{name: "resume-cleanup", params: "[--anyway]",
+		help: "Start the cleanup again after damage, when check has read\nall data and found none.\n" +
+			"--anyway does it without such a check.",
+		flags: func(f *flag.FlagSet, o *options) { f.BoolVar(&o.anyway, "anyway", false, "") },
+		run:   (*call).resumeCleanup},
 	{name: "test-mail", help: "Send a test mail.", run: (*call).testMail},
 	{name: "version", help: "Show the version."},
 	{name: "help", params: "[<command>]", help: "Show this text, or what it says about one command.", most: 1},

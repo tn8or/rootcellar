@@ -301,7 +301,7 @@ func TestEndToEnd(t *testing.T) {
 	w.want(1, []string{"restore", "latest", file + "x", "--to", filepath.Join(w.dir, "none")}, "not in")
 	w.want(1, []string{"restore", "ffffffff", file, "--to", filepath.Join(w.dir, "none")}, "ffffffff")
 	w.want(1, []string{"snapshots", filepath.Join(w.dir, "other")}, w.docs)
-	w.want(0, words("check"), "No damage")
+	w.want(0, words("check"), "No damage was found in the 5 percent that was read")
 	if output := w.want(0, words("status"), w.docs, "Last backup"); strings.Contains(output, "What to do") {
 		t.Errorf("a problem is shown:\n%s", output)
 	}
@@ -431,14 +431,42 @@ func TestFailures(t *testing.T) {
 	if len(packs) == 0 {
 		t.Fatal("no data files")
 	}
-	for _, pack := range packs {
-		if err := errors.Join(os.Chmod(pack, 0o600), os.Truncate(pack, 5)); err != nil {
-			t.Fatal(err)
+	good := map[string]string{}
+	damage := func() {
+		for _, pack := range packs {
+			b, err := os.ReadFile(pack)
+			if err := errors.Join(err, os.Chmod(pack, 0o600), os.Truncate(pack, 5)); err != nil {
+				t.Fatal(err)
+			}
+			good[pack] = string(b)
 		}
 	}
-	w.want(1, words("check"), "resume-cleanup")
+	damage()
+	if output := w.want(1, words("check"), "pack "+filepath.Base(packs[0]), "resume-cleanup"); strings.Contains(output, "found before") {
+		t.Errorf("nothing was wrong before:\n%s", output)
+	}
 	w.want(0, words("status"), "paused", "damaged")
-	w.want(0, words("resume-cleanup"))
+	w.want(1, words("resume-cleanup"), `"rootcellar check"`, "--anyway")
+	if output := w.want(1, words("check"), "reads all data", "can take long"); strings.Index(output, "can take long") > strings.Index(output, "pack ") {
+		t.Errorf("it does not say first that it takes long:\n%s", output)
+	}
+	w.want(1, words("resume-cleanup"), `"rootcellar check"`)
+	for pack, content := range good { // someone has repaired it
+		w.write(pack, content)
+	}
+	w.want(0, words("check"), "All data was read", "still paused")
+	w.want(0, words("status"), "paused", "resume-cleanup")
+	w.want(0, words("resume-cleanup"), "no longer paused")
+	if output := w.want(0, words("check"), "5 percent"); strings.Contains(output, "All data") {
+		t.Errorf("it did not read all data:\n%s", output)
+	}
+
+	damage()
+	w.want(1, words("check"))
+	w.answers = []string{"no"}
+	w.want(1, words("resume-cleanup --anyway"), "nothing was changed")
+	w.want(0, words("status"), "paused")
+	w.want(0, words("resume-cleanup --anyway"), "no longer paused")
 	if output := w.want(0, words("status")); strings.Contains(output, "paused") || strings.Contains(output, "damaged") {
 		t.Errorf("a solved problem is shown:\n%s", output)
 	}

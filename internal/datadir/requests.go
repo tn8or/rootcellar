@@ -18,6 +18,8 @@ import (
 const (
 	requestPrefix = "request-"
 	resumeRequest = requestPrefix + "resume-cleanup"
+
+	resumeAnywayRequest = resumeRequest + "-anyway"
 )
 
 func backupRequest(folder string) string {
@@ -29,17 +31,30 @@ func backupRequest(folder string) string {
 // configuration.
 func (d Dir) RequestBackup(folder string) error { return d.request(backupRequest(folder)) }
 
-// RequestResume asks the running copy to start the cleanup again.
-func (d Dir) RequestResume() error { return d.request(resumeRequest) }
+// RequestResume asks the running copy to start the cleanup again, with anyway also if
+// no check has shown that the damage is gone.
+func (d Dir) RequestResume(anyway bool) error {
+	if anyway {
+		return d.request(resumeAnywayRequest)
+	}
+	return d.request(resumeRequest)
+}
 
 func (d Dir) request(name string) error {
 	return os.WriteFile(d.path(name), nil, 0o600)
 }
 
-// TakeRequests removes all requests and returns what they ask for: which of the
-// folders to back up, and whether to start the cleanup again. unknown has the names of
-// the others.
-func (d Dir) TakeRequests(folders []string) (backups []string, resume bool, unknown []string) {
+// Requests is what other copies have asked for.
+type Requests struct {
+	Backups      []string // folders
+	Resume       bool     // the cleanup
+	ResumeAnyway bool     // the same, without a check that found nothing
+	Unknown      []string // the names of the others
+}
+
+// TakeRequests removes all requests and returns what they ask for. folders are those
+// that can be backed up.
+func (d Dir) TakeRequests(folders []string) Requests {
 	entries, _ := os.ReadDir(string(d))
 	asked := map[string]bool{}
 	for _, e := range entries {
@@ -48,13 +63,18 @@ func (d Dir) TakeRequests(folders []string) (backups []string, resume bool, unkn
 			asked[e.Name()] = true
 		}
 	}
+	take := func(name string) bool {
+		found := asked[name]
+		delete(asked, name)
+		return found
+	}
+	var r Requests
 	for _, f := range folders {
-		if asked[backupRequest(f)] {
-			backups = append(backups, f)
-			delete(asked, backupRequest(f))
+		if take(backupRequest(f)) {
+			r.Backups = append(r.Backups, f)
 		}
 	}
-	resume = asked[resumeRequest]
-	delete(asked, resumeRequest)
-	return backups, resume, slices.Sorted(maps.Keys(asked))
+	r.Resume, r.ResumeAnyway = take(resumeRequest), take(resumeAnywayRequest)
+	r.Unknown = slices.Sorted(maps.Keys(asked))
+	return r
 }

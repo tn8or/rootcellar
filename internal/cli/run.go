@@ -44,7 +44,9 @@ func (c *call) runEngine() error {
 	e := s.engine(repo)
 	report, afterTick := e.Report, e.AfterTick
 	e.Report = func(ev engine.Event) {
-		if ev.Solved {
+		if ev.Solved && ev.Problem == engine.DamageProblem {
+			log.Print("the cleanup was started again after damage")
+		} else if ev.Solved {
 			log.Printf("solved: %s", ev.Problem)
 		} else if ev.Folder == "" { // Done tells about the others
 			log.Printf("%s: %s", ev.Problem, ev.Text)
@@ -77,17 +79,17 @@ func (c *call) runEngine() error {
 
 // doRequests does what other copies of the program have asked this one for.
 func (s *session) doRequests(e *engine.Engine) {
-	backups, resume, unknown := s.dir.TakeRequests(folderPaths(s.cfg.Folders))
-	for _, path := range backups {
+	asked := s.dir.TakeRequests(folderPaths(s.cfg.Folders))
+	for _, path := range asked.Backups {
 		log.Printf("asked to back up %s", path)
 		e.BackUpSoon(path)
 	}
-	if len(unknown) > 0 {
-		log.Printf("dropped requests that this copy does not know: %q", unknown)
+	if len(asked.Unknown) > 0 {
+		log.Printf("dropped requests that this copy does not know: %q", asked.Unknown)
 	}
-	if resume {
+	if asked.Resume || asked.ResumeAnyway {
 		log.Print("asked to start the cleanup again")
-		if err := e.ResumeCleanup(); err != nil {
+		if err := e.ResumeCleanup(asked.ResumeAnyway); err != nil {
 			log.Print(err)
 		}
 	}
@@ -241,14 +243,23 @@ func (c *call) check() error {
 	if err != nil {
 		return err
 	}
-	c.say("Checking the backups. This can take a while.")
+	all := s.state.CleanupPaused // damage was found, which a look at some of the data may miss
+	if all {
+		c.say("Damage was found before, so this reads all data in the backups. It can take long, as\neverything must be fetched from the backup storage.")
+	} else {
+		c.say("Checking the backups. This can take a while.")
+	}
 	e := s.engine(repo)
-	err = e.CheckNow(c.ctx)
+	err = e.CheckNow(c.ctx, all)
 	e.AfterTick(c.ctx)
 	if err != nil {
 		return err
 	}
-	c.say("No damage was found.")
+	if all {
+		c.say("No damage was found. All data was read.")
+	} else {
+		c.say("No damage was found in the %d percent that was read.", engine.CheckPercent)
+	}
 	if s.state.CleanupPaused {
 		c.say(`Cleanup is still paused. Run "rootcellar resume-cleanup" to start it again.`)
 	}
@@ -271,15 +282,27 @@ func (c *call) resumeCleanup() error {
 	case !s.state.CleanupPaused:
 		c.say("The cleanup is not paused.")
 		return nil
-	case running != nil:
-		if err := c.dir.RequestResume(); err != nil {
+	case !s.state.CheckedAll.IsZero():
+		c.anyway = false // there is nothing to ask about
+	case !c.anyway:
+		return notedError{engine.ErrNotChecked, `Run "rootcellar check", which now reads all data and can take long. When it finds no damage, run this again. "rootcellar resume-cleanup --anyway" starts the cleanup without that.`}
+	default:
+		c.say("No check has read all data and found it whole since damage was found. The cleanup\nremoves old backups, also if they have the last good copy of a file.\n")
+		if ok, err := c.person.yes(c.ctx, "Do you want to start it anyway?"); err != nil {
+			return err
+		} else if !ok {
+			return errors.New("nothing was changed, so the cleanup is still paused")
+		}
+	}
+	if running != nil {
+		if err := c.dir.RequestResume(c.anyway); err != nil {
 			return err
 		}
 		c.say("Rootcellar is running, and has been asked to start the cleanup again. It sees that within a minute.")
 		return nil
 	}
 	e := s.engine(nil) // it only changes the state
-	if err := e.ResumeCleanup(); err != nil {
+	if err := e.ResumeCleanup(c.anyway); err != nil {
 		return err
 	}
 	e.AfterTick(c.ctx)

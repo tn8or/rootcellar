@@ -110,7 +110,7 @@ var noCause = explanation{
 
 const (
 	paused = "Cleanup is paused, so nothing is deleted from the backups until you start it again."
-	resume = `Take good care of the original files. Open a terminal and run "rootcellar check". When it finds no damage, or someone has helped you with what it finds, run "rootcellar resume-cleanup".`
+	resume = `Take good care of the original files. Open a terminal and run "rootcellar check", which now reads all data in the backups and can take long. If it finds damage, show what it says to someone who can help, and run it again after that. When it finds none, run "rootcellar resume-cleanup".`
 )
 
 // upkeep has the names of what is done besides the backups, and what a mail calls

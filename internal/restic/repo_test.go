@@ -959,6 +959,7 @@ func TestCheckFindsDamage(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	damaged := filepath.Base(largestPack(t, r.R.Repo))
 	damagePack(t, r.R.Repo)
 	if err := r.Check(t.Context(), 0); err != nil {
 		t.Errorf("a check that reads no data: %v", err)
@@ -969,6 +970,8 @@ func TestCheckFindsDamage(t *testing.T) {
 	} {
 		if e := wantError(t, err, Damaged); !e.WrongData {
 			t.Errorf("%s does not say that the data is wrong", name)
+		} else if name == "Check" && !strings.Contains(e.Message, "\npack "+damaged+" contains ") {
+			t.Errorf("the message does not name the damaged file: %q", e.Message)
 		}
 	}
 }
@@ -1204,6 +1207,70 @@ func TestCheckTellsDamageFromTrouble(t *testing.T) {
 				t.Errorf("wrong data: %v, want %v", e.WrongData, tc.wrongData)
 			}
 		})
+	}
+}
+
+// Someone who helps needs to know what is damaged, but the message goes into mails.
+func TestCheckTellsWhatIsDamaged(t *testing.T) {
+	pack := func(i int) string { return fmt.Sprintf("pack %064x", i) }
+	const (
+		trouble = "Load(<data/3ab1888e0b>, 0, 0) returned error, retrying after 1.1s: secret-password\ndownload error: open x: no such file\n"
+		advice  = "The repository contains damaged pack files.\nrestic repair packs 1\nDamaged pack files can be caused by bugs\n"
+		tree    = "  tree " + fakeSnapshot + ": file \"a\" blob " + fakeSnapshot + " not found in index"
+	)
+	missing := ""
+	for i := range 8 {
+		missing += pack(i) + ": does not exist\n"
+	}
+	wrong := pack(9) + " contains 1 errors: [blob 1: secret-password " + strings.Repeat("hash mismatch ", 1000) + "]"
+	for name, tc := range map[string]struct {
+		lines      string
+		want, none []string
+	}{
+		"missing":      {trouble + missing + advice, []string{pack(0), pack(4), "and 3 more"}, []string{pack(5), "Load(", "download", "repair", "caused"}},
+		"wrong":        {trouble + wrong + "\n" + advice, []string{pack(9) + " contains 1 errors: ", "***"}, []string{"more", "Load("}},
+		"tree":         {"error for tree d5d97b09:\n" + tree + "\n", []string{strings.TrimSpace(tree)}, []string{"error for tree"}},
+		"no list":      {"List(data) failed: gone\n" + missing + wrong + "\n", []string{pack(9)}, []string{pack(0)}},
+		"unknown text": {trouble + "something new is wrong\n" + advice, []string{"something new is wrong"}, []string{"Load(", "repair"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("ROOTCELLAR_FAKE_LOG", tc.lines)
+			r := &Repo{R: fakeRunner(t, "check-lines")}
+			r.R.Password = "secret-password"
+			message := wantError(t, r.Check(t.Context(), 100), Damaged).Message
+			for _, text := range tc.want {
+				if !strings.Contains(message, text) {
+					t.Errorf("no %q", text)
+				}
+			}
+			for _, text := range append(tc.none, "secret-password") {
+				if strings.Contains(message, text) {
+					t.Errorf("%q is there", text)
+				}
+			}
+			if !strings.HasPrefix(message, "Fatal: repository contains errors\n") || len(message) > 2000 {
+				t.Errorf("the message has %d characters", len(message))
+			}
+			if t.Failed() {
+				t.Logf("message: %s", message)
+			}
+		})
+	}
+}
+
+// 100 percent must be everything, not a random selection.
+func TestCheckReadsAll(t *testing.T) {
+	log := filepath.Join(t.TempDir(), "log")
+	t.Setenv("ROOTCELLAR_FAKE_LOG", log)
+	for percent, want := range map[int]string{0: "check --json", 5: "check --json --read-data-subset=5%", 100: "check --json --read-data"} {
+		if err := (&Repo{R: fakeRunner(t, "log-args")}).Check(t.Context(), percent); err != nil {
+			t.Fatal(err)
+		}
+		b, err := os.ReadFile(log)
+		if err != nil || string(b) != want+"\n" {
+			t.Errorf("%d percent: %q, %v, want %q", percent, b, err, want)
+		}
+		os.Remove(log)
 	}
 }
 

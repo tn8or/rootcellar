@@ -20,6 +20,9 @@ import (
 	"github.com/tn8or/rootcellar/internal/state"
 )
 
+// CheckPercent is how much of the data each ordinary check reads.
+const CheckPercent = 5
+
 const (
 	day = 24 * time.Hour
 
@@ -31,8 +34,6 @@ const (
 	// longestPruneWait is how long unfinished backups may hold the prune back. A folder
 	// that is gone for good must not fill the target.
 	longestPruneWait = 30 * day
-
-	checkPercent = 5 // of the data, in each check
 
 	tickEvery = time.Minute
 	// longestStep is how much running time a Tick or beat may add. If more has
@@ -64,6 +65,9 @@ const (
 
 // ErrNotConfirmed means that nothing runs yet.
 var ErrNotConfirmed = errors.New("the recovery code is not confirmed yet, so no backup may run")
+
+// ErrNotChecked is why ResumeCleanup does not start the cleanup.
+var ErrNotChecked = errors.New("no check has read all data and found nothing since damage was found, so the cleanup stays paused")
 
 // Repo is what the engine needs from restic.Repo.
 type Repo interface {
@@ -220,24 +224,37 @@ func (e *Engine) BackUpSoon(path string) {
 	e.soon[path], e.hurry = true, true
 }
 
-// CheckNow checks the repository at once, as Tick does now and then. The error is
-// that of the check, or as from Tick.
-func (e *Engine) CheckNow(ctx context.Context) error {
+// CheckNow checks the repository at once, as Tick does now and then, or reads all data.
+// The error is that of the check, or as from Tick.
+func (e *Engine) CheckNow(ctx context.Context, all bool) error {
 	p, err := e.newPass()
 	if err != nil {
 		return err
 	}
 	for _, m := range p.maintenance() {
-		if m.Name == CheckJob {
-			err = p.perform(ctx, m)
+		if m.Name != CheckJob {
+			continue
+		}
+		if all {
+			repo := p.Repo
+			m.run = func(ctx context.Context) error { return repo.Check(ctx, 100) }
+		}
+		if err = p.perform(ctx, m); err == nil && all {
+			p.State.CheckedAll = p.now()
+			p.save()
 		}
 	}
 	return errors.Join(err, p.saveErr)
 }
 
 // ResumeCleanup lets the cleanup run again after damage, and reports that problem
-// as solved. The error is about the state, which could not be saved.
-func (e *Engine) ResumeCleanup() error {
+// as solved. Without anyway, a check must have read all data and found nothing since the
+// damage was found, or the error is ErrNotChecked. Others are about the state, which could
+// not be saved.
+func (e *Engine) ResumeCleanup(anyway bool) error {
+	if e.State.CleanupPaused && e.State.CheckedAll.IsZero() && !anyway {
+		return ErrNotChecked
+	}
 	p := &pass{Engine: e}
 	p.State.CleanupPaused = false
 	// The upkeep that had to wait, or found the damage, gets its full time again.
@@ -547,7 +564,7 @@ func (p *pass) maintenance() []maintenance {
 			pruned := s.LastPrune.After(s.LastCheck) && !s.LastPrune.After(now)
 			return pruned || passed(checkEvery, s.LastCheck, now)
 		},
-		run: func(ctx context.Context) error { return repo.Check(ctx, checkPercent) },
+		run: func(ctx context.Context) error { return repo.Check(ctx, CheckPercent) },
 	}, {
 		Upkeep: all[3], last: &s.LastTrial, looks: true,
 		due: func(now time.Time) bool { return passed(trialEvery, s.LastTrial, now) },
@@ -625,7 +642,7 @@ func (p *pass) failed(f *state.Failures, job string, err error) {
 		p.State.LocalDiskFull = true
 	case restic.Damaged:
 		problem = DamageProblem
-		p.State.CleanupPaused = true
+		p.State.CleanupPaused, p.State.CheckedAll = true, time.Time{}
 	case restic.WrongPassword, restic.NoRepository:
 		problem = RepositoryProblem
 		f.Problems = with(f.Problems, problem)

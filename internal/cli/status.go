@@ -45,6 +45,9 @@ func (c *call) status() error {
 		address(s.cfg.Target), lastTime(s.state.Check.LastSuccess, now), lastTime(s.state.Forget.LastSuccess, now))
 	if s.state.CleanupPaused {
 		c.say(`  Cleanup is paused, so nothing is deleted, until you run "rootcellar resume-cleanup".`)
+		if at := s.state.CheckedAll; !at.IsZero() {
+			c.say("  A check has read all data and found no damage: %s", lastTime(at, now))
+		}
 	}
 	c.sayIssues(issues, "")
 	if warning := s.noMail(); warning != "" {

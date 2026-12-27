@@ -192,7 +192,7 @@ func TestDoRequests(t *testing.T) {
 		"/a": {LastSuccess: now}, "/b": {LastSuccess: now}}}
 	e := &engine.Engine{Cfg: &config.Config{Folders: folders}, State: st, StatePath: dir.State(), Now: time.Now, Report: func(engine.Event) {}}
 	s := &session{call: &call{dir: dir}, cfg: e.Cfg}
-	if err := errors.Join(dir.RequestBackup("/b"), dir.RequestBackup("/not known"), dir.RequestResume()); err != nil {
+	if err := errors.Join(dir.RequestBackup("/b"), dir.RequestBackup("/not known"), dir.RequestResume(false)); err != nil {
 		t.Fatal(err)
 	}
 	var logged bytes.Buffer
@@ -202,8 +202,15 @@ func TestDoRequests(t *testing.T) {
 	if !strings.Contains(logged.String(), "not know") {
 		t.Errorf("logged %q", &logged)
 	}
-	if due := folderPaths(e.Due(now)); !slices.Equal(due, []string{"/b"}) || st.CleanupPaused {
-		t.Errorf("due %q, paused %v", due, st.CleanupPaused)
+	// The damage may have been found after the person asked.
+	if due := folderPaths(e.Due(now)); !slices.Equal(due, []string{"/b"}) || !st.CleanupPaused || !strings.Contains(logged.String(), "read all data") {
+		t.Errorf("due %q, paused %v, logged %q", due, st.CleanupPaused, &logged)
+	}
+	if err := dir.RequestResume(true); err != nil {
+		t.Fatal(err)
+	}
+	if s.doRequests(e); st.CleanupPaused {
+		t.Error("still paused")
 	}
 }
 
