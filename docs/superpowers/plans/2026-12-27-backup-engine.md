@@ -186,7 +186,7 @@ func (r *Repo) Restore(ctx context.Context, snapshotID, path, targetDir string) 
 - `Forget` and `Prune` on `Locked`: run `restic unlock` once and try once more. It only removes stale locks.
 - `Backup` on exit code 3 returns the result with `Unreadable` filled from `during == "archival"` lines and a nil error. If one of those paths is `folder` itself, it returns `SourceUnreadable`.
 - `Backup` returns `SourceMissing` without starting restic when the folder does not exist.
-- `AddKey` passes the new password through a `0600` temporary file that is removed afterwards.
+- `AddKey` passes the new password on stdin, so it is never in a file or an argument.
 - `Restore` uses `--verify` and refuses a `targetDir` that exists and is not empty.
 
 - [ ] **Step 1: Write failing tests**, all against a local repository

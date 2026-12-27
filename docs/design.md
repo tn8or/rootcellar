@@ -25,7 +25,7 @@ A Go service runs everything and calls restic.
 - Each machine has its own sub-account and its own repository. A compromised machine cannot touch the others' backups, but identical files on two machines take up space twice.
 - The server's host key is approved during setup and then pinned.
 - On Windows, network targets are written as `\\server\share`, as the service cannot see the user's drive letters.
-- **Changed:** the SSH private key is a file only the user (macOS) or the service (Windows) can read. `ssh` needs a file, so the key cannot live only in Keychain.
+- **Changed:** the SSH private key is a file only the user (macOS) or the service (Windows) can read. `ssh` needs a file, so the key cannot live only in Keychain. On macOS, a key file that others can read is made private again, as `ssh` would refuse it.
 
 ## Backup, excludes and retention
 
@@ -44,11 +44,12 @@ folders:
 alert: { no_success_for: 3d, mail_to: me@example.com, smtp_host: mail.example.com }
 ```
 
-- **Excludes:** global and local rules are added together. The UI shows what a rule leaves out before it is saved. A rule cannot start with `!`, and one that leaves out everything in a folder makes its backup fail.
+- **Excludes:** global and local rules are added together. The UI shows what a rule leaves out before it is saved. A rule cannot start with `!`, and one that leaves out everything in a folder makes its backup fail. An invalid pattern or an unknown setting is refused when the config is read, with its name.
 - **Retention:** everything for 90 days, then one snapshot a month for at least 12 months more. **Changed:** the 90 days touch up to 5 calendar months, so 17 monthly snapshots are kept in all. The 90 days count from the newest snapshot, and only months with snapshots count, so nothing expires while the machine is off, and old history thins out slowly after a long pause.
 - **Deleted files:** can be restored for at least 90 days after the last backup that held them. A file created and deleted between two runs is never backed up.
 - **Missed runs:** are caught up when the machine is awake and online.
-- **Cleanup:** old snapshots are removed daily. Space is freed weekly, followed by a check of the repository.
+- **Cleanup:** old snapshots are removed daily. Space is freed weekly, followed by a check that reads a random 5 percent of the data.
+- **Unfinished backups:** freeing space would also remove what a backup that was cut off has uploaded. So it waits while a folder has never been backed up, or its latest attempt did not succeed, but at most 30 days after the last time, or after the first successful backup if there was none. It does not wait when the target is full. The wait gives no mail about cleanup. restic can only reuse what it uploaded up to its last index, which it saves about every 10 minutes.
 
 ## Recovery code and restore
 
@@ -59,7 +60,9 @@ No backup runs until the recovery code has been made and confirmed.
 3. The user enters the code again. The app opens the repository with it to prove that it works.
 4. Only then does the first backup start. The app does not store the code.
 
-- **New machine:** the code and access to the Hetzner account are enough to get everything back.
+- **New machine:** the code and access to the Hetzner account are enough to get everything back. `rootcellar setup --join` gives access, and then says to restore first and start the backups afterwards.
+- **Several machines in one repository:** `snapshots` marks the backups that come from another computer. When more than one computer has backups of a folder, `restore latest` restores nothing. It lists the newest from each, and the user chooses one by its ID. A restore that gives no files says so.
+- **Another repository:** the state remembers the repository's ID. When setup finds another one, times, upkeep, problems and pauses are forgotten. If no ID was saved, they are kept only if this machine has snapshots there.
 - **Without the app:** the code works directly in restic.
 - **Lost code:** while the machine works, the app can make a new code. The old one works until the user has entered the new one, and is then revoked. If both machine and code are gone, the data is lost.
 - **Everyday restore:** needs no code. Files go to a new folder by default, so nothing is overwritten.
@@ -72,11 +75,17 @@ One mail per problem, and one when it is solved. A problem that comes back is a 
 | Event | Reaction |
 | --- | --- |
 | Login rejected, host key changed, target full, a folder is missing or cannot be read, wrong password, or no repository | Mail at once. `rootcellar trust-server` approves a new host key |
-| Data is damaged, found by any operation or the trial restore | Mail at once, and cleanup is paused until the user resumes it |
-| No network, or any other failure | Retry. No mail about it |
+| Data is damaged, found by any operation or the trial restore | Mail at once with the first few lines from restic, and cleanup is paused until the user resumes it |
+| No network, a connection that was lost, or any other failure | Retry. No mail about it |
 | No successful backup of a folder for `no_success_for`, or for `every` plus that time if `every` is longer | Mail with the reason |
-| No successful cleanup, check or trial restore for its interval plus `no_success_for` | Mail with the reason. Cleanup that is paused does not count |
+| No successful cleanup, check or trial restore for its interval plus `no_success_for` | Mail with the reason. Cleanup that is paused or waits for an unfinished backup does not count |
 | Some files could not be read | Shown in the UI. Mail if the same files fail for 3 days |
+
+**After damage:** a check of 5 percent will normally miss it, so it proves nothing. While cleanup is paused, `rootcellar check` reads all the data, which can take long. `rootcellar resume-cleanup` needs such a check that found nothing and was made after the damage was found. With `--anyway` it goes on without one, after the user has typed "yes". The check does not resume cleanup by itself, and the mail says that the user started cleanup again, not that the damage is solved.
+
+**Repository gone or target not connected:** on a local target the backups are gone if the target folder has other files in it, or if it is missing while the folder above it is there with other files. A missing or empty folder that may be a disk that is not connected, such as one in `/Volumes`, counts as no network. The problem closes as soon as the repository answers again.
+
+**State:** the state file has a version number. A newer one is refused, except that `restore` and `snapshots` still work.
 
 The mails about a missing success follow from the saved state, not from single failures, so one folder that never gets through is not hidden by others that do:
 
@@ -84,9 +93,10 @@ The mails about a missing success follow from the saved state, not from single f
 - They wait while the user knows the reason: a problem that was mailed at once is open, or another folder was mailed about while the target, the repository or the local disk had the same problem. That counts for `no_success_for` after the mail, and longer only for upkeep that still fails for the same reason. The hour then starts over.
 - The engine adds up the running time and sends mail every minute, also while a backup runs.
 
-Mail goes through ordinary SMTP with a separate account. If it cannot be sent, the tray icon shows the failure and the app tries again.
+Mail goes through ordinary SMTP with a separate account. If it cannot be sent, or a password for it is missing, the tray icon and `rootcellar status` show the failure, and the app tries again.
 
 - **Dead or stolen machine:** it cannot send mail itself. A small separate check looks daily at the date of each machine's newest snapshot. It does not need the encryption key.
+- **Stolen machine:** remove its SSH key from the server, so that it can no longer reach the backups. Do this first, as the daily key is on the machine and a new recovery code does not change that key.
 - **Ransomware:** a compromised machine can destroy its own repository. Storage Box sub-accounts cannot delete the box's snapshots (tested), so automatic snapshots must be on and reach further back than it takes to notice an attack.
 
 ## To be tested

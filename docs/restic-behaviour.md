@@ -19,11 +19,11 @@ The final message can quote a path, so only the reason at its end says what went
 | SSH key rejected | 1 | stderr: `Permission denied (publickey` |
 | Server host key changed | 1 | stderr: `Host key verification failed.`, or `no matching host key type found` if the server no longer has a key of the pinned type |
 | Server unreachable | 1 | stderr: `Connection refused` (other network errors have their own ssh text) |
-| Connection dropped mid-backup | 1 | stderr: `connection lost` |
+| Connection dropped mid-backup | 1 | `ssh command exited: exit status 255`, with `closed by remote host` or `Broken pipe` from `ssh` |
 | Target full | 1 | `no space left on device` (on a tmpfs; a Storage Box quota may word it differently) |
 | Every source folder missing | 1 | `all source directories/files do not exist` |
 
-**All SSH failures share exit code 1 and the same final message.** Only the lines from `ssh` on stderr separate a rejected key from a missing network, so the engine must read stderr. restic may exit before it has relayed those lines: under CPU load the reason was often lost. So ssh writes them to a file with `-E`, which the engine reads after restic has exited. `Connection closed by remote host` is then not written anywhere, but restic itself says `connection lost`.
+**All SSH failures share exit code 1 and the same final message.** Only the lines from `ssh` on stderr separate a rejected key from a missing network, so the engine must read stderr. restic may exit before it has relayed those lines: under CPU load the reason was often lost. So ssh writes them to a file with `-E`, which the engine reads after restic has exited. `Connection closed by remote host` is then not always written. A connection that dropped during a backup ended with `Fatal: unable to save snapshot: error flushing repository: ssh command exited: exit status 255`, not with `connection lost`. The engine takes both as a lost connection, but only when nothing from `ssh` shows a more precise cause, as a rejected key gives status 255 too.
 
 **An unreadable source folder still produces a snapshot.** When restic could not open the chosen folder itself, it saved an empty snapshot and exited with code 3, the same as for a single unreadable file. The engine must treat an error on the folder's own path as a failed backup. Each unreadable path is reported twice, with `"during":"scan"` and `"during":"archival"`.
 
@@ -34,6 +34,8 @@ The final message can quote a path, so only the reason at its end says what went
 - **Locks:** `forget` and `prune` are refused while a backup runs. Two backups can run at once. A killed backup leaves a lock, which does not stop later backups but does stop `prune`. `restic unlock` removed it, as the process was gone. It only asks the system whether a process with that ID exists, so it keeps the lock if another process has got the ID, or, on Windows, if any program still has the dead one open. Such a lock goes when it is 30 minutes old, and the engine's later attempts get through.
 - **Retention:** `--keep-within 90d` counts from the newest snapshot in the group, not from today, so nothing expires while a machine is off.
 - **Monthly snapshots:** `--keep-monthly 12` includes the months already covered by the 90 days, which gives 12 months in total. It counts only months with snapshots, and keeps the oldest snapshot too while the count is not used up. `--keep-within-monthly 12m90d` counts from the newest snapshot instead, so one backup after years away removed all the old ones. The engine uses `--keep-within 90d --keep-monthly 17`: the 90 days touch up to 5 calendar months (31 January to 1 May), which leaves at least 12.
+- **`forget` alone removes no data:** without `--prune` it only removes snapshot files. With the options that the engine uses, and as `forget <ID>`, the repository kept its 92 MB.
+- **Progress of a backup that was cut off:** its data belongs to no snapshot, so `prune` removes it. The next backup uses it only if restic had saved an index, which it does about every 10 minutes. A backup of 943 MB was cut off after 690 seconds with 478 MB stored, and the next one added 480 MB. One that was cut off after seconds started again from the beginning.
 - **Keys:** a second password can be added, used and removed. restic refuses to remove the key in use.
 - **Check:** plain `check` did not notice a pack file with overwritten bytes. `check --read-data-subset 100%` did. Plain `check` did notice a missing pack file.
 - **Restore:** a damaged file gives an `error` line and exit code 1, and the remaining files are restored.
@@ -45,6 +47,7 @@ The final message can quote a path, so only the reason at its end says what went
 - **Damaged key, index or snapshot file:** the text is `invalid data returned`. `snapshots` and `forget` skip a snapshot file that they cannot read: they write `Ignoring "<id>": ...` to stderr, go on and exit with code 0.
 - **No room for the cache or temporary files:** the error names a path in the cache or `restic-temp-pack-...`. When the cache is full, restic tries again for minutes, and `check` then ends with `repository contains errors` for a healthy repository.
 - **Excludes:** `--exclude=` takes the pattern literally, also with a leading `-`, a comma, `$` or `#`. `--exclude-file` expands `$VAR`, trims spaces and skips lines starting with `#`.
+- **Invalid excludes:** restic cleans the pattern, splits it at the slashes and tries each part with Go's `filepath.Match`. An unclosed `[` is refused. The engine does the same when it reads the config.
 - **Negated excludes:** a pattern that starts with `!` is an exception to earlier ones.
 - **Removing one snapshot:** `forget <ID>` exits with code 0 for an unknown ID, so the engine looks for the snapshot afterwards.
 - **Excludes also match the folders above the source:** `--exclude tmp` with the source `/tmp/x/src` saved the folder with nothing in it and exited with code 0.
