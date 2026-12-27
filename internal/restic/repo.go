@@ -486,7 +486,8 @@ var patternEscaper = func() *strings.Replacer {
 // targetDir, under its own name, and verifies the content. The path "" or "/"
 // means the whole snapshot. targetDir must be empty or not exist. The error is
 // LocalDiskFull if the disk with targetDir is full.
-func (r *Repo) Restore(ctx context.Context, snapshotID, item, targetDir string) error {
+// Items of an *Error tells what failed.
+func (r *Repo) Restore(ctx context.Context, snapshotID, item, targetDir string) (err error) {
 	if err := checkSnapshotID(snapshotID); err != nil {
 		return err
 	}
@@ -504,13 +505,24 @@ func (r *Repo) Restore(ctx context.Context, snapshotID, item, targetDir string) 
 		args = append(args, "--include=/"+EscapePattern(name))
 	}
 	restored := 0
+	var items []string
+	seen := map[string]bool{}
+	defer func() {
+		if e := (*Error)(nil); errors.As(err, &e) {
+			e.Items = items
+		}
+	}()
 	fileKind, fileMessage := Unknown, ""
 	lost := ""
-	err := r.run(ctx, func(m message) {
+	err = r.run(ctx, func(m message) {
 		switch m.Type {
 		case "summary":
 			restored = m.TotalFiles
 		case "error":
+			if m.Item != "" && !seen[m.Item] {
+				seen[m.Item] = true
+				items = append(items, m.Item)
+			}
 			// restic's final message only counts these.
 			kind := textKind(reason(m.Error.Message))
 			if kind == TargetFull {

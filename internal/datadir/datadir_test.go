@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -70,29 +71,39 @@ func TestCreate(t *testing.T) {
 
 func TestLock(t *testing.T) {
 	d := newDir(t)
-	if d.Holder() != "" {
-		t.Errorf("held by %q before", d.Holder())
+	if h, ok := d.Holder(); ok {
+		t.Errorf("held by %+v before", h)
 	}
-	unlock, err := d.Lock("setup")
+	lock, err := d.Lock("setup")
 	if err != nil {
 		t.Fatal(err)
 	}
 	var held *HeldError
-	if _, err := d.Lock("run"); !errors.As(err, &held) || held.Command != "setup" {
+	if _, err := d.Lock("run"); !errors.As(err, &held) || held.Command != "setup" || held.Config != "" {
 		t.Errorf("second lock: %v", err)
 	}
-	if d.Holder() != "setup" {
-		t.Errorf("held by %q", d.Holder())
+	config := strings.Repeat("ab", 32)
+	if err := lock.UseConfig(config); err != nil {
+		t.Fatal(err)
 	}
-	unlock()
-	if d.Holder() != "" {
-		t.Errorf("held by %q after", d.Holder())
+	if h, ok := d.Holder(); !ok || h != (HeldError{"setup", config}) {
+		t.Errorf("held by %+v", h)
 	}
-	unlock, err = d.Lock("run")
+	if _, err := d.Lock("run"); !errors.As(err, &held) || held.Config != config {
+		t.Errorf("third lock: %v", err)
+	}
+	lock.Unlock()
+	if h, ok := d.Holder(); ok {
+		t.Errorf("held by %+v after", h)
+	}
+	lock, err = d.Lock("run")
 	if err != nil {
 		t.Fatal(err)
 	}
-	unlock()
+	defer lock.Unlock()
+	if h, _ := d.Holder(); h != (HeldError{Command: "run"}) {
+		t.Errorf("an old configuration is left: %+v", h)
+	}
 }
 
 func TestLockOfDeadProcess(t *testing.T) {
@@ -109,31 +120,31 @@ func TestLockOfDeadProcess(t *testing.T) {
 	if _, err := out.Read(make([]byte, 10)); err != nil {
 		t.Fatal(err)
 	}
-	if d.Holder() != "run" {
-		t.Errorf("held by %q", d.Holder())
+	if h, _ := d.Holder(); h.Command != "run" {
+		t.Errorf("held by %+v", h)
 	}
 	cmd.Process.Kill()
 	cmd.Wait()
-	unlock, err := d.Lock("backup")
+	lock, err := d.Lock("backup")
 	if err != nil {
 		t.Fatal(err)
 	}
-	unlock()
+	lock.Unlock()
 }
 
 func TestRequests(t *testing.T) {
 	d := newDir(t)
 	folders := []string{filepath.Join(string(d), "a"), filepath.Join(string(d), "b c")}
-	if backups, resume := d.TakeRequests(folders); len(backups) != 0 || resume {
-		t.Errorf("got %q, %v from an empty folder", backups, resume)
+	if backups, resume, unknown := d.TakeRequests(folders); len(backups)+len(unknown) != 0 || resume {
+		t.Errorf("got %q, %v, %q from an empty folder", backups, resume, unknown)
 	}
 	if err := errors.Join(d.RequestBackup(folders[1]), d.RequestBackup("/not backed up"), d.RequestResume(),
 		os.WriteFile(filepath.Join(string(d), requestPrefix+"rm -rf"), []byte("rm"), 0o600)); err != nil {
 		t.Fatal(err)
 	}
-	backups, resume := d.TakeRequests(folders)
-	if !slices.Equal(backups, folders[1:]) || !resume {
-		t.Errorf("got %q, %v", backups, resume)
+	backups, resume, unknown := d.TakeRequests(folders)
+	if !slices.Equal(backups, folders[1:]) || !resume || len(unknown) != 2 {
+		t.Errorf("got %q, %v, %q", backups, resume, unknown)
 	}
 	if left, _ := filepath.Glob(filepath.Join(string(d), requestPrefix+"*")); len(left) != 0 {
 		t.Errorf("left: %q", left)

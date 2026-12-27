@@ -248,7 +248,11 @@ func TestRestoreFailureKinds(t *testing.T) {
 	for mode, want := range map[string]Kind{"restore-damaged": Damaged, "restore-full": LocalDiskFull, "restore-path": Unknown} {
 		t.Run(mode, func(t *testing.T) {
 			r := &Repo{R: fakeRunner(t, mode), Machine: "m"}
-			wantError(t, r.Restore(t.Context(), fakeSnapshot, "", filepath.Join(t.TempDir(), "out")), want)
+			e := wantError(t, r.Restore(t.Context(), fakeSnapshot, "", filepath.Join(t.TempDir(), "out")), want)
+			if items := map[string][]string{"restore-damaged": {"/f1", "/f2"}, "restore-full": {"/f1"},
+				"restore-path": {"/ciphertext verification failed/no space left on device"}}[mode]; !slices.Equal(e.Items, items) {
+				t.Errorf("items %q, want %q", e.Items, items)
+			}
 		})
 	}
 }

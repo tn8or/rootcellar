@@ -61,6 +61,9 @@ type Error struct {
 	// WrongData is set on Damaged if data was read from the target and was wrong. Other
 	// damage may also be a target that has disappeared.
 	WrongData bool
+	// Items are what a restore reported errors about: paths below its target, with
+	// slashes. Other files may be missing too if the restore did not get to its end.
+	Items []string
 }
 
 func (e *Error) Error() string {

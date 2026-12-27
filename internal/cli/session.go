@@ -10,6 +10,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strconv"
 	"time"
 
 	"github.com/tn8or/rootcellar/internal/alert"
@@ -25,6 +26,8 @@ import (
 
 var errNotSetUp = errors.New(`Rootcellar is not set up yet. Run "rootcellar setup" first`)
 
+var errNoKey = errors.New(`this computer has no key to the backups. Run "rootcellar setup --join" with your recovery code, or "rootcellar setup" if there are no backups yet`)
+
 // session is a call with what is in the data folder.
 type session struct {
 	*call
@@ -32,12 +35,13 @@ type session struct {
 	state   *state.State
 	secrets secrets.Store
 	ssh     sshconf.Files
+	version string // the fingerprint of cfg as it is in the file
 	bin     string // restic, after prepare
 }
 
 // lock makes this copy of the program the only one that changes anything.
-func (c *call) lock(command string) (unlock func(), err error) {
-	unlock, err = c.dir.Lock(command)
+func (c *call) lock(command string) (*datadir.Lock, error) {
+	lock, err := c.dir.Lock(command)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, errNotSetUp
 	}
@@ -48,27 +52,49 @@ func (c *call) lock(command string) (unlock func(), err error) {
 		}
 		return nil, fmt.Errorf("%w. Wait until it is done, or stop it", err)
 	}
-	return unlock, err
+	return lock, err
 }
 
-// load reads the configuration and the state. A command that changes the state must
-// have the lock before.
-func (c *call) load() (*session, error) {
+// loadConfig reads the configuration. The state is empty.
+func (c *call) loadConfig() (*session, error) {
 	cfg, err := config.Load(c.dir.Config())
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, errNotSetUp
 	} else if err != nil {
 		return nil, err
 	}
+	version := cfg.Fingerprint()
 	if err := leaveOut(cfg, string(c.dir)); err != nil {
 		return nil, err
 	}
-	st, err := state.Load(c.dir.State())
+	return &session{call: c, cfg: cfg, version: version, state: &state.State{},
+		secrets: c.Secrets(c.dir.Secrets()), ssh: sshconf.Files{Dir: c.dir.SSH()}}, nil
+}
+
+// load reads the configuration and the state. A command that changes the state must
+// have the lock before.
+func (c *call) load() (*session, error) {
+	s, err := c.loadConfig()
 	if err != nil {
 		return nil, err
 	}
-	return &session{call: c, cfg: cfg, state: st,
-		secrets: c.Secrets(c.dir.Secrets()), ssh: sshconf.Files{Dir: c.dir.SSH()}}, nil
+	s.state, err = state.Load(c.dir.State())
+	if unreadable := (*fs.PathError)(nil); err != nil && !errors.As(err, &unreadable) {
+		if !c.join {
+			return nil, notedError{err, `Your backups are not affected. Run "rootcellar setup --join" with your recovery code to go on.`}
+		}
+		// Joining makes what is needed of a new one.
+		aside := c.dir.State() + ".damaged"
+		if err := os.Rename(c.dir.State(), aside); err != nil {
+			return nil, err
+		}
+		c.say("The state file is damaged. It is now %s, and a new one is made.\n", aside)
+		s.state, err = state.Load(c.dir.State())
+	}
+	if err != nil {
+		return nil, err
+	}
+	return s, nil
 }
 
 // loadSetUp is load for what needs a finished setup.
@@ -131,24 +157,29 @@ func (s *session) repo(password string) *restic.Repo {
 
 // open returns the repository, opened with the key of this computer.
 func (s *session) open() (*restic.Repo, error) {
-	if err := s.prepare(); err != nil {
-		return nil, err
-	}
 	key, err := s.secrets.Get(secrets.RepoKey)
 	if errors.Is(err, secrets.ErrNotFound) {
-		return nil, errors.New(`the key to the backups is no longer stored on this computer. Run "rootcellar setup --join" with your recovery code`)
+		return nil, errNoKey
 	} else if err != nil {
 		return nil, fmt.Errorf("the key to the backups: %w", err)
+	}
+	if err := s.prepare(); err != nil {
+		return nil, err
 	}
 	return s.repo(key), nil
 }
 
-// openBeside is open for commands that only read, and so work while another copy
-// runs. Their ssh has a log of its own, which done removes.
-func (s *session) openBeside() (repo *restic.Repo, done func(), err error) {
-	s.ssh.Log = fmt.Sprintf("ssh-%d.log", os.Getpid())
+// openToRead returns the repository for commands that only read it. They work while
+// another copy runs, so their ssh has files of its own, which done removes. They also
+// work without the state, as that must not keep anybody from the backups.
+func (c *call) openToRead() (repo *restic.Repo, done func(), err error) {
+	s, err := c.loadConfig()
+	if err != nil {
+		return nil, func() {}, err
+	}
+	s.ssh.Tag = strconv.Itoa(os.Getpid())
 	repo, err = s.open()
-	return repo, func() { os.Remove(s.ssh.LogPath()) }, err
+	return repo, s.ssh.RemoveTagged, err
 }
 
 // reading calls read, which only reads from repo. If a cleanup has locked it, which
@@ -161,6 +192,14 @@ func (c *call) reading(repo *restic.Repo, read func() error) error {
 	fmt.Fprintln(c.Err, "The backups are being cleaned up. This goes on meanwhile, but if it fails, try again later.")
 	repo.R.NoLock = true
 	return read()
+}
+
+// noMail is what the user should know if no mail is set up, or "".
+func (s *session) noMail() string {
+	if s.cfg.Alert.MailTo != "" {
+		return "" // there is a server too, or the configuration is refused
+	}
+	return fmt.Sprintf("No mail is set up, so nobody will be told when a backup fails. For that, add alert.mail_to and alert.smtp_host to %s.", s.dir.Config())
 }
 
 func (s *session) mailer() alert.Mailer {

@@ -6,7 +6,6 @@ package sshconf
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -61,7 +60,7 @@ var hostKeyTypes = []struct {
 // Files are the SSH files in the folder Dir.
 type Files struct {
 	Dir string
-	Log string // the name of the log file; empty means the usual one
+	Tag string // gives this copy an ssh_config and a log of its own; empty means the usual ones
 }
 
 // EnsureKey makes a key pair if there is none, and returns the public key as a
@@ -173,10 +172,10 @@ func (f Files) WriteConfig(t config.Target) error {
 `, hostAlias, escapePercent(strings.ToLower(t.Host)), t.Port, t.User,
 		configPath(f.path(keyFile)), configPath(f.path(knownHostsFile)), strings.Join(algorithms, ","))
 	// The same file is left alone, as another copy of the program may be using it.
-	if old, err := os.ReadFile(f.path(configFile)); err == nil && string(old) == conf {
+	if old, err := os.ReadFile(f.path(f.configName())); err == nil && string(old) == conf {
 		return nil
 	}
-	return f.write(configFile, []byte(conf))
+	return f.write(f.configName(), []byte(conf))
 }
 
 // PinnedKey returns the key that Pin was given for the server, or nil if there is
@@ -225,14 +224,32 @@ func (f Files) ResticArgs() []string {
 	var b strings.Builder
 	w := csv.NewWriter(&b)
 	// Writing to a strings.Builder cannot fail.
-	w.Write([]string{`sftp.args=-F "` + filepath.ToSlash(f.path(configFile)) + `" -E "` + filepath.ToSlash(f.LogPath()) + `"`})
+	w.Write([]string{`sftp.args=-F "` + filepath.ToSlash(f.path(f.configName())) + `" -E "` + filepath.ToSlash(f.LogPath()) + `"`})
 	w.Flush()
 	return []string{"-o", strings.TrimSuffix(b.String(), "\n")}
 }
 
 // LogPath returns the file that ssh writes its messages to, for restic.Runner.
 func (f Files) LogPath() string {
-	return f.path(cmp.Or(f.Log, logFile))
+	if f.Tag != "" {
+		return f.path("ssh-" + f.Tag + ".log")
+	}
+	return f.path(logFile)
+}
+
+func (f Files) configName() string {
+	if f.Tag != "" {
+		return configFile + "-" + f.Tag
+	}
+	return configFile
+}
+
+// RemoveTagged removes the files that only this Tag uses.
+func (f Files) RemoveTagged() {
+	if f.Tag != "" {
+		os.Remove(f.LogPath())
+		os.Remove(f.path(f.configName()))
+	}
 }
 
 // RepoURL returns the restic repository for t. A path on an SFTP server stays

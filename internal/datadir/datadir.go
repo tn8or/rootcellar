@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"time"
 )
 
@@ -40,7 +41,8 @@ func (d Dir) Cache() string   { return d.path("cache") }
 
 // Create makes the folder if there is none, so that only the user can use it. On
 // Windows, SYSTEM and Administrators can too. An empty one is limited in the same
-// way. One with files in it is refused if others may have put them there.
+// way. One with files in it is refused if others may have put them there or can change
+// them.
 func (d Dir) Create() error {
 	if err := os.MkdirAll(filepath.Dir(string(d)), 0o755); err != nil {
 		return err
@@ -58,6 +60,7 @@ func (d Dir) Create() error {
 // HeldError means that another copy of the program has the lock.
 type HeldError struct {
 	Command string // the one that it runs; may be empty
+	Config  string // from Lock.UseConfig; empty if it has not read its configuration
 }
 
 func (e *HeldError) Error() string {
@@ -71,10 +74,16 @@ var errLocked = errors.New("locked")
 
 const lockName = "lock"
 
-// Lock makes this the only copy of the program that may change the state, until
-// unlock is called or the process ends. command is what others are told. The error
-// is a *HeldError if another copy has the lock.
-func (d Dir) Lock(command string) (unlock func(), err error) {
+// Lock is held by the only copy of the program that may change the state, until
+// Unlock or the end of the process.
+type Lock struct {
+	f       *os.File
+	command string
+}
+
+// Lock takes the lock. command is what others are told. The error is a *HeldError if
+// another copy has it.
+func (d Dir) Lock(command string) (*Lock, error) {
 	f, err := os.OpenFile(d.path(lockName), os.O_RDWR|os.O_CREATE, 0o600)
 	if err != nil {
 		return nil, err
@@ -91,33 +100,41 @@ func (d Dir) Lock(command string) (unlock func(), err error) {
 			_, err = f.WriteAt([]byte(command), 0)
 		}
 	} else if errors.Is(err, errLocked) {
-		err = &HeldError{readCommand(f)}
+		held := readHolder(f)
+		err = &held
 	}
 	if err != nil {
 		f.Close()
 		return nil, err
 	}
-	return func() { f.Close() }, nil // which also lets go of the lock
+	return &Lock{f, command}, nil
 }
 
-// Holder returns the command of the copy that has the lock, or "" if none has it.
-func (d Dir) Holder() string {
+// UseConfig tells others which configuration this copy uses, by its fingerprint.
+func (l *Lock) UseConfig(fingerprint string) error {
+	_, err := l.f.WriteAt([]byte(l.command+"\n"+fingerprint), 0)
+	return err
+}
+
+// Unlock lets another copy take the lock.
+func (l *Lock) Unlock() { l.f.Close() }
+
+// Holder tells which copy has the lock, if one has it.
+func (d Dir) Holder() (holder HeldError, held bool) {
 	f, err := os.OpenFile(d.path(lockName), os.O_RDWR, 0)
 	if err != nil {
-		return ""
+		return HeldError{}, false
 	}
 	defer f.Close()
 	if !errors.Is(lockFile(f), errLocked) {
-		return ""
+		return HeldError{}, false
 	}
-	if command := readCommand(f); command != "" {
-		return command
-	}
-	return "unknown"
+	return readHolder(f), true
 }
 
-func readCommand(f *os.File) string {
-	b := make([]byte, 100)
+func readHolder(f *os.File) HeldError {
+	b := make([]byte, 200)
 	n, _ := f.ReadAt(b, 0) // io.EOF, as it is shorter
-	return string(b[:n])
+	command, config, _ := strings.Cut(string(b[:n]), "\n")
+	return HeldError{command, config}
 }

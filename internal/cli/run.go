@@ -20,13 +20,16 @@ import (
 const mailTimeout = 30 * time.Second
 
 func (c *call) runEngine() error {
-	unlock, err := c.lock("run")
+	lock, err := c.lock("run")
 	if err != nil {
 		return err
 	}
-	defer unlock()
+	defer lock.Unlock()
 	s, err := c.loadSetUp()
 	if err != nil {
+		return err
+	}
+	if err := lock.UseConfig(s.version); err != nil {
 		return err
 	}
 	repo, err := s.open()
@@ -62,6 +65,9 @@ func (c *call) runEngine() error {
 		afterTick(ctx)
 	}
 	log.Printf("started, with %d folders to back up", len(s.cfg.Folders))
+	if warning := s.noMail(); warning != "" {
+		log.Print(warning)
+	}
 	if err := e.Run(c.ctx); err != nil {
 		return err
 	}
@@ -71,10 +77,13 @@ func (c *call) runEngine() error {
 
 // doRequests does what other copies of the program have asked this one for.
 func (s *session) doRequests(e *engine.Engine) {
-	backups, resume := s.dir.TakeRequests(folderPaths(s.cfg.Folders))
+	backups, resume, unknown := s.dir.TakeRequests(folderPaths(s.cfg.Folders))
 	for _, path := range backups {
 		log.Printf("asked to back up %s", path)
 		e.BackUpSoon(path)
+	}
+	if len(unknown) > 0 {
+		log.Printf("dropped requests that this copy does not know: %q", unknown)
 	}
 	if resume {
 		log.Print("asked to start the cleanup again")
@@ -93,22 +102,23 @@ func folderPaths(folders []config.Folder) []string {
 }
 
 // lockOrAsk is lock for a command that the copy that runs all the time can do
-// instead. asked is set if there is such a copy.
-func (c *call) lockOrAsk(command string) (unlock func(), asked bool, err error) {
-	unlock, err = c.lock(command)
-	var held *datadir.HeldError
-	if errors.As(err, &held) && held.Command == "run" {
-		return func() {}, true, nil
+// instead. If there is such a copy, that is returned, and no lock.
+func (c *call) lockOrAsk(command string) (lock *datadir.Lock, running *datadir.HeldError, err error) {
+	lock, err = c.lock(command)
+	if errors.As(err, &running) && running.Command == "run" {
+		return nil, running, nil
 	}
-	return unlock, false, err
+	return lock, nil, err
 }
 
 func (c *call) backup() error {
-	unlock, ask, err := c.lockOrAsk("backup")
+	lock, running, err := c.lockOrAsk("backup")
 	if err != nil {
 		return err
 	}
-	defer unlock()
+	if lock != nil {
+		defer lock.Unlock()
+	}
 	s, err := c.loadSetUp()
 	if err != nil {
 		return err
@@ -121,7 +131,12 @@ func (c *call) backup() error {
 		}
 		folders = []config.Folder{f}
 	}
-	if ask {
+	if running != nil {
+		if running.Config == "" {
+			return errors.New("Rootcellar is just starting. Try again in a moment")
+		} else if running.Config != s.version {
+			return errors.New("the copy of Rootcellar that is running uses an older configuration. Stop it and restart it, and try again")
+		}
 		for _, f := range folders {
 			if err := c.dir.RequestBackup(f.Path); err != nil {
 				return err
@@ -213,11 +228,11 @@ func count(n int, what string) string {
 }
 
 func (c *call) check() error {
-	unlock, err := c.lock("check")
+	lock, err := c.lock("check")
 	if err != nil {
 		return err
 	}
-	defer unlock()
+	defer lock.Unlock()
 	s, err := c.loadSetUp()
 	if err != nil {
 		return err
@@ -241,11 +256,13 @@ func (c *call) check() error {
 }
 
 func (c *call) resumeCleanup() error {
-	unlock, ask, err := c.lockOrAsk("resume-cleanup")
+	lock, running, err := c.lockOrAsk("resume-cleanup")
 	if err != nil {
 		return err
 	}
-	defer unlock()
+	if lock != nil {
+		defer lock.Unlock()
+	}
 	s, err := c.loadSetUp()
 	if err != nil {
 		return err
@@ -254,7 +271,7 @@ func (c *call) resumeCleanup() error {
 	case !s.state.CleanupPaused:
 		c.say("The cleanup is not paused.")
 		return nil
-	case ask:
+	case running != nil:
 		if err := c.dir.RequestResume(); err != nil {
 			return err
 		}
@@ -271,19 +288,13 @@ func (c *call) resumeCleanup() error {
 }
 
 func (c *call) testMail() error {
-	// It changes no state, so it does not matter if another copy has the lock.
-	unlock, err := c.lock("test-mail")
-	if held := (*datadir.HeldError)(nil); err == nil {
-		defer unlock()
-	} else if !errors.As(err, &held) {
-		return err
-	}
-	s, err := c.load()
+	// It changes no state, so it needs no lock.
+	s, err := c.loadConfig()
 	if err != nil {
 		return err
 	}
 	cfg := s.cfg.Alert
-	if cfg.MailTo == "" || cfg.SMTPHost == "" {
+	if cfg.MailTo == "" {
 		return fmt.Errorf("no mail can be sent without alert.mail_to and alert.smtp_host in %s", c.dir.Config())
 	}
 	ctx, cancel := context.WithTimeout(c.ctx, mailTimeout)

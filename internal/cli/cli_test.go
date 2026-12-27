@@ -6,7 +6,10 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
+	"log"
+	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -36,6 +39,9 @@ func TestUsage(t *testing.T) {
 		{"restore latest x", 2, "--to"},
 		{"snapshots", 2, "<folder>"},
 		{"help", 0, "resume-cleanup"},
+		{"help restore", 0, "restore <snapshot> <path>"},
+		{"help nothing", 2, `"nothing"`},
+		{"help restore check", 2, "help [<command>]"},
 		{"--help", 0, "resume-cleanup"},
 		{"backup -h", 0, "resume-cleanup"},
 		{"version", 0, "restic 0.19.1"},
@@ -186,10 +192,16 @@ func TestDoRequests(t *testing.T) {
 		"/a": {LastSuccess: now}, "/b": {LastSuccess: now}}}
 	e := &engine.Engine{Cfg: &config.Config{Folders: folders}, State: st, StatePath: dir.State(), Now: time.Now, Report: func(engine.Event) {}}
 	s := &session{call: &call{dir: dir}, cfg: e.Cfg}
-	if err := errors.Join(dir.RequestBackup("/b"), dir.RequestResume()); err != nil {
+	if err := errors.Join(dir.RequestBackup("/b"), dir.RequestBackup("/not known"), dir.RequestResume()); err != nil {
 		t.Fatal(err)
 	}
+	var logged bytes.Buffer
+	log.SetOutput(&logged)
+	defer log.SetOutput(os.Stderr)
 	s.doRequests(e)
+	if !strings.Contains(logged.String(), "not know") {
+		t.Errorf("logged %q", &logged)
+	}
 	if due := folderPaths(e.Due(now)); !slices.Equal(due, []string{"/b"}) || st.CleanupPaused {
 		t.Errorf("due %q, paused %v", due, st.CleanupPaused)
 	}
@@ -213,5 +225,30 @@ func TestPrompter(t *testing.T) {
 	defer cancel()
 	if _, err := newPrompter(silent, &out).ask(ctx, "?"); !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("after the end of the context: %v", err)
+	}
+}
+
+func TestRestoreProblem(t *testing.T) {
+	damaged := &restic.Error{Kind: restic.Damaged, Message: "a blob"}
+	target := t.TempDir()
+	if note := restoreNote(damaged, target); !strings.Contains(note, "Nothing was restored") || strings.Contains(note, "resume-cleanup") {
+		t.Errorf("without content: %s", note)
+	}
+	if err := os.WriteFile(filepath.Join(target, "good"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if note := restoreNote(damaged, target); !strings.Contains(note, "cannot tell which") || !strings.Contains(note, target) {
+		t.Errorf("without names: %s", note)
+	}
+	for i := range failedListed + 5 {
+		damaged.Items = append(damaged.Items, fmt.Sprintf("/docs/f%d", i))
+	}
+	note := restoreNote(damaged, target)
+	if !strings.Contains(note, filepath.Join("docs", "f0")+"\n") || strings.Contains(note, fmt.Sprintf("f%d\n", failedListed)) || !strings.Contains(note, "and 5 more") {
+		t.Errorf("with names: %s", note)
+	}
+	offline := &restic.Error{Kind: restic.Offline, Message: "gone"}
+	if note := restoreNote(offline, target); !strings.Contains(note, "online") {
+		t.Errorf("offline: %s", note)
 	}
 }

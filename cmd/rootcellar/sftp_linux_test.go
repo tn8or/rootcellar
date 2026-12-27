@@ -43,15 +43,18 @@ func TestEndToEndSFTP(t *testing.T) {
 	w.want(0, words("setup"), fingerprint, "rejects the login", "Setup is done")
 
 	w.want(0, words("backup"), "1 new")
+	shared := filepath.Join(w.data.SSH(), "ssh_config")
+	w.write(shared, "what the running copy uses")
 	w.want(0, []string{"restore", "latest", file, "--to", filepath.Join(w.dir, "restored")})
 	w.wantFile(filepath.Join(w.dir, "restored", "a"), "a")
 	if _, err := os.Stat(filepath.Join(server.Login, "the backup", "config")); err != nil {
 		t.Error(err)
 	}
-	if logs, _ := filepath.Glob(filepath.Join(w.data.SSH(), "ssh-*")); len(logs) != 0 {
+	if logs, _ := filepath.Glob(filepath.Join(w.data.SSH(), "ssh*-*")); len(logs) != 0 {
 		t.Errorf("logs are left: %q", logs)
 	}
 
+	w.wantFile(shared, "what the running copy uses")
 	w.want(0, words("trust-server"), "not changed")
 	other, err := ssh.NewSignerFromKey(sshtest.NewKey(t, "ed25519"))
 	if err != nil {

@@ -23,7 +23,8 @@ retention:
   keep_all: 90d
   keep_monthly: 12
 
-# Mail about problems. "rootcellar setup" asks for the password.
+# Mail about problems. Without it, nobody is told when a backup fails. mail_to and
+# smtp_host are both needed. "rootcellar setup" asks for the password.
 alert:
   no_success_for: 3d
   #mail_to: me@example.com

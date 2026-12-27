@@ -47,6 +47,12 @@ type options struct {
 	to            string
 }
 
+// errStopped says that ctx has ended, instead of what restic said about it.
+type errStopped struct{ error }
+
+func (e errStopped) Error() string { return "stopped before it was done" }
+func (e errStopped) Unwrap() error { return e.error }
+
 // call is one use of a command.
 type call struct {
 	Program
@@ -90,13 +96,21 @@ var commands = []command{
 	{name: "resume-cleanup", help: "Start the cleanup again after damage.", run: (*call).resumeCleanup},
 	{name: "test-mail", help: "Send a test mail.", run: (*call).testMail},
 	{name: "version", help: "Show the version."},
-	{name: "help", help: "Show this text."},
+	{name: "help", params: "[<command>]", help: "Show this text, or what it says about one command.", most: 1},
 }
 
 // usageError is about how the program was called.
 type usageError string
 
 func (e usageError) Error() string { return string(e) }
+
+// notedError is an error with its own text about what to do, or how things are now.
+type notedError struct {
+	error
+	note string
+}
+
+func (e notedError) Unwrap() error { return e.error }
 
 // errDone ends a command that has told what is wrong.
 var errDone = errors.New("the user knows")
@@ -117,13 +131,20 @@ func (p Program) Main(ctx context.Context, args []string) int {
 	case errors.As(err, &wrong):
 		fmt.Fprintf(p.Err, "rootcellar: %v\n\n%s", err, shortUsage())
 		return misuse
-	case ctx.Err() != nil:
-		fmt.Fprintln(p.Err, "rootcellar: stopped before it was done")
-		return failure
+	}
+	note := ""
+	if advice := alert.Advice(err); advice != "" {
+		note = "What to do: " + advice
+	}
+	if ctx.Err() != nil {
+		err, note = errStopped{err}, ""
+	}
+	if noted := (notedError{}); errors.As(err, &noted) {
+		note = noted.note
 	}
 	fmt.Fprintf(p.Err, "rootcellar: %v\n", err)
-	if advice := alert.Advice(err); advice != "" {
-		fmt.Fprintf(p.Err, "\nWhat to do: %s\n", advice)
+	if note != "" {
+		fmt.Fprintf(p.Err, "\n%s\n", note)
 	}
 	return failure
 }
@@ -172,7 +193,16 @@ func (c *call) start(cmd command, args []string) error {
 	}
 	switch cmd.name {
 	case "help":
-		return flag.ErrHelp
+		if len(c.args) == 0 {
+			return flag.ErrHelp
+		}
+		for _, about := range commands {
+			if about.name == c.args[0] {
+				fmt.Fprint(c.Out, about.usage())
+				return nil
+			}
+		}
+		return usageError(fmt.Sprintf("%q is not a command", c.args[0]))
 	case "version":
 		fmt.Fprintf(c.Out, "rootcellar %s, with restic %s\n", c.Version, bundle.Version)
 		return nil
@@ -211,13 +241,13 @@ func usage() string {
 	var b strings.Builder
 	b.WriteString("Usage: rootcellar <command> [--data-dir <folder>]\n\n")
 	for _, c := range commands {
-		fmt.Fprintf(&b, "  %s\n", strings.TrimSpace(c.name+" "+c.params))
-		for line := range strings.Lines(c.help) {
-			fmt.Fprintf(&b, "      %s", line)
-		}
-		b.WriteString("\n")
+		b.WriteString(c.usage())
 	}
 	return b.String()
+}
+
+func (c command) usage() string {
+	return "  " + strings.TrimSpace(c.name+" "+c.params) + "\n      " + strings.ReplaceAll(c.help, "\n", "\n      ") + "\n"
 }
 
 func shortUsage() string {

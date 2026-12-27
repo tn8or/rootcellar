@@ -3,10 +3,12 @@
 package main
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/tn8or/rootcellar/internal/datadir"
 	"github.com/tn8or/rootcellar/internal/secrets"
@@ -107,4 +109,60 @@ func TestMailPassword(t *testing.T) {
 	stored(" pass word ")
 	w.want(0, words("setup --mail-password"))
 	stored("unused")
+}
+
+func TestNoMail(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	b, err := os.ReadFile(w.data.Config())
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.configure(string(b) + "alert: {mail_to: me@example.com}\n")
+	w.want(1, words("setup"), "alert.mail_to", "alert.smtp_host")
+	w.configure(string(b))
+	const warning = "nobody will be told"
+	w.want(0, words("setup"), warning)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	if _, output := w.run(ctx, "run"); !strings.Contains(output, warning) {
+		t.Errorf("run said:\n%s", output)
+	}
+	w.configure(string(b) + "alert: {mail_to: me@example.com, smtp_host: mail.example.com}\n")
+	if output := w.want(0, words("setup")); strings.Contains(output, warning) {
+		t.Errorf("setup said:\n%s", output)
+	}
+}
+
+func TestStopAtNewCode(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.setUp()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	w.onAnswer = func(string) {
+		cancel()
+		time.Sleep(100 * time.Millisecond) // the person types nothing more
+	}
+	if code, output := w.run(ctx, "new-code"); code != 1 || !strings.Contains(output, "old recovery code still works") {
+		t.Errorf("exit code %d:\n%s", code, output)
+	}
+}
+
+// A setup that was cut off has made the repository, which is then used.
+func TestNewRepositoryAfterUnfinishedSetup(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.answers = []string{"1", "2", "3", "4", "5"}
+	w.want(1, words("setup"))
+	output := w.want(0, words("setup --new-repository"), "Setup is done")
+	if strings.Contains(output, "starts over") {
+		t.Errorf("it says:\n%s", output)
+	}
+	// One that this computer has no key to is not replaced either.
+	w.data, w.secrets = datadir.Dir(filepath.Join(w.dir, "data2")), files(t.TempDir())
+	w.configure("target: '" + filepath.Join(w.dir, "disk", "backup") + "'\nfolders: [{path: '" + w.docs + "'}]\n")
+	if output := w.want(1, words("setup --new-repository"), "setup --join"); strings.Contains(output, "starts over") {
+		t.Errorf("it says:\n%s", output)
+	}
 }

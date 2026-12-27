@@ -5,8 +5,10 @@ package datadir
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -35,8 +37,9 @@ func (d Dir) request(name string) error {
 }
 
 // TakeRequests removes all requests and returns what they ask for: which of the
-// folders to back up, and whether to start the cleanup again.
-func (d Dir) TakeRequests(folders []string) (backups []string, resume bool) {
+// folders to back up, and whether to start the cleanup again. unknown has the names of
+// the others.
+func (d Dir) TakeRequests(folders []string) (backups []string, resume bool, unknown []string) {
 	entries, _ := os.ReadDir(string(d))
 	asked := map[string]bool{}
 	for _, e := range entries {
@@ -48,7 +51,10 @@ func (d Dir) TakeRequests(folders []string) (backups []string, resume bool) {
 	for _, f := range folders {
 		if asked[backupRequest(f)] {
 			backups = append(backups, f)
+			delete(asked, backupRequest(f))
 		}
 	}
-	return backups, asked[resumeRequest]
+	resume = asked[resumeRequest]
+	delete(asked, resumeRequest)
+	return backups, resume, slices.Sorted(maps.Keys(asked))
 }

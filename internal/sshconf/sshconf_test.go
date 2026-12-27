@@ -338,13 +338,26 @@ func TestWriteConfigLeavesSameFile(t *testing.T) {
 	}
 }
 
-func TestOwnLog(t *testing.T) {
+func TestTag(t *testing.T) {
 	dir := t.TempDir()
-	usual, own := Files{Dir: dir}, Files{Dir: dir, Log: "ssh-1.log"}
+	usual, own := Files{Dir: dir}, Files{Dir: dir, Tag: "1"}
 	if usual.LogPath() == own.LogPath() || filepath.Base(own.LogPath()) != "ssh-1.log" {
 		t.Errorf("logs %s and %s", usual.LogPath(), own.LogPath())
 	}
-	if args := strings.Join(own.ResticArgs(), " "); !strings.Contains(args, "/ssh-1.log") {
+	if args := strings.Join(own.ResticArgs(), " "); !strings.Contains(args, "/ssh-1.log") || !strings.Contains(args, "/ssh_config-1") {
 		t.Errorf("arguments %s", args)
+	}
+	target := config.Target{User: "u12345", Host: "example.com", Port: 23, Path: "backup"}
+	if err := usual.Pin(target.Host, target.Port, newSigner(t, "ed25519").PublicKey()); err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(usual.WriteConfig(target), own.WriteConfig(target), os.WriteFile(own.LogPath(), nil, 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	usual.RemoveTagged()
+	own.RemoveTagged()
+	files, _ := filepath.Glob(filepath.Join(dir, "*"))
+	if want := []string{usual.path(knownHostsFile), usual.path(configFile)}; !slices.Equal(files, want) {
+		t.Errorf("left %q, want %q", files, want)
 	}
 }

@@ -18,6 +18,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"github.com/tn8or/rootcellar/internal/alert"
 	"github.com/tn8or/rootcellar/internal/atomicfile"
 	"github.com/tn8or/rootcellar/internal/config"
 	"github.com/tn8or/rootcellar/internal/restic"
@@ -41,11 +42,11 @@ func (c *call) setup() error {
 	if err := c.dir.Create(); err != nil {
 		return err
 	}
-	unlock, err := c.lock("setup")
+	lock, err := c.lock("setup")
 	if err != nil {
 		return err
 	}
-	defer unlock()
+	defer lock.Unlock()
 	if _, err := os.Stat(c.dir.Config()); errors.Is(err, fs.ErrNotExist) {
 		if err := atomicfile.Write(c.dir.Config(), example, atomicfile.UserAndAdministrators); err != nil {
 			return err
@@ -72,6 +73,9 @@ func (c *call) setup() error {
 		return err
 	}
 	c.say("\nSetup is done. Start the backups with \"rootcellar run\".")
+	if warning := s.noMail(); warning != "" {
+		c.say("\n%s", warning)
+	}
 	return nil
 }
 
@@ -159,40 +163,48 @@ func (s *session) steps() *setup.Setup {
 
 // makeRepository does the first setup, or finds that it is done.
 func (s *session) makeRepository() error {
-	if s.state.RecoveryConfirmed {
-		repo, err := s.open()
-		if err != nil {
-			return err
-		}
-		err = s.loggedIn(func() error { return repo.Open(s.ctx) })
-		if err == nil {
-			s.say("Rootcellar is already set up. \"rootcellar new-code\" replaces the recovery code.")
-			return nil
-		}
-		if restic.KindOf(err) != restic.NoRepository {
-			return err
-		}
-		if !s.newRepository {
-			return fmt.Errorf("%w\n\nIf you want to start over at %s without the earlier backups, run \"rootcellar setup --new-repository\"", err, address(s.cfg.Target))
-		}
+	confirmed := s.state.RecoveryConfirmed
+	if !confirmed && !s.newRepository {
+		return s.makeCode()
 	}
-	if s.newRepository {
-		s.say("This starts over with a new, empty set of backups at\n\n  %s\n\nIt does not hold the earlier backups of this computer, and needs a new recovery\ncode.\n", address(s.cfg.Target))
-		if ok, err := s.person.yes(s.ctx, "Is that what you want?"); err != nil {
-			return err
-		} else if !ok {
-			return errors.New("nothing was changed")
-		}
+	key, err := s.secrets.Get(secrets.RepoKey)
+	noKey := errors.Is(err, secrets.ErrNotFound)
+	if noKey {
+		key = setup.NewRecoveryCode() // which opens nothing, but shows if there is a repository
+	} else if err != nil {
+		return err
+	}
+	err = s.loggedIn(func() error { return s.repo(key).Open(s.ctx) })
+	switch {
+	case err == nil && confirmed:
+		s.say("Rootcellar is already set up. \"rootcellar new-code\" replaces the recovery code.")
+		return nil
+	case err == nil:
+		s.say("An earlier setup was not finished. This goes on with what it made.")
+		return s.makeCode()
+	case restic.KindOf(err) == restic.WrongPassword && noKey:
+		return notedError{fmt.Errorf("there are already backups at %s", address(s.cfg.Target)), `This computer has no key to them. Run "rootcellar setup --join" with their recovery code.`}
+	case restic.KindOf(err) != restic.NoRepository:
+		return err
+	case !s.newRepository:
+		return notedError{err, alert.Advice(err) + "\n\nIf you want to start over at " + address(s.cfg.Target) +
+			" without the earlier backups, run \"rootcellar setup --new-repository\"."}
+	}
+	s.say("This starts over with a new, empty set of backups at\n\n  %s\n\nIt does not hold the earlier backups of this computer, and needs a new recovery\ncode.\n", address(s.cfg.Target))
+	if ok, err := s.person.yes(s.ctx, "Is that what you want?"); err != nil {
+		return err
+	} else if !ok {
+		return errors.New("nothing was changed")
 	}
 	return s.makeCode()
 }
 
 func (c *call) newCode() error {
-	unlock, err := c.lock("new-code")
+	lock, err := c.lock("new-code")
 	if err != nil {
 		return err
 	}
-	defer unlock()
+	defer lock.Unlock()
 	s, err := c.loadSetUp()
 	if err != nil {
 		return err
@@ -222,9 +234,9 @@ func (s *session) makeCode() error {
 	err = s.askCode("Type or paste the recovery code, to show that you have kept it: ", steps.Confirm)
 	if err != nil && s.state.RecoveryConfirmed {
 		if s.state.PendingKey == "" { // the new code was confirmed
-			return fmt.Errorf("%w\n\nKeep the new code. Run \"rootcellar new-code\" later to get rid of the old one", err)
+			return notedError{err, "Keep the new code. Run \"rootcellar new-code\" later to get rid of the old one."}
 		}
-		return fmt.Errorf("%w\n\nThe old recovery code still works, and the new one is not in use", err)
+		return notedError{err, "The old recovery code still works, and the new one is not in use."}
 	}
 	return err
 }

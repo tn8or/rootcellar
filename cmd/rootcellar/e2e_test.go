@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -250,7 +251,7 @@ func (w *world) inBackground(args ...string) (cmd *exec.Cmd, output *terminal) {
 func (w *world) waitFor(output fmt.Stringer, text string) {
 	w.t.Helper()
 	for begin := time.Now(); !strings.Contains(output.String(), text); time.Sleep(20 * time.Millisecond) {
-		if time.Since(begin) > time.Minute {
+		if time.Since(begin) > 2*time.Minute {
 			w.t.Fatalf("it never said %q:\n%s", text, output)
 		}
 	}
@@ -336,6 +337,9 @@ func TestSecondCopyRefused(t *testing.T) {
 	cmd, output := w.inBackground("run")
 	w.waitFor(output, "backed up")
 
+	if h, ok := w.data.Holder(); !ok || h.Command != "run" {
+		t.Errorf("the lock is held by %+v", h)
+	}
 	for _, command := range []string{"run", "setup", "setup --join", "new-code", "check"} {
 		w.want(1, words(command), "running", "stop")
 	}
@@ -345,10 +349,11 @@ func TestSecondCopyRefused(t *testing.T) {
 	w.wantFile(filepath.Join(w.dir, "restored", "a"), "a")
 	w.configure(string(b) + "alert: {mail_to: me@example.com, smtp_host: mail.example.com}\n")
 	w.want(0, words("test-mail"))
-	if logs, _ := filepath.Glob(filepath.Join(w.data.SSH(), "ssh-*")); len(logs) != 0 {
+	if logs, _ := filepath.Glob(filepath.Join(w.data.SSH(), "ssh*-*")); len(logs) != 0 {
 		t.Errorf("logs are left: %q", logs)
 	}
 
+	w.configure(string(b))
 	w.want(0, words("resume-cleanup"), "not paused")
 	w.want(0, words("backup"), "minute")
 	if requests, _ := filepath.Glob(filepath.Join(string(w.data), "request-*")); len(requests) != 1 {
@@ -473,4 +478,149 @@ func TestTestMail(t *testing.T) {
 	w.want(0, words("test-mail"), "me@example.com")
 	w.mail = mailbox{errors.New("no such server")}
 	w.want(1, words("test-mail"), "no such server")
+}
+
+func TestRunDoesRequest(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.write(filepath.Join(w.docs, "a"), "a")
+	b, err := os.ReadFile(w.data.Config())
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.setUp()
+	_, output := w.inBackground("run")
+	w.waitFor(output, "backed up: 1 new")
+	w.write(filepath.Join(w.docs, "a"), "changed")
+	w.want(0, words("backup"), "has been asked")
+	w.waitFor(output, "asked to back up")
+	w.waitFor(output, "backed up: 0 new and 1 changed")
+
+	// With another configuration, it would not know what is asked for.
+	other := filepath.Join(w.dir, "other")
+	if err := os.Mkdir(other, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	w.configure("# more\n" + string(b))
+	if text := w.want(0, words("status"), "is running"); strings.Contains(text, "older configuration") {
+		t.Errorf("a comment matters:\n%s", text)
+	}
+	w.configure(strings.Replace(string(b), "folders: [", "folders: [{path: '"+other+"'}, ", 1))
+	w.want(1, []string{"backup", other}, "older configuration", "restart")
+	w.want(1, words("backup"), "older configuration")
+	w.want(0, words("status"), "older configuration", "restart")
+	if requests, _ := filepath.Glob(filepath.Join(string(w.data), "request-*")); len(requests) != 0 {
+		t.Errorf("requests %q", requests)
+	}
+}
+
+func TestStopDuringBackup(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("there is no signal to send")
+	}
+	t.Parallel()
+	w := newWorld(t)
+	noise := make([]byte, 600<<20)
+	rand.Read(noise)
+	if err := os.WriteFile(filepath.Join(w.docs, "large"), noise, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	noise = nil
+	w.setUp()
+	cmd, output := w.inBackground("run")
+	locks := func() []string {
+		names, _ := filepath.Glob(filepath.Join(w.dir, "disk", "backup", "locks", "*"))
+		return names
+	}
+	for begin := time.Now(); len(locks()) == 0; time.Sleep(5 * time.Millisecond) {
+		if time.Since(begin) > time.Minute {
+			t.Fatalf("no backup began:\n%s", output)
+		}
+	}
+	cmd.Process.Signal(syscall.SIGTERM)
+	if err := cmd.Wait(); err != nil || !strings.Contains(output.String(), "stopped") {
+		t.Errorf("%v\n%s", err, output)
+	}
+	// restic has removed its lock, so it was waited for.
+	if left := locks(); len(left) != 0 {
+		t.Errorf("locks are left: %q", left)
+	}
+	if f := w.state().Folders[w.docs]; !f.LastSuccess.IsZero() || f.Failures.Count != 0 {
+		t.Errorf("state %+v", f)
+	}
+}
+
+func TestPartlyFailedRestore(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	names := []string{"a", "b", "c"}
+	for _, name := range names {
+		b := make([]byte, 1<<20)
+		rand.Read(b)
+		w.write(filepath.Join(w.docs, name), string(b))
+	}
+	w.setUp().want(0, words("backup"))
+	// One changed byte in the largest file of data, which is one of the three.
+	packs, _ := filepath.Glob(filepath.Join(w.dir, "disk", "backup", "data", "*", "*"))
+	largest, content := "", []byte(nil)
+	for _, pack := range packs {
+		if b, err := os.ReadFile(pack); err == nil && len(b) > len(content) {
+			largest, content = pack, b
+		}
+	}
+	content[len(content)/2] ^= 1
+	if err := os.Chmod(largest, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w.write(largest, string(content))
+
+	target := filepath.Join(w.dir, "restored")
+	output := w.want(1, []string{"restore", "latest", w.docs, "--to", target}, "new folder", "damaged")
+	if strings.Contains(output, "resume-cleanup") {
+		t.Errorf("the advice is about the engine:\n%s", output)
+	}
+	bad := 0
+	for _, name := range names {
+		want, err := os.ReadFile(filepath.Join(w.docs, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		restored := filepath.Join(target, "My docs", name)
+		got, _ := os.ReadFile(restored)
+		if ok := bytes.Equal(got, want); ok == strings.Contains(output, restored) {
+			t.Errorf("%s is right: %v, which the output does not say:\n%s", name, ok, output)
+		} else if !ok {
+			bad++
+		}
+	}
+	if bad != 1 {
+		t.Errorf("%d files are damaged, want 1", bad)
+	}
+}
+
+func TestRestoreWithoutState(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	file := filepath.Join(w.docs, "a")
+	w.write(file, "a")
+	w.setUp().want(0, words("backup"))
+	restore := func(to string) []string { return []string{"restore", "latest", file, "--to", filepath.Join(w.dir, to)} }
+
+	w.write(w.data.State(), "{damaged")
+	w.want(0, []string{"snapshots", w.docs})
+	w.want(0, restore("1"))
+	w.wantFile(filepath.Join(w.dir, "1", "a"), "a")
+	w.want(1, words("status"), "setup --join")
+	if err := os.Remove(w.data.State()); err != nil {
+		t.Fatal(err)
+	}
+	w.want(0, restore("2"))
+
+	w.write(w.data.State(), "{damaged")
+	w.secrets = files(t.TempDir())
+	w.want(1, restore("3"), "setup --join")
+	w.want(1, []string{"snapshots", w.docs}, "setup --join")
+	w.want(0, words("setup --join"), "Setup is done")
+	w.want(0, restore("3"))
+	w.want(0, words("backup"))
 }

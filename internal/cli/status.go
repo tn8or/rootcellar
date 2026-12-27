@@ -18,21 +18,24 @@ func (c *call) status() error {
 		return err
 	}
 	now := time.Now()
-	holder := c.dir.Holder()
-	switch holder {
-	case "run":
+	holder, held := c.dir.Holder()
+	running := held && holder.Command == "run"
+	switch {
+	case running && holder.Config != "" && holder.Config != s.version:
+		c.say("Rootcellar is running, but with an older configuration than the one in\n%s. Stop it and restart it, or the changes are not used.", c.dir.Config())
+	case running:
 		c.say("Rootcellar is running.")
-	case "":
+	case !held:
 		c.say(`Rootcellar is not running, so nothing is backed up by itself. Start it with "rootcellar run".`)
 	default:
-		c.say(`Rootcellar is busy with another command ("%s").`, holder)
+		c.say(`Rootcellar is busy with another command ("%s").`, holder.Command)
 	}
 
 	issues := s.alerter().Issues()
 	for _, f := range s.cfg.Folders {
 		st := s.state.Folders[f.Path]
 		c.say("\n%s\n  Last backup: %s", f.Path, lastTime(st.LastSuccess, now))
-		if (holder == "run" || holder == "backup") && unfinished(st) {
+		if (running || held && holder.Command == "backup") && unfinished(st) {
 			c.say("  A backup is running since %s.", st.LastAttempt.Local().Format(timeFormat))
 		}
 		c.sayIssues(issues, f.Path)
@@ -44,8 +47,8 @@ func (c *call) status() error {
 		c.say(`  Cleanup is paused, so nothing is deleted, until you run "rootcellar resume-cleanup".`)
 	}
 	c.sayIssues(issues, "")
-	if s.cfg.Alert.MailTo == "" || s.cfg.Alert.SMTPHost == "" {
-		c.say("\nNo mail is sent about problems, as alert.mail_to and alert.smtp_host are not both in the configuration.")
+	if warning := s.noMail(); warning != "" {
+		c.say("\n%s", warning)
 	}
 	return nil
 }

@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tn8or/rootcellar/internal/alert"
 	"github.com/tn8or/rootcellar/internal/config"
 	"github.com/tn8or/rootcellar/internal/paths"
 	"github.com/tn8or/rootcellar/internal/restic"
@@ -42,11 +43,7 @@ func (c *call) allSnapshots(repo *restic.Repo) ([]restic.Snapshot, error) {
 }
 
 func (c *call) snapshots() error {
-	s, err := c.loadSetUp()
-	if err != nil {
-		return err
-	}
-	repo, done, err := s.openBeside()
+	repo, done, err := c.openToRead()
 	defer done()
 	if err != nil {
 		return err
@@ -98,11 +95,7 @@ func (c *call) restore() error {
 	if err != nil {
 		return err
 	}
-	s, err := c.loadSetUp()
-	if err != nil {
-		return err
-	}
-	repo, done, err := s.openBeside()
+	repo, done, err := c.openToRead()
 	defer done()
 	if err != nil {
 		return err
@@ -136,7 +129,7 @@ func (c *call) restore() error {
 			continue
 		}
 		if err != nil {
-			return err
+			return notedError{err, restoreNote(err, target)}
 		}
 		c.say("Restored %s\n  from the backup of %s (snapshot %s)\n  to %s", c.args[1],
 			src.snapshot.Time.Local().Format(timeFormat), shortID(src.snapshot), filepath.Join(target, path.Base(item)))
@@ -146,6 +139,46 @@ func (c *call) restore() error {
 		return fmt.Errorf(`%s is not in the newest backup. "rootcellar snapshots" lists the older ones`, c.args[1])
 	}
 	return fmt.Errorf("%s is not in the snapshot %s", c.args[1], c.args[0])
+}
+
+const failedListed = 20 // files, after a restore
+
+// restoreNote tells what is in target after a restore that failed, and what to do.
+func restoreNote(err error, target string) string {
+	var failed *restic.Error
+	errors.As(err, &failed)
+	kind := restic.KindOf(err)
+	advice := alert.Advice(err)
+	if kind == restic.Damaged {
+		advice = "The backup is damaged, but another snapshot may have a good copy. \"rootcellar snapshots\" lists them."
+	}
+	if entries, _ := os.ReadDir(target); len(entries) == 0 {
+		return strings.TrimSpace("Nothing was restored. " + advice)
+	}
+
+	var b strings.Builder
+	switch {
+	case failed != nil && len(failed.Items) > 0:
+		b.WriteString("These could not be restored. They may be missing, or have the right size but wrong content:\n\n")
+		for i, item := range failed.Items {
+			if i == failedListed {
+				fmt.Fprintf(&b, "  and %d more\n", len(failed.Items)-i)
+				break
+			}
+			fmt.Fprintf(&b, "  %s\n", filepath.Join(target, filepath.FromSlash(item)))
+		}
+		if kind == restic.Damaged || kind == restic.Unknown { // it went on with the others
+			fmt.Fprintf(&b, "\nThe other files are in %s.", target)
+		} else {
+			fmt.Fprintf(&b, "\nOther files are in %s, but some may be missing or cut short.", target)
+		}
+	case kind == restic.Damaged:
+		fmt.Fprintf(&b, "Some files are in %s, but some of them may be damaged or missing, and Rootcellar cannot tell which.", target)
+	default:
+		fmt.Fprintf(&b, "Some files are in %s, but the restore did not get to its end, so others may be missing or cut short.", target)
+	}
+	fmt.Fprintf(&b, "\n\nUse another new folder for the next try. %s", advice)
+	return strings.TrimSpace(b.String())
 }
 
 const latest = "latest"
