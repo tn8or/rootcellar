@@ -52,3 +52,31 @@ func TestLoadRefusesOverlap(t *testing.T) {
 		t.Errorf("got %v", err)
 	}
 }
+
+func TestFingerprint(t *testing.T) {
+	parse := func(yaml string) string {
+		t.Helper()
+		c, err := Parse([]byte(yaml), t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c.Fingerprint()
+	}
+	const target = "target: sftp://u12345@example.com/backup\n"
+	home := "folders: [{path: ~/a}]\n"
+	first, err := Parse([]byte(target+home), "/home/x")
+	if err != nil {
+		t.Skip(err) // not a full path on Windows
+	}
+	same, _ := Parse([]byte("# a comment\n"+home+target), "/home/x")
+	other, _ := Parse([]byte(target+"folders: [{path: ~/a}, {path: ~/b}]\n"), "/home/x")
+	if first.Fingerprint() != same.Fingerprint() {
+		t.Error("the same configuration in other words differs")
+	}
+	if first.Fingerprint() == other.Fingerprint() {
+		t.Error("another folder makes no difference")
+	}
+	if len(parse(target+home)) != 64 {
+		t.Error("not a hash")
+	}
+}

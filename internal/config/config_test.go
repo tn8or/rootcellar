@@ -23,7 +23,7 @@ folders:
   - path: ~/Pictures
     every: 24h
     exclude: ["*.lrdata"]                     # only here
-alert: { no_success_for: 3d, mail_to: me@example.com }
+alert: { no_success_for: 3d, mail_to: me@example.com, smtp_host: smtp.example.com }
 `
 
 func mustParse(t *testing.T, yaml, home string) *Config {
@@ -51,7 +51,7 @@ func TestParseDesignExample(t *testing.T) {
 			{Path: filepath.Join(home, "Documents"), Every: 4 * time.Hour},
 			{Path: filepath.Join(home, "Pictures"), Every: 24 * time.Hour, Exclude: []string{"*.lrdata"}},
 		},
-		Alert: Alert{NoSuccessFor: 3 * day, MailTo: "me@example.com"},
+		Alert: Alert{NoSuccessFor: 3 * day, MailTo: "me@example.com", SMTPHost: "smtp.example.com"},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got  %+v\nwant %+v", got, want)
@@ -254,6 +254,8 @@ func TestParseRejects(t *testing.T) {
 		{"keep_all not whole days", target + folders + "retention: {keep_all: 36h}\n", "keep_all"},
 		{"negative keep_monthly", target + folders + "retention: {keep_monthly: -1}\n", "keep_monthly"},
 		{"zero no_success_for", target + folders + "alert: {no_success_for: 0d}\n", "no_success_for"},
+		{"mail_to alone", target + folders + "alert: {mail_to: me@example.com}\n", "alert.smtp_host"},
+		{"smtp_host alone", target + folders + "alert: {smtp_host: smtp.example.com}\n", "alert.mail_to"},
 		{"bad mail_to", target + folders + "alert: {mail_to: me}\n", "mail_to"},
 		{"two in mail_to", target + folders + "alert: {mail_to: \"a@example.com, b@example.com\"}\n", "mail_to"},
 		{"bad mail_from", target + folders + "alert: {mail_to: me@example.com, mail_from: \"me@\"}\n", "mail_from"},

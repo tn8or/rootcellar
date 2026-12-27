@@ -5,6 +5,9 @@ package config
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -197,10 +200,28 @@ func Parse(b []byte, home string) (*Config, error) {
 			return nil, fmt.Errorf("alert.%s: %q is not a mail address", name, address)
 		}
 	}
+	// One without the other looks as if there will be mail, but there will not.
+	if c.Alert.MailTo != "" && c.Alert.SMTPHost == "" {
+		return nil, errors.New("alert.smtp_host: missing, as no mail can be sent to alert.mail_to without a mail server")
+	}
+	if c.Alert.SMTPHost != "" && c.Alert.MailTo == "" {
+		return nil, errors.New("alert.mail_to: missing, as nobody gets the mail that alert.smtp_host is for")
+	}
 	if c.Alert.SMTPPort < 0 || c.Alert.SMTPPort > math.MaxUint16 {
 		return nil, errors.New("alert.smtp_port: not a port number")
 	}
 	return c, nil
+}
+
+// Fingerprint returns a hash that differs between configurations that mean something
+// else, but not when only the text of the file does.
+func (c *Config) Fingerprint() string {
+	b, err := json.Marshal(c)
+	if err != nil {
+		panic(err) // it has only text and numbers
+	}
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
 }
 
 // checkExclude refuses the rules that restic would read as exceptions to others.

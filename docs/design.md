@@ -41,7 +41,7 @@ folders:
   - path: ~/Pictures
     every: 24h
     exclude: ["*.lrdata"]                     # only here
-alert: { no_success_for: 3d, mail_to: me@example.com }
+alert: { no_success_for: 3d, mail_to: me@example.com, smtp_host: mail.example.com }
 ```
 
 - **Excludes:** global and local rules are added together. The UI shows what a rule leaves out before it is saved. A rule cannot start with `!`, and one that leaves out everything in a folder makes its backup fail.
