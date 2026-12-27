@@ -1,6 +1,6 @@
 # Icon
 
-A sugar beet in the ground, in the colours of [the front page](../../site/README.md).
+A sugar beet in the ground, in the colours of [the front page](../../site/README.md). Tommy is from Lolland, Danish sugar beet country.
 
 | File | Use |
 |---|---|
