@@ -45,8 +45,8 @@ type Setup struct {
 func NewRecoveryCode() string { return recoveryCode.New() }
 
 // NormalizeCode returns a typed or pasted code as NewRecoveryCode wrote it.
-// Letter case, white space and dashes of any kind do not matter. What cannot be
-// a code is returned without surrounding white space, and opens nothing.
+// What code.Format.Normalize ignores does not matter. What cannot be a code is
+// returned without surrounding white space, and opens nothing.
 func NormalizeCode(input string) string { return recoveryCode.Normalize(input) }
 
 // Begin makes the repository if there is none, and a new recovery code. An

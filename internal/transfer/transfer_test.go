@@ -9,7 +9,6 @@ import (
 	"io"
 	"os"
 	"regexp"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -71,7 +70,7 @@ type costly struct{ age.Recipient }
 func (c costly) Wrap(fileKey []byte) ([]*age.Stanza, error) {
 	stanzas, err := c.Recipient.Wrap(fileKey)
 	if err == nil {
-		stanzas[0].Args[1] = strconv.Itoa(maxWorkFactor + 1)
+		stanzas[0].Args[1] = "20"
 	}
 	return stanzas, err
 }
@@ -79,7 +78,8 @@ func (c costly) Wrap(fileKey []byte) ([]*age.Stanza, error) {
 func TestSealOpen(t *testing.T) {
 	b, password := testBundle(), NewPassword()
 	first, second := seal(t, b, password), seal(t, b, password)
-	for _, data := range [][]byte{first, second, bytes.ReplaceAll(first, []byte("\n"), []byte("\r\n"))} {
+	for _, data := range [][]byte{first, second, bytes.ReplaceAll(first, []byte("\n"), []byte("\r\n")),
+		append([]byte("\ufeff"), first...)} {
 		if got, err := Open(data, password); err != nil || got != b {
 			t.Errorf("Open = %+v, %v, want %+v", got, err, b)
 		}
@@ -101,6 +101,17 @@ func TestSealOpen(t *testing.T) {
 	}
 }
 
+// The caller cannot make a file that Open refuses.
+func TestSealPrepares(t *testing.T) {
+	b, password := testBundle(), NewPassword()
+	want := b
+	for _, b.Version = range []int{0, 2} {
+		if got, err := Open(seal(t, b, " "+strings.ToUpper(password)), password); err != nil || got != want {
+			t.Errorf("version %d: %+v, %v", b.Version, got, err)
+		}
+	}
+}
+
 func TestSealTooLarge(t *testing.T) {
 	b := testBundle()
 	b.Config = strings.Repeat("#", maxSize)
@@ -112,8 +123,6 @@ func TestSealTooLarge(t *testing.T) {
 func TestOpenRefuses(t *testing.T) {
 	password := NewPassword()
 	good := seal(t, testBundle(), password)
-	newer := testBundle()
-	newer.Version = 2
 	identity, err := age.GenerateX25519Identity()
 	if err != nil {
 		t.Fatal(err)
@@ -133,7 +142,7 @@ func TestOpenRefuses(t *testing.T) {
 		"other content":      {sealText(t, "a letter", passwordRecipient(t, password)), password, ErrNotOurs},
 		"other JSON":         {sealText(t, `{"name": "a letter"}`, passwordRecipient(t, password)), password, ErrNotOurs},
 		"too large":          {append(bytes.Clone(good), bytes.Repeat([]byte("\n"), maxSize)...), password, ErrNotOurs},
-		"newer":              {seal(t, newer, password), password, ErrNewer},
+		"newer":              {sealText(t, `{"version": 2}`, passwordRecipient(t, password)), password, ErrNewer},
 		"newer, other types": {sealText(t, `{"version": 3, "config": {"text": ""}}`, passwordRecipient(t, password)), password, ErrNewer},
 		"too much work":      {sealText(t, "{}", costly{passwordRecipient(t, password)}), password, errDamaged},
 		"text after it":      {append(bytes.Clone(good), "more"...), password, errDamaged},
@@ -167,6 +176,9 @@ func TestOpenDamaged(t *testing.T) {
 		}
 	}
 	// The end of the file says nothing about the password.
+	if !strings.Contains(ErrPassword.Error(), "damaged") {
+		t.Errorf("%q does not say that the file may be damaged", ErrPassword)
+	}
 	if _, err := Open(good[:len(good)-100], password); !errors.Is(err, errDamaged) {
 		t.Errorf("cut short: %v, want %v", err, errDamaged)
 	}
@@ -203,6 +215,7 @@ func TestPasswordForms(t *testing.T) {
 		"em dashes":       strings.ReplaceAll(password, "-", " — "),
 		"hard hyphens":    strings.ReplaceAll(password, "-", "\u2011"),
 		"minus signs":     strings.ReplaceAll(password, "-", "\u2212"),
+		"quoted":          "\u201c" + password + "\u201d.",
 		"no-break spaces": strings.ReplaceAll(password, "-", "\u00a0"),
 	} {
 		if got := NormalizePassword(typed); got != password {

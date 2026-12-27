@@ -19,7 +19,7 @@ import (
 
 // Bundle is the content of the file.
 type Bundle struct {
-	Version      int    `json:"version"`  // 1
+	Version      int    `json:"version"`  // set by Seal
 	System       string `json:"system"`   // runtime.GOOS of the computer that exported
 	Config       string `json:"config"`   // the text of config.yaml
 	RepoKey      string `json:"repo_key"` // the daily key
@@ -32,7 +32,7 @@ type Bundle struct {
 
 // Open returns these errors, or one that says that the file is damaged.
 var (
-	ErrPassword = errors.New("the password does not open the file")
+	ErrPassword = errors.New("the password does not open the file, or the file is damaged")
 	ErrNotOurs  = errors.New("this is not a file from rootcellar export")
 	ErrNewer    = errors.New("the file is from a newer version of Rootcellar, so this one must be updated first")
 
@@ -44,8 +44,8 @@ const (
 	maxSize = 1 << 20 // bytes of the file
 
 	// maxWorkFactor keeps a hostile file from taking more than some seconds and
-	// 1 GB of memory. It leaves room for a higher default than the 18 of today.
-	maxWorkFactor = 20
+	// 512 MB of memory. It leaves room for a higher default than the 18 of today.
+	maxWorkFactor = 19
 )
 
 // workFactor is for the tests. 0 means the default of age, which takes about a second.
@@ -58,16 +58,17 @@ var passwordFormat = code.Format{Groups: 4, LowerCase: true}
 func NewPassword() string { return passwordFormat.New() }
 
 // NormalizePassword returns a typed or pasted password as NewPassword wrote it.
-// Letter case, white space and dashes of any kind do not matter.
+// What code.Format.Normalize ignores does not matter.
 func NormalizePassword(typed string) string { return passwordFormat.Normalize(typed) }
 
-// Seal returns the file with b, which only a password from NewPassword opens.
+// Seal returns the file with b. password is from NewPassword.
 func Seal(b Bundle, password string) ([]byte, error) {
+	b.Version = version
 	plain, err := json.Marshal(b)
 	if err != nil {
 		return nil, err
 	}
-	recipient, err := age.NewScryptRecipient(password)
+	recipient, err := age.NewScryptRecipient(NormalizePassword(password))
 	if err != nil {
 		return nil, err
 	}
@@ -99,6 +100,7 @@ func encrypt(plain []byte, to age.Recipient) ([]byte, error) {
 
 // Open returns the content of a file from Seal. Its errors hold nothing from the file.
 func Open(data []byte, password string) (Bundle, error) {
+	data = bytes.TrimPrefix(data, []byte("\ufeff")) // from a program that saved it as text
 	if len(data) > maxSize || !bytes.HasPrefix(bytes.TrimSpace(data), []byte(armor.Header)) {
 		return Bundle{}, ErrNotOurs
 	}

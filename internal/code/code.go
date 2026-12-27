@@ -32,15 +32,22 @@ func (f Format) New() string {
 	return f.write(string(b))
 }
 
-// Normalize returns a typed or pasted code as New wrote it. Letter case, white space
-// and dashes of any kind do not matter. What cannot be a code is returned without
-// surrounding white space.
+// decoration is what people and programs put around or between the groups, besides
+// quotation marks, dashes and white space. The minus sign is not among the dashes.
+const decoration = "\u2212._`*•·‣◦▪●"
+
+// Normalize returns a typed or pasted code as New wrote it. Letter case, white space,
+// dashes, quotes, full stops, underscores and bullets do not matter, and 0 is read as
+// O, as no code has a 0. A 1 is not replaced, as it may be an I or an L. What cannot be
+// a code is returned without surrounding white space.
 func (f Format) Normalize(typed string) string {
 	bare := strings.Map(func(r rune) rune {
-		// Cf has the soft hyphen and characters without width. The minus sign
-		// is not among the dashes.
-		if unicode.IsSpace(r) || unicode.In(r, unicode.Pd, unicode.Cf) || r == '\u2212' {
+		// Cf has the soft hyphen and characters without width.
+		if unicode.IsSpace(r) || unicode.In(r, unicode.Pd, unicode.Cf, unicode.Quotation_Mark) || strings.ContainsRune(decoration, r) {
 			return -1
+		}
+		if r == '0' {
+			return 'O'
 		}
 		return unicode.ToUpper(r)
 	}, typed)
