@@ -366,6 +366,8 @@ func (r *Repo) Check(ctx context.Context, readPercent int) error {
 		return &Error{Kind: LocalDiskFull, ExitCode: e.ExitCode, Message: "no room for restic's cache on this machine's disk"}
 	case dropped:
 		return &Error{Kind: Offline, ExitCode: e.ExitCode, Message: "the connection was lost during the check"}
+	case listFailed:
+		return &Error{Kind: Offline, ExitCode: e.ExitCode, Message: "the target could not list its data files"}
 	}
 	return err
 }
