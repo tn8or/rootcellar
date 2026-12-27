@@ -1,0 +1,38 @@
+# How restic behaves
+
+Tested on 2026-12-27 with restic 0.19.1 on Linux against a local OpenSSH 9.6 SFTP server. A Storage Box, macOS and Windows have not been tested yet.
+
+## Exit codes and errors
+
+With `--json`, the last line on a failure is `{"message_type":"exit_error","code":N,"message":"..."}`.
+
+| Situation | Exit code | How to tell it apart |
+| --- | --- | --- |
+| Success | 0 | |
+| Some files unreadable, snapshot saved | 3 | One `"message_type":"error"` line per file, with the path in `item` |
+| Repository does not exist | 10 | |
+| Repository locked | 11 | |
+| Wrong password | 12 | |
+| Interrupted with SIGINT | 130 | The lock is removed |
+| SSH key rejected | 1 | stderr: `Permission denied (publickey` |
+| Server host key changed | 1 | stderr: `Host key verification failed.` |
+| Server unreachable | 1 | stderr: `Connection refused` (other network errors have their own ssh text) |
+| Connection dropped mid-backup | 1 | stderr: `connection lost` |
+| Target full | 1 | `no space left on device` (on a tmpfs; a Storage Box quota may word it differently) |
+| Every source folder missing | 1 | `all source directories/files do not exist` |
+
+**All SSH failures share exit code 1 and the same final message.** Only the lines from `ssh` on stderr separate a rejected key from a missing network, so the engine must read stderr.
+
+**An unreadable source folder still produces a snapshot.** When restic could not open the chosen folder itself, it saved an empty snapshot and exited with code 3, the same as for a single unreadable file. The engine must treat an error on the folder's own path as a failed backup. Each unreadable path is reported twice, with `"during":"scan"` and `"during":"archival"`.
+
+## Behaviour the engine relies on
+
+- **Passing SSH options:** `-o sftp.args=...` is parsed as CSV before it is split into arguments. A plain double quote is refused, so a path with a space needs care. An `ssh_config` file passed with `-F`, and the whole option CSV-encoded, worked with a space, a comma and an apostrophe in the path.
+- **Connections:** one restic process opened one `ssh` process during a 400 MB backup.
+- **Locks:** `forget` and `prune` are refused while a backup runs. Two backups can run at once. A killed backup leaves a lock, which does not stop later backups but does stop `prune`. `restic unlock` removed it, as the process was gone.
+- **Retention:** `--keep-within 90d` counts from the newest snapshot in the group, not from today, so nothing expires while a machine is off.
+- **Monthly snapshots:** `--keep-monthly 12` includes the months already covered by the 90 days, which gives 12 months in total. `--keep-within 90d --keep-within-monthly 12m90d` gives 90 days and then 12 months.
+- **Keys:** a second password can be added, used and removed. restic refuses to remove the key in use.
+- **Check:** plain `check` did not notice a pack file with overwritten bytes. `check --read-data-subset 100%` did. Plain `check` did notice a missing pack file.
+- **Restore:** a damaged file gives an `error` line and exit code 1, and the remaining files are restored.
+- **Snapshot age without the key:** each snapshot is one file in `snapshots/`, and its modification time is when the snapshot was saved.

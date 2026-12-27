@@ -1,0 +1,93 @@
+# Design for version 1
+
+Rootcellar takes encrypted backups of chosen folders on macOS and Windows to a Hetzner Storage Box. It looks after itself and only writes when something needs action. This is the English version of the design approved on 2026-12-27; points changed by later testing are marked **Changed**.
+
+## Scope
+
+**In version 1:** several folders with their own schedules, global and per-folder excludes, retention, background operation, SFTP or a mounted folder or network share as target, restore of files and folders, and mail on failure.
+
+**Not in version 1:** Linux, mobile, central control of several machines, restore of a whole operating system, and readable files directly on the target.
+
+## Structure
+
+A Go service runs everything and calls restic.
+
+| Part | Job | macOS | Windows |
+| --- | --- | --- | --- |
+| Background service | Schedule, backup, cleanup, mail | LaunchAgent for the user, with Full Disk Access | Windows service with administrator rights, so VSS can read open files |
+| Tray icon | Shows status, opens the window | Menu bar | Taskbar |
+| App window (Wails) | Folders, excludes, history, restore | System WebKit | System WebView2 |
+| Secrets | Repository key, mail password | Keychain | Encrypted for the service |
+| restic | The backup itself | Pinned version, bundled | Pinned version, bundled |
+
+- The app talks to the service over a local socket on macOS and a named pipe on Windows. There is no web server or open port, and only the user has access.
+- Closing the window does not stop backups.
+- Each machine has its own sub-account and its own repository. A compromised machine cannot touch the others' backups, but identical files on two machines take up space twice.
+- The server's host key is approved during setup and then pinned.
+- On Windows, network targets are written as `\\server\share`, as the service cannot see the user's drive letters.
+- **Changed:** the SSH private key is a file only the user (macOS) or the service (Windows) can read. `ssh` needs a file, so the key cannot live only in Keychain.
+
+## Backup, excludes and retention
+
+Each folder gets its own snapshots.
+
+```yaml
+target: sftp://u12345-sub1@u12345-sub1.your-storagebox.de:23/backup
+exclude: [node_modules, .DS_Store, "*.tmp"]   # every folder
+retention: { keep_all: 90d, keep_monthly: 12 }
+folders:
+  - path: ~/Documents
+    every: 4h
+  - path: ~/Pictures
+    every: 24h
+    exclude: ["*.lrdata"]                     # only here
+alert: { no_success_for: 3d, mail_to: me@example.com }
+```
+
+- **Excludes:** global and local rules are added together. The UI shows what a rule leaves out before it is saved.
+- **Retention:** everything for 90 days, then one snapshot a month for 12 months. Counted from the newest snapshot, so nothing expires while the machine is off.
+- **Deleted files:** can be restored for at least 90 days after the last backup that held them. A file created and deleted between two runs is never backed up.
+- **Missed runs:** are caught up when the machine is awake and online.
+- **Cleanup:** old snapshots are removed daily. Space is freed weekly, followed by a check of the repository.
+
+## Recovery code and restore
+
+No backup runs until the recovery code has been made and confirmed.
+
+1. The app makes two keys to the repository: one for daily use, which stays on the machine, and a recovery code.
+2. The code is shown once with the repository's address, ready for a password manager.
+3. The user enters the code again. The app opens the repository with it to prove that it works.
+4. Only then does the first backup start. The app does not store the code.
+
+- **New machine:** the code and access to the Hetzner account are enough to get everything back.
+- **Without the app:** the code works directly in restic.
+- **Lost code:** while the machine works, the app can make a new code and revoke the old one. If both machine and code are gone, the data is lost.
+- **Everyday restore:** needs no code. Files go to a new folder by default, so nothing is overwritten.
+- **Trial:** every month the app restores a random file and verifies its content.
+
+## Failures and mail
+
+One mail per problem, and one when it is solved.
+
+| Event | Reaction |
+| --- | --- |
+| No network, or the target does not answer | Retry. Mail after 3 days without a successful backup |
+| Some files could not be read | Shown in the UI. Mail if the same files fail for 3 days |
+| Login rejected or host key changed | Mail at once |
+| Target full | Mail at once |
+| A chosen folder has disappeared | Mail at once |
+| Repository damaged, or the trial restore fails | Mail at once, and cleanup is paused |
+
+Mail goes through ordinary SMTP with a separate account. If it cannot be sent, the tray icon shows the failure and the app tries again.
+
+- **Dead or stolen machine:** it cannot send mail itself. A small separate check looks daily at the date of each machine's newest snapshot. It does not need the encryption key.
+- **Ransomware:** a compromised machine can destroy its own repository. Storage Box sub-accounts cannot delete the box's snapshots (tested), so automatic snapshots must be on and reach further back than it takes to notice an attack.
+
+## To be tested
+
+- [x] Can a sub-account delete the box's snapshots? No.
+- [x] How many connections does a backup use? One `ssh` process per restic process in a local test. The engine runs one restic process at a time.
+- [ ] Can the separate check read every machine's folder without the main account?
+- [ ] Does restic work over SFTP with an SSH key from a Windows service?
+- [ ] Can restic read protected folders on macOS when the service has Full Disk Access?
+- [ ] Is Wails 3 stable enough for tray icon, window and notifications on both systems?
