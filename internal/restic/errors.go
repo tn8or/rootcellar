@@ -30,6 +30,7 @@ const (
 	Damaged
 	Interrupted
 	NotInSnapshot // the file or folder to restore
+	LocalDiskFull // on this machine, not on the target
 )
 
 const sshLimit = 1 << 10
@@ -80,15 +81,22 @@ var textKinds = []struct {
 		"file is too short", "unknown blob ", "not found in repository"}},
 }
 
-const gone = `(no such file or directory|file does not exist|cannot find the (file|path) specified\.?)`
+const gone = `(no such file or directory|file does not exist|the system cannot find the (file|path) specified\.?)`
 
 // lostData matches messages about a missing data file of the repository, both
 // with the reason last and, with a stack trace, with the reason first.
 var lostData = regexp.MustCompile(`(?i)^((path .*: )?ReadFull\(<data/[0-9a-f]+>\): open .*` + gone + `(\n|$)` +
 	`|(open .*: )?` + gone + `\n(ReadFull\(<data/|Open .*/data/[0-9a-f]{2}/[0-9a-f]{64}\n))`)
 
-// Classify turns the result of a restic run into an *Error, or nil if exitCode is 0.
+// Classify turns the result of a restic run into an *Error, or nil if exitCode is
+// 0. It does not know which paths are local, so it never returns LocalDiskFull.
 func Classify(exitCode int, stdout, stderr string) *Error {
+	return classify(exitCode, stdout, stderr, func(string) bool { return false })
+}
+
+// classify is Classify, where localFull tells whether a text says that a disk on
+// this machine is full.
+func classify(exitCode int, stdout, stderr string, localFull func(string) bool) *Error {
 	if exitCode == 0 {
 		return nil
 	}
@@ -134,9 +142,16 @@ func Classify(exitCode int, stdout, stderr string) *Error {
 		return e
 	}
 	// The final message goes first: earlier lines may be about retries.
-	for _, text := range []string{reason(final) + "\n" + strings.Join(fatal, "\n"), strings.Join(other, "\n")} {
-		if kind := textKind(text); kind != Unknown {
+	late := strings.Join(fatal, "\n")
+	for _, text := range []struct{ reasons, whole string }{
+		{reason(final) + "\n" + late, final + "\n" + strings.Join(plain, "\n")},
+		{strings.Join(other, "\n"), strings.Join(other, "\n")},
+	} {
+		if kind := textKind(text.reasons); kind != Unknown {
 			e.Kind = kind
+			if kind == TargetFull && localFull(text.whole) {
+				e.Kind = LocalDiskFull
+			}
 			break
 		}
 	}

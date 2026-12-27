@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -136,7 +137,7 @@ func TestBackupAndRestore(t *testing.T) {
 	}
 	nodes := list(t, r, res.SnapshotID)
 	file := find(t, nodes, "/My Folder/sub/file with æøå.txt")
-	if file.Type != "file" || file.Size != int64(len("sub/file with æøå.txt")) || time.Since(file.ModTime) > time.Hour {
+	if file.Type != "file" || file.Size != int64(len("sub/file with æøå.txt")) || time.Since(file.ModTime) > time.Hour || time.Since(file.ChangeTime) > time.Hour {
 		t.Errorf("node %+v", file)
 	}
 
@@ -244,7 +245,7 @@ func TestRestoreRefusesNonEmptyTarget(t *testing.T) {
 }
 
 func TestRestoreFailureKinds(t *testing.T) {
-	for mode, want := range map[string]Kind{"restore-damaged": Damaged, "restore-full": TargetFull, "restore-path": Unknown} {
+	for mode, want := range map[string]Kind{"restore-damaged": Damaged, "restore-full": LocalDiskFull, "restore-path": Unknown} {
 		t.Run(mode, func(t *testing.T) {
 			r := &Repo{R: fakeRunner(t, mode), Machine: "m"}
 			wantError(t, r.Restore(t.Context(), fakeSnapshot, "", filepath.Join(t.TempDir(), "out")), want)
@@ -716,16 +717,16 @@ func TestMachineIsAlwaysTheHost(t *testing.T) {
 		t.Fatal(err)
 	}
 	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
-	if len(lines) != 3 {
-		t.Fatalf("commands %q, want 3", lines)
+	if len(lines) != 4 { // Forget looks at the snapshots first
+		t.Fatalf("commands %q, want 4", lines)
 	}
 	for _, line := range lines {
 		if !strings.Contains(line, " --host=machine-1 ") && !strings.HasSuffix(line, " --host=machine-1") {
 			t.Errorf("%q does not name the machine", line)
 		}
 	}
-	if !strings.Contains(lines[2], " --group-by=host,paths ") {
-		t.Errorf("%q does not group by host and path", lines[2])
+	if !strings.Contains(lines[3], " --group-by=host,paths ") {
+		t.Errorf("%q does not group by host and path", lines[3])
 	}
 }
 
@@ -766,6 +767,26 @@ exec '%[3]s' "$@"
 	}
 	if !slices.Equal(days, []int{1, 20}) {
 		t.Errorf("kept days %v, want 1 and 20", days)
+	}
+}
+
+// exists asks the system about a process as restic does before it removes a lock.
+func exists(pid int) bool {
+	p, err := os.FindProcess(pid)
+	if err != nil {
+		return false
+	}
+	defer p.Release()
+	return runtime.GOOS == "windows" || p.Signal(syscall.Signal(0)) == nil
+}
+
+// skipIfKept skips the test if restic may keep the lock of the killed process:
+// the system still knows its ID, because another program holds on to the process
+// or a new one has got the ID. restic then keeps the lock for 30 minutes.
+func skipIfKept(t *testing.T, err error, pid int) {
+	t.Helper()
+	if KindOf(err) == Locked && exists(pid) {
+		t.Skipf("the system still has a process %d, so restic keeps its lock: %v", pid, err)
 	}
 }
 
@@ -818,6 +839,7 @@ func TestPruneAfterKilledBackup(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := r.Prune(t.Context()); err != nil {
+		skipIfKept(t, err, cmd.Process.Pid)
 		t.Errorf("Prune: %v", err)
 	}
 
@@ -838,6 +860,7 @@ func TestPruneAfterKilledBackup(t *testing.T) {
 			t.Fatal(err)
 		}
 		if err := run(); err != nil {
+			skipIfKept(t, err, cmd.Process.Pid)
 			t.Errorf("%s: %v", name, err)
 		}
 		if locks() != 0 {
@@ -970,19 +993,104 @@ func TestLostPacks(t *testing.T) {
 	wantError(t, restore(), Damaged)
 }
 
+// A full disk on this machine says nothing about the repository.
+func TestLocalDiskFull(t *testing.T) {
+	cache := filepath.Join(t.TempDir(), "my cache")
+	calls := map[string]func(r *Repo) error{
+		"check":     func(r *Repo) error { return r.Check(t.Context(), 5) },
+		"snapshots": func(r *Repo) error { _, err := r.Snapshots(t.Context(), ""); return err },
+		"ls":        func(r *Repo) error { _, err := r.List(t.Context(), fakeSnapshot); return err },
+		"backup":    func(r *Repo) error { _, err := r.Backup(t.Context(), t.TempDir(), nil); return err },
+	}
+	for name, tc := range map[string]struct {
+		path        string
+		check, rest Kind
+	}{
+		"cache":  {filepath.Join(cache, "91ad", "index", "2d", "tmp-1211053008"), LocalDiskFull, LocalDiskFull},
+		"temp":   {filepath.Join(os.TempDir(), "restic-temp-pack-3564049784"), LocalDiskFull, LocalDiskFull},
+		"damage": {filepath.Join(cache, "damage", "tmp-1"), Damaged, LocalDiskFull},
+		"target": {filepath.Join(t.TempDir(), "repo", "index", "2d", "2da4-tmp-1"), Damaged, TargetFull},
+	} {
+		t.Setenv("ROOTCELLAR_FAKE_LOG", tc.path)
+		for command, call := range calls {
+			want := tc.rest
+			if command == "check" {
+				want = tc.check
+			}
+			r := &Repo{R: fakeRunner(t, "local-full"), Machine: "m"}
+			r.R.CacheDir = cache
+			if err := call(r); KindOf(err) != want || err == nil {
+				t.Errorf("%s, %s: error %v, want kind %d", name, command, err, want)
+			}
+		}
+	}
+}
+
+func TestDefaultCacheIsLocal(t *testing.T) {
+	dir, err := os.UserCacheDir()
+	if err != nil {
+		t.Skip(err)
+	}
+	r := &Runner{Repo: "repo"}
+	for _, message := range []string{
+		"write " + filepath.Join(dir, "restic", "1", "tmp-1") + ": no space left on device",
+		"write " + filepath.Join(dir, "restic", "1", "tmp-1") + ": There is not enough space on the disk.",
+	} {
+		if err := r.classify(1, "", exitError(1, message)); err.Kind != LocalDiskFull {
+			t.Errorf("%q: kind %d", message, err.Kind)
+		}
+	}
+	message := "write " + filepath.Join(dir, "resticrepo", "x") + ": no space left on device"
+	if err := r.classify(1, "", exitError(1, message)); err.Kind != TargetFull {
+		t.Errorf("%q: kind %d", message, err.Kind)
+	}
+}
+
+// restic only warns about a snapshot that it cannot load. Retention must not be
+// worked out without it, and a list without it would be wrong.
+func TestDamagedSnapshotFile(t *testing.T) {
+	t.Parallel()
+	r := newRepo(t)
+	src := t.TempDir()
+	write(t, src, "a")
+	noon := time.Date(2024, time.June, 1, 12, 0, 0, 0, time.Local)
+	backupAtAll(t, r, src, []time.Time{noon, noon.AddDate(0, 0, 10), noon.AddDate(0, 0, 20)})
+	all := snapshots(t, r, "")
+	name := filepath.Join(r.R.Repo, "snapshots", all[2].ID)
+	if err := os.Chmod(name, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(name, []byte("damaged"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r.R.CacheDir = t.TempDir()
+	before := tree(t, filepath.Join(r.R.Repo, "snapshots"))
+	_, err := r.Snapshots(t.Context(), "")
+	if e := wantError(t, err, Damaged); !strings.Contains(e.Message, all[2].ID) {
+		t.Errorf("message %q does not name the snapshot", e.Message)
+	}
+	wantError(t, r.Forget(t.Context(), 1, 0), Damaged)
+	if after := tree(t, filepath.Join(r.R.Repo, "snapshots")); !slices.Equal(before, after) {
+		t.Errorf("snapshots %q, before %q", after, before)
+	}
+}
+
 func TestLostData(t *testing.T) {
 	for message, want := range map[string]bool{
-		"ReadFull(<data/f973bc86d2>): open /r/data/f9/f973: no such file or directory":                           true,
-		"ReadFull(<data/f973bc86d2>): Open /r/data/f9/f973: file does not exist":                                 true,
-		`ReadFull(<data/f973bc86d2>): open R:\data\f9\f973: The system cannot find the file specified.`:          true,
-		"path tmp: ReadFull(<data/f973bc86d2>): open /r/data/f9/f973: no such file or directory":                 true,
-		"open /r/data/f9/f973: no such file or directory\nReadFull(<data/f973bc86d2>)\ngithub.com/restic/restic": true,
-		"file does not exist\nOpen /r/data/ee/" + fakeSnapshot + "\ngithub.com/restic/restic/internal":           true,
-		"ReadFull(<data/f973bc86d2>): circuit breaker open for file <data/f973bc86d2>":                           false,
-		"ReadFull(<data/f973bc86d2>): connection lost":                                                           false,
-		"lchown /x/noise: no such file or directory":                                                             false,
-		"lchown /x/ReadFull(<data/f973bc86d2>): no such file or directory":                                       false,
-		"open /x/ReadFull(<data/f973bc86d2>): /y: no such file or directory":                                     false,
+		"ReadFull(<data/f973bc86d2>): open /r/data/f9/f973: no such file or directory":                  true,
+		"ReadFull(<data/f973bc86d2>): Open /r/data/f9/f973: file does not exist":                        true,
+		`ReadFull(<data/f973bc86d2>): open R:\data\f9\f973: The system cannot find the file specified.`: true,
+		// From CI on Windows.
+		`open C:\Temp\repo\data\5a\5a631b: The system cannot find the file specified.` + "\nReadFull(<data/5a631b6ee3>)\ngithub.com/restic/restic/internal/backend.ReadAt": true,
+		`open C:\Temp\repo\data\5a\5a631b: The system cannot find the path specified.` + "\nReadFull(<data/5a631b6ee3>)\ngithub.com/restic/restic/internal/backend.ReadAt": true,
+		"path tmp: ReadFull(<data/f973bc86d2>): open /r/data/f9/f973: no such file or directory":                                                                           true,
+		"open /r/data/f9/f973: no such file or directory\nReadFull(<data/f973bc86d2>)\ngithub.com/restic/restic":                                                           true,
+		"file does not exist\nOpen /r/data/ee/" + fakeSnapshot + "\ngithub.com/restic/restic/internal":                                                                     true,
+		"ReadFull(<data/f973bc86d2>): circuit breaker open for file <data/f973bc86d2>":                                                                                     false,
+		"ReadFull(<data/f973bc86d2>): connection lost":                                                                                                                     false,
+		"lchown /x/noise: no such file or directory":                                                                                                                       false,
+		"lchown /x/ReadFull(<data/f973bc86d2>): no such file or directory":                                                                                                 false,
+		"open /x/ReadFull(<data/f973bc86d2>): /y: no such file or directory":                                                                                               false,
 	} {
 		if got := lostData.MatchString(message); got != want {
 			t.Errorf("%q: %v, want %v", message, got, want)

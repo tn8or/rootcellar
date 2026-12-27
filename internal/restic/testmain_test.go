@@ -143,6 +143,32 @@ func fake(mode string) int {
 			return 11
 		}
 		fmt.Printf(`{"message_type":"summary","total_files_processed":1,"snapshot_id":%q}`+"\n", fakeSnapshot)
+	case "local-full":
+		// What restic writes when the disk with its cache, in ROOTCELLAR_FAKE_LOG,
+		// or the one with the temporary files is full.
+		path := os.Getenv("ROOTCELLAR_FAKE_LOG")
+		full := "write " + path + ": no space left on device"
+		load := "Load(<index/2da4b5ccde>, 0, 0) returned error, retrying after 1.1s: Copy: " + full
+		switch os.Args[1] {
+		case "check":
+			fmt.Fprintf(os.Stderr, `{"message_type":"error","message":%q}`+"\n", load)
+			fmt.Fprintln(os.Stderr, `{"message_type":"error","message":"error: failed to load index: circuit breaker open for file <index/2da4b5ccde>\n"}`)
+			if strings.Contains(path, "damage") {
+				fmt.Fprintln(os.Stderr, `{"message_type":"error","message":"pack 1 contains 1 errors: [blob 2: decrypting blob <data/2> from pack 1 failed: ciphertext verification failed]\n"}`)
+			}
+			fmt.Fprintln(os.Stderr, `{"message_type":"exit_error","code":1,"message":"Fatal: repository contains errors"}`)
+		case "snapshots":
+			fmt.Println("[]")
+			fmt.Fprintln(os.Stderr, load)
+			fmt.Fprintf(os.Stderr, `Ignoring "03a2": failed to load snapshot 03a2419c: Copy: %s`+"\n", full)
+			return 0
+		case "ls":
+			fmt.Fprintln(os.Stderr, load)
+			fmt.Fprintln(os.Stderr, `{"message_type":"exit_error","code":1,"message":"circuit breaker open for file <index/2da4b5ccde>"}`)
+		case "backup":
+			fmt.Fprintf(os.Stderr, `{"message_type":"exit_error","code":1,"message":%q}`+"\n", "Fatal: unable to save snapshot: Write: "+full)
+		}
+		return 1
 	case "log-args":
 		f, err := os.OpenFile(os.Getenv("ROOTCELLAR_FAKE_LOG"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 		if err != nil {
@@ -150,6 +176,9 @@ func fake(mode string) int {
 		}
 		defer f.Close()
 		fmt.Fprintln(f, strings.Join(os.Args[1:], " "))
+		if os.Args[1] == "snapshots" {
+			fmt.Println("[]")
+		}
 	case "add-key":
 		// Fails unless the password comes on stdin only.
 		b, err := io.ReadAll(os.Stdin)

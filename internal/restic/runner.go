@@ -10,6 +10,8 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -183,7 +185,7 @@ func (r *Runner) readSSHLog(skip int64) string {
 }
 
 func (r *Runner) failure(ctx context.Context, code int, stdout, stderr string) error {
-	e := Classify(code, stdout, stderr)
+	e := r.classify(code, stdout, stderr)
 	if ctx.Err() != nil {
 		e.Kind = Interrupted
 	}
@@ -191,6 +193,27 @@ func (r *Runner) failure(ctx context.Context, code int, stdout, stderr string) e
 		e.Message = strings.ReplaceAll(e.Message, r.Password, "***")
 	}
 	return e
+}
+
+func (r *Runner) classify(code int, stdout, stderr string) *Error {
+	return classify(code, stdout, stderr, r.localFull)
+}
+
+// localFull tells whether text says that there is no room for restic's cache or
+// its temporary files.
+func (r *Runner) localFull(text string) bool {
+	path := `restic-temp-pack-[0-9]+`
+	cache := r.CacheDir
+	if cache == "" {
+		if dir, err := os.UserCacheDir(); err == nil {
+			cache = filepath.Join(dir, "restic")
+		}
+	}
+	if cache != "" {
+		path += "|" + regexp.QuoteMeta(filepath.Clean(cache)+string(filepath.Separator)) + ".*"
+	}
+	full, err := regexp.Compile("(?i)(" + path + "): (no space left on device|disk quota exceeded|there is not enough space on the disk)")
+	return err == nil && full.MatchString(text)
 }
 
 // env is the inherited environment with only our own RESTIC_ variables.

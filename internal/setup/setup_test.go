@@ -12,8 +12,10 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -805,6 +807,26 @@ func TestJoinAfterInterruption(t *testing.T) {
 	m.wantOpens(t, m.secrets.values[secrets.RepoKey])
 }
 
+// exists asks the system about a process as restic does before it removes a lock.
+func exists(pid int) bool {
+	p, err := os.FindProcess(pid)
+	if err != nil {
+		return false
+	}
+	defer p.Release()
+	return runtime.GOOS == "windows" || p.Signal(syscall.Signal(0)) == nil
+}
+
+// skipIfKept skips the test if restic may keep the lock of the killed process:
+// the system still knows its ID, because another program holds on to the process
+// or a new one has got the ID. restic then keeps the lock for 30 minutes.
+func skipIfKept(t *testing.T, err error, pid int) {
+	t.Helper()
+	if restic.KindOf(err) == restic.Locked && exists(pid) {
+		t.Skipf("the system still has a process %d, so restic keeps its lock: %v", pid, err)
+	}
+}
+
 // Removing a key locks the repository, so an interrupted Begin can leave a lock.
 func TestStaleLock(t *testing.T) {
 	t.Parallel()
@@ -845,7 +867,12 @@ func TestStaleLock(t *testing.T) {
 	_, err := m.Begin(t.Context())
 	wantKind(t, err, restic.Locked)
 	wantUnchanged()
+	// restic asks the system for the process ID, which stays in use until the
+	// parent has let go of the process.
 	cmd.Process.Kill()
+	_, err = m.Begin(t.Context())
+	wantKind(t, err, restic.Locked)
+	wantUnchanged()
 	cmd.Wait()
 
 	stale := filepath.Join(t.TempDir(), "locks")
@@ -857,11 +884,17 @@ func TestStaleLock(t *testing.T) {
 		"Join":    func() error { return m.Join(t.Context(), code) },
 	} {
 		if err := run(); err != nil {
-			t.Errorf("%s: %v", name, err)
+			skipIfKept(t, err, cmd.Process.Pid)
+			t.Fatalf("%s: %v", name, err)
 		}
 		if err := os.CopyFS(locks, os.DirFS(stale)); err != nil {
 			t.Fatal(err)
 		}
 	}
-	m.confirm(t, m.begin(t))
+	code, err = m.Begin(t.Context())
+	if err != nil {
+		skipIfKept(t, err, cmd.Process.Pid)
+		t.Fatal(err)
+	}
+	m.confirm(t, code)
 }

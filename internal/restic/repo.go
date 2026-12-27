@@ -62,6 +62,8 @@ type Node struct {
 	Type    string    `json:"type"`
 	Size    int64     `json:"size"`
 	ModTime time.Time `json:"mtime"`
+	// ChangeTime also changes with the file's metadata, and programs cannot set it.
+	ChangeTime time.Time `json:"ctime"`
 }
 
 // message is a JSON line from restic. Only the fields of its Type are set.
@@ -266,14 +268,23 @@ func (r *Repo) removeSnapshot(ctx context.Context, id string) error {
 }
 
 // Snapshots returns this machine's snapshots of folder, or of every folder if it
-// is "", oldest first.
+// is "", oldest first. It is an error if one of the repository's snapshots cannot
+// be read, as the list may then lack it.
 func (r *Repo) Snapshots(ctx context.Context, folder string) ([]Snapshot, error) {
 	if err := r.needMachine(); err != nil {
 		return nil, err
 	}
 	var all []Snapshot
-	if _, err := r.array(ctx, &all, "snapshots", "--json", "--host="+r.Machine); err != nil {
+	stderr, err := r.array(ctx, &all, "snapshots", "--json", "--host="+r.Machine)
+	if err != nil {
 		return nil, err
+	}
+	for line := range strings.Lines(stderr) {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "Ignoring ") || strings.HasPrefix(line, "could not load snapshots: ") {
+			// Earlier lines tell why the target could not be read.
+			return nil, notReported(r.R.classify(1, "", stderr).Kind, "a snapshot could not be read: %s", line)
+		}
 	}
 	if folder != "" {
 		// A folder that is gone keeps the path it was given.
@@ -297,6 +308,10 @@ func (r *Repo) Forget(ctx context.Context, keepAllDays, keepMonthly int) error {
 	if err := r.needMachine(); err != nil {
 		return err
 	}
+	// restic would go on without the snapshots that it cannot read.
+	if _, err := r.Snapshots(ctx, ""); err != nil {
+		return err
+	}
 	// restic also counts the months that keepAllDays touches. With February among
 	// them, 90 days can touch 5: three whole ones and a part of one at either end.
 	covered := (keepAllDays+29)/30 + 2
@@ -317,16 +332,22 @@ func (r *Repo) Check(ctx context.Context, readPercent int) error {
 	if readPercent > 0 {
 		args = append(args, "--read-data-subset="+strconv.Itoa(readPercent)+"%")
 	}
-	var dropped, damaged bool
+	var dropped, full, damaged bool
 	err := r.runUnlocked(ctx, func(m message) {
 		// Other messages quote file names.
 		dropped = dropped || strings.HasPrefix(m.Text, "Load(<") && strings.Contains(m.Text, " failed: ssh command exited")
+		full = full || strings.HasPrefix(m.Text, "Load(<") && r.R.localFull(m.Text)
 		damaged = damaged || strings.Contains(quoted.ReplaceAllString(m.Text, ""), "ciphertext verification failed")
 	}, args...)
-	// restic also calls files damaged that it could not fetch.
+	// restic also calls files damaged that it could not fetch or put in its cache.
 	var e *Error
-	if errors.As(err, &e) && e.Kind == Damaged && dropped && !damaged {
-		return &Error{Kind: Offline, ExitCode: e.ExitCode, Message: "the connection was lost during the check"}
+	if errors.As(err, &e) && e.Kind == Damaged && !damaged {
+		if full {
+			return &Error{Kind: LocalDiskFull, ExitCode: e.ExitCode, Message: "no room for restic's cache on this machine's disk"}
+		}
+		if dropped {
+			return &Error{Kind: Offline, ExitCode: e.ExitCode, Message: "the connection was lost during the check"}
+		}
 	}
 	return err
 }
@@ -417,7 +438,7 @@ var escapePattern = func() *strings.Replacer {
 // Restore restores the file or folder with the given path from List into
 // targetDir, under its own name, and verifies the content. The path "" or "/"
 // means the whole snapshot. targetDir must be empty or not exist. The error is
-// TargetFull if the disk with targetDir is full.
+// LocalDiskFull if the disk with targetDir is full.
 func (r *Repo) Restore(ctx context.Context, snapshotID, item, targetDir string) error {
 	if err := checkSnapshotID(snapshotID); err != nil {
 		return err
@@ -445,7 +466,10 @@ func (r *Repo) Restore(ctx context.Context, snapshotID, item, targetDir string) 
 		case "error":
 			// restic's final message only counts these.
 			kind := textKind(reason(m.Error.Message))
-			if kind == Damaged || kind == TargetFull && fileKind == Unknown {
+			if kind == TargetFull {
+				kind = LocalDiskFull // a restore writes nothing to the target
+			}
+			if kind == Damaged || kind == LocalDiskFull && fileKind == Unknown {
 				fileKind, fileMessage = kind, m.Error.Message
 			}
 			if lost == "" && lostData.MatchString(m.Error.Message) {
@@ -459,6 +483,9 @@ func (r *Repo) Restore(ctx context.Context, snapshotID, item, targetDir string) 
 	}
 	if err == nil && restored == 0 {
 		return notReported(NotInSnapshot, "%s is not in the snapshot", item)
+	}
+	if e != nil && e.Kind == TargetFull && strings.Contains(e.Message, targetDir) {
+		e.Kind = LocalDiskFull
 	}
 	if e != nil && e.Kind == Unknown {
 		if strings.HasPrefix(e.Message, "path ") && reason(e.Message) == "not found" {
