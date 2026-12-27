@@ -63,10 +63,14 @@ type Failures struct {
 	Problems []string // that a success solves
 }
 
-// Problem is an open problem. MailedAt is zero until a mail about it was sent.
+// Problem is a problem that is open, or solved with a mail about that still to be
+// sent. MailedAt is zero until a mail about it was sent.
 type Problem struct {
 	Since, MailedAt time.Time
-	Text            string
+	Solved          time.Time // zero while it is open
+	Kind            string    // the newest one, by its name in package alert
+	Mailed          []string  // the kinds that a mail was sent about, or the files
+	Text            string    // the newest message from restic
 }
 
 // Load reads the state. If there is no file, it returns an empty state with a

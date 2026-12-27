@@ -58,7 +58,9 @@ func TestSaveAndLoad(t *testing.T) {
 		LastForget: at, LastPrune: at.Add(1), LastTrial: at.Add(2), LastCheck: at.Add(4),
 		Prune:         Operation{LastAttempt: at, Failures: Failures{Count: 1, Problems: []string{"repository"}}},
 		CleanupPaused: true, Damage: []string{"trial"}, Reported: []string{"trial"}, TargetDown: true, TargetFull: true, LocalDiskFull: true,
-		Problems: map[string]Problem{"trial": {Since: at, MailedAt: at.Add(3), Text: "damaged"}},
+		Problems: map[string]Problem{"trial": {
+			Since: at, MailedAt: at.Add(3), Solved: at.Add(5), Kind: "damaged", Mailed: []string{"unknown", "damaged"}, Text: "damaged",
+		}},
 	}
 	if err := s.Save(path); err != nil {
 		t.Fatal(err)
