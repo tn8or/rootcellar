@@ -97,6 +97,18 @@ cloud_files: %v
 `, include)
 }
 
+// ThreadsSetting returns the setting threads, as YAML with a comment, for a new
+// configuration. 0 means the default.
+func ThreadsSetting(threads int) string {
+	if threads == 0 {
+		threads = defaultThreads
+	}
+	return fmt.Sprintf(`# How many files are read, transfers made and processor cores used at a time. Less is
+# gentler on the computer, and more can be faster.
+threads: %d
+`, threads)
+}
+
 // SuggestedExcludes returns the setting exclude, as YAML with comments, for a new
 // configuration on system.
 func SuggestedExcludes(system string) string {

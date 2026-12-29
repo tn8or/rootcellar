@@ -46,6 +46,7 @@ func TestParseDesignExample(t *testing.T) {
 			Path: "backup",
 		},
 		Exclude:   []string{"node_modules", ".DS_Store", "*.tmp"},
+		Threads:   4,
 		Retention: Retention{KeepAllDays: 90, KeepMonthly: 12},
 		Folders: []Folder{
 			{Path: filepath.Join(home, "Documents"), Every: 4 * time.Hour},
@@ -314,6 +315,29 @@ func TestLoad(t *testing.T) {
 	}
 	if _, err := Load(path + ".missing"); err == nil {
 		t.Error("no error for a missing file")
+	}
+}
+
+func TestThreads(t *testing.T) {
+	const text = "target: sftp://u@h/b\nfolders: [{path: ~/a}]\n"
+	home := t.TempDir()
+	for setting, want := range map[string]int{"": 4, "threads: 1": 1, "threads: 64": 64} {
+		c, err := Parse([]byte(text+setting), home)
+		if err != nil || c.Threads != want {
+			t.Errorf("%q: %+v, %v, want %d", setting, c, err, want)
+		}
+		b, err := ForHomeFolder([]byte(text+setting), "darwin")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c, err := Parse(b, home); err != nil || c.Threads != want {
+			t.Errorf("%q for the other system: %v\n%s", setting, err, b)
+		}
+	}
+	for _, setting := range []string{"threads: 0", "threads: -1", "threads: 65", "threads: many"} {
+		if _, err := Parse([]byte(text+setting), home); err == nil {
+			t.Errorf("%q was accepted", setting)
+		}
 	}
 }
 

@@ -44,8 +44,12 @@ func ForHomeFolder(b []byte, system string) ([]byte, error) {
 			shortest, home.Every = every, in.Every
 		}
 	}
-	cloud := f.CloudFiles
-	f.Folders, f.Exclude, f.CloudFiles = []folder{home}, nil, false // the last two are written below
+	// These are written below, with comments.
+	cloud, threads := f.CloudFiles, defaultThreads
+	if f.Threads != nil {
+		threads = *f.Threads
+	}
+	f.Folders, f.Exclude, f.CloudFiles, f.Threads = []folder{home}, nil, false, nil
 
 	var out bytes.Buffer
 	enc := yaml.NewEncoder(&out)
@@ -53,7 +57,7 @@ func ForHomeFolder(b []byte, system string) ([]byte, error) {
 	if err := errors.Join(enc.Encode(f), enc.Close()); err != nil {
 		return nil, err
 	}
-	out.WriteString("\n" + CloudFilesSetting(cloud) + "\n" + SuggestedExcludes(system))
+	out.WriteString("\n" + CloudFilesSetting(cloud) + "\n" + ThreadsSetting(threads) + "\n" + SuggestedExcludes(system))
 	return out.Bytes(), nil
 }
 
