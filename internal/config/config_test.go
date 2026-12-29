@@ -317,6 +317,23 @@ func TestLoad(t *testing.T) {
 	}
 }
 
+func TestCloudFiles(t *testing.T) {
+	const text = "target: sftp://u@h/b\nfolders: [{path: ~/a}]\n"
+	home := t.TempDir()
+	without, off, on := mustParse(t, text, home), mustParse(t, text+"cloud_files: false\n", home), mustParse(t, text+"cloud_files: true\n", home)
+	if without.CloudFiles || off.CloudFiles || !on.CloudFiles {
+		t.Errorf("without %v, off %v, on %v", without.CloudFiles, off.CloudFiles, on.CloudFiles)
+	}
+	if without.Fingerprint() != off.Fingerprint() || off.Fingerprint() == on.Fingerprint() {
+		t.Error("the fingerprint does not follow the meaning")
+	}
+	// It means the same on the other system.
+	b, err := ForHomeFolder([]byte(text+"cloud_files: true\n"), nil)
+	if err != nil || !mustParse(t, string(b), t.TempDir()).CloudFiles {
+		t.Errorf("for the other system: %s, %v", b, err)
+	}
+}
+
 func TestHomeFolder(t *testing.T) {
 	home := t.TempDir()
 	paths := map[string]string{

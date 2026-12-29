@@ -114,4 +114,11 @@ func TestCloudFilesAreLeftOut(t *testing.T) {
 	if !has("/local") || !has("/synced/kept here") || has("/synced/online") {
 		t.Errorf("saved %+v", nodes)
 	}
+
+	// With the setting, restic tries to read it, which fails as the service does not run.
+	r.CloudFiles = true
+	res, err = r.Backup(t.Context(), src, nil)
+	if err != nil || len(res.Unreadable) != 1 || !strings.HasSuffix(res.Unreadable[0].Path, "online") {
+		t.Errorf("with cloud files: error %v, unreadable %+v", err, res.Unreadable)
+	}
 }

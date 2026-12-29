@@ -24,10 +24,10 @@ import (
 // NTFS, and APFS as macOS sets it up.
 const ignoreCase = runtime.GOOS == "windows" || runtime.GOOS == "darwin"
 
-// SkipsCloudFiles is set where Backup leaves out files that are only in the cloud, as
-// OneDrive and iCloud can keep them. To read one, the system would have to fetch it,
-// and there may be more of them than the disk has room for.
-const SkipsCloudFiles = runtime.GOOS == "windows" || runtime.GOOS == "darwin"
+// KnowsCloudFiles is set where restic can tell which files are only in the cloud, as
+// OneDrive and iCloud can keep them. To read one, the system has to fetch it, and there
+// may be more of them than the disk has room for.
+const KnowsCloudFiles = runtime.GOOS == "windows" || runtime.GOOS == "darwin"
 
 // Repo is one machine's use of a repository.
 type Repo struct {
@@ -37,7 +37,12 @@ type Repo struct {
 	// OnProgress, if set, is called several times a second while Backup runs, with the
 	// folder that Backup was given. It is called on the goroutine that called Backup.
 	OnProgress func(folder string, p Progress)
+
+	// CloudFiles makes Backup also read files that are only in the cloud.
+	CloudFiles bool
 }
+
+func (r *Repo) skipsCloudFiles() bool { return KnowsCloudFiles && !r.CloudFiles }
 
 // Progress is how far a backup is. Files that are already in the repository count as
 // done when restic has read them. The totals grow until restic has counted everything.
@@ -177,7 +182,7 @@ func (r *Repo) Backup(ctx context.Context, folder string, excludes []string) (Ba
 	}
 
 	args := []string{"backup", "--json", "--host=" + r.Machine}
-	if SkipsCloudFiles {
+	if r.skipsCloudFiles() {
 		args = append(args, "--exclude-cloud-files")
 	}
 	// Not through a file: restic expands $VAR, trims spaces and skips lines
@@ -226,7 +231,7 @@ func (r *Repo) Backup(ctx context.Context, folder string, excludes []string) (Ba
 	if slices.ContainsFunc(nodes, func(n Node) bool { return strings.Count(n.Path, "/") > len(stored) }) {
 		return res, nil
 	}
-	cause := whyEmpty(folder, res.Unreadable)
+	cause := r.whyEmpty(folder, res.Unreadable)
 	if cause == nil {
 		return res, nil
 	}
@@ -252,7 +257,7 @@ func readFolder(folder string) ([]os.DirEntry, *Error) {
 
 // whyEmpty says why nothing in folder was saved, or returns nil if the folder
 // has become empty.
-func whyEmpty(folder string, unreadable []FileError) *Error {
+func (r *Repo) whyEmpty(folder string, unreadable []FileError) *Error {
 	entries, err := readFolder(folder)
 	if err != nil {
 		return err
@@ -262,7 +267,7 @@ func whyEmpty(folder string, unreadable []FileError) *Error {
 	}
 	if len(unreadable) == 0 {
 		cloud := ""
-		if SkipsCloudFiles {
+		if r.skipsCloudFiles() {
 			cloud = ", or all its files are only in the cloud"
 		}
 		return notReported(SourceExcluded, "nothing in %s was saved: an exclude rule leaves out everything in the folder, or matches the folder or one above it%s", folder, cloud)

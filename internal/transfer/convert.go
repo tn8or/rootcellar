@@ -27,6 +27,8 @@ var systems = map[string]struct {
 		"~/.cache",
 		"~/AppData/Local/Temp",
 		"~/AppData/Local/CrashDumps",
+		"~/AppData/Local/*-updater", // downloads of programs made with Electron
+		"~/AppData/Local/ms-playwright",
 		"~/AppData/Local/D3DSCache",
 		"~/AppData/Local/NVIDIA/DXCache",
 		"~/AppData/Local/npm-cache",

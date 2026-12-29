@@ -165,7 +165,7 @@ func (s *session) repo(password string) *restic.Repo {
 	if s.cfg.Target.Host != "" {
 		r.SFTPArgs, r.SSHLog = s.ssh.ResticArgs(), s.ssh.LogPath()
 	}
-	return &restic.Repo{R: r, Machine: s.state.MachineID}
+	return &restic.Repo{R: r, Machine: s.state.MachineID, CloudFiles: s.cfg.CloudFiles}
 }
 
 // open returns the repository, opened with the key of this computer.

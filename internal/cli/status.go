@@ -14,8 +14,21 @@ import (
 
 const timeFormat = "2 January 2006 at 15:04"
 
-const cloudNote = `Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are
-not in the backups. To include one, tell that program to keep it on this computer.`
+// cloudNote tells what happens to files that are only in the cloud, or is "" where
+// restic does not know them.
+func (s *session) cloudNote() string {
+	switch {
+	case !restic.KnowsCloudFiles:
+		return ""
+	case s.cfg.CloudFiles:
+		return `Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are
+fetched and backed up too. They then take up space on this computer. To leave them
+out, set cloud_files to false in the configuration.`
+	}
+	return `Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are
+not in the backups. To include them all, set cloud_files to true in the configuration.
+Then they are fetched, and take up space on this computer.`
+}
 
 func (c *call) status() error {
 	s, err := c.loadSetUp()
@@ -55,8 +68,8 @@ func (c *call) status() error {
 		c.sayIssues(issues, f.Path, runs)
 	}
 
-	if restic.SkipsCloudFiles {
-		c.say("\n%s", cloudNote)
+	if note := s.cloudNote(); note != "" {
+		c.say("\n%s", note)
 	}
 
 	c.say("\nThe backup storage: %s\n  Last check for damage: %s\n  Last removal of old backups: %s",
