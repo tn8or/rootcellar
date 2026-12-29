@@ -18,6 +18,7 @@ import (
 	"github.com/tn8or/rootcellar/internal/datadir"
 	"github.com/tn8or/rootcellar/internal/engine"
 	"github.com/tn8or/rootcellar/internal/paths"
+	"github.com/tn8or/rootcellar/internal/progress"
 	"github.com/tn8or/rootcellar/internal/restic"
 	"github.com/tn8or/rootcellar/internal/secrets"
 	"github.com/tn8or/rootcellar/internal/sshconf"
@@ -178,7 +179,9 @@ func (s *session) open() (*restic.Repo, error) {
 	if err := s.prepare(); err != nil {
 		return nil, err
 	}
-	return s.repo(key), nil
+	repo := s.repo(key)
+	repo.OnProgress = (&progress.Writer{Path: s.dir.Progress(), Now: time.Now}).Update
+	return repo, nil
 }
 
 // openToRead returns the repository for commands that only read it. They work while

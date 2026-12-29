@@ -1465,3 +1465,20 @@ func TestAllSnapshots(t *testing.T) {
 		t.Errorf("with a damaged snapshot: %+v, %v", left, err)
 	}
 }
+
+func TestBackupProgress(t *testing.T) {
+	folder := t.TempDir()
+	var got []Progress
+	r := &Repo{R: fakeRunner(t, "progress"), Machine: "m", OnProgress: func(f string, p Progress) {
+		if f != folder { // also where Resolve gives another path
+			t.Errorf("folder %q, want %q", f, folder)
+		}
+		got = append(got, p)
+	}}
+	if _, err := r.Backup(t.Context(), folder, nil); err != nil {
+		t.Fatal(err)
+	}
+	if want := []Progress{{0, 3, 0, 100, 0}, {2, 5, 80, 200, 7}}; !slices.Equal(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}

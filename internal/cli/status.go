@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/tn8or/rootcellar/internal/alert"
+	"github.com/tn8or/rootcellar/internal/progress"
 	"github.com/tn8or/rootcellar/internal/state"
 )
 
@@ -32,13 +33,22 @@ func (c *call) status() error {
 	}
 
 	issues := s.alerter().Issues()
+	anyRuns := false
 	for _, f := range s.cfg.Folders {
 		st := s.state.Folders[f.Path]
 		c.say("\n%s\n  Last backup: %s", f.Path, lastTime(st.LastSuccess, now))
-		if (running || held && holder.Command == "backup") && unfinished(st) {
+		runs := (running || held && holder.Command == "backup") && unfinished(st)
+		if runs {
+			anyRuns = true
 			c.say("  A backup is running since %s.", st.LastAttempt.Local().Format(timeFormat))
+			if r, ok := progress.Read(c.dir.Progress(), f.Path, st.LastAttempt, now); ok {
+				c.say("%s", progressText(r))
+			}
+			if st.LastSuccess.IsZero() && st.Failures.Count+st.Failures.Offline > 0 {
+				c.say("  An earlier one was not finished. This one counts from the start again, but does not\n  send most of what the storage already has.")
+			}
 		}
-		c.sayIssues(issues, f.Path)
+		c.sayIssues(issues, f.Path, runs)
 	}
 
 	c.say("\nThe backup storage: %s\n  Last check for damage: %s\n  Last removal of old backups: %s",
@@ -49,7 +59,7 @@ func (c *call) status() error {
 			c.say("  A check has read all data and found no damage: %s", lastTime(at, now))
 		}
 	}
-	c.sayIssues(issues, "")
+	c.sayIssues(issues, "", anyRuns)
 	if e := s.state.MailError; e.Text != "" && s.cfg.Alert.MailTo != "" {
 		what, trying := "PROBLEM: a mail could not be sent on %s, so you may not have been told\nabout a problem.", " While Rootcellar runs, it keeps trying."
 		if e.NoneWaiting {
@@ -70,13 +80,58 @@ func unfinished(f state.FolderState) bool {
 	return f.LastAttempt.After(f.NoSuccessSince) && f.LastAttempt.After(f.Failures.At)
 }
 
-// sayIssues writes the issues about one folder, or those about none.
-func (c *call) sayIssues(issues []alert.Issue, folder string) {
+// progressText tells how far a backup is, on indented lines.
+func progressText(r progress.Report) string {
+	var text string
+	if r.Counted {
+		percent := 100
+		if r.TotalBytes > 0 {
+			percent = int(100 * r.BytesDone / r.TotalBytes)
+		}
+		text = fmt.Sprintf("  Done: %s of %s, and %d of %s (%d%%)", size(r.BytesDone), size(r.TotalBytes), r.FilesDone, count(r.TotalFiles, "file"), percent)
+	} else {
+		text = fmt.Sprintf("  Done: %s and %s. Still counting: %s and %s found so far",
+			size(r.BytesDone), count(r.FilesDone, "file"), size(r.TotalBytes), count(r.TotalFiles, "file"))
+	}
+	if !r.SpeedKnown {
+		return text
+	} else if r.Speed == 0 {
+		return text + "\n  Speed: nothing was done in the last minute"
+	}
+	text += fmt.Sprintf("\n  Speed: %s a second", size(r.Speed))
+	if left, ok := r.Left(); ok {
+		text += ", which leaves about " + duration(left)
+	}
+	return text
+}
+
+// duration returns d as people say it.
+func duration(d time.Duration) string {
+	minutes := int(d.Round(time.Minute).Minutes())
+	switch {
+	case minutes < 1:
+		return "1 minute"
+	case minutes < 60:
+		return count(minutes, "minute")
+	case minutes < 10*60 && minutes%60 != 0:
+		return count(minutes/60, "hour") + " and " + count(minutes%60, "minute")
+	case minutes < 48*60:
+		return count((minutes+30)/60, "hour")
+	}
+	return count((minutes+12*60)/(24*60), "day")
+}
+
+// sayIssues writes the issues about one folder, or those about none. runs tells
+// whether a backup is running that may solve them.
+func (c *call) sayIssues(issues []alert.Issue, folder string, runs bool) {
 	for _, i := range issues {
 		if i.Folder != folder {
 			continue
 		}
 		c.say("  PROBLEM since %s: %s", i.Since.Local().Format(timeFormat), i.Title)
+		if runs && i.Retried {
+			c.say("  That was before the backup that is running now, which may solve it.")
+		}
 		c.say("  What to do: %s", i.Todo)
 		if i.Message != "" {
 			c.say("  Details:\n%s", i.Message)

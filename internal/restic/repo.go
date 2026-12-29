@@ -28,6 +28,18 @@ const ignoreCase = runtime.GOOS == "windows" || runtime.GOOS == "darwin"
 type Repo struct {
 	R       *Runner
 	Machine string // a fixed ID, passed as --host, so that a new host name changes nothing
+
+	// OnProgress, if set, is called several times a second while Backup runs, with the
+	// folder that Backup was given. It is called on the goroutine that called Backup.
+	OnProgress func(folder string, p Progress)
+}
+
+// Progress is how far a backup is. Files that are already in the repository count as
+// done when restic has read them. The totals grow until restic has counted everything.
+type Progress struct {
+	FilesDone, TotalFiles int
+	BytesDone, TotalBytes int64
+	SecondsLeft           int64 // 0 if restic does not know yet, or hardly moves
 }
 
 // FileError is a file or folder that could not be read.
@@ -91,8 +103,14 @@ type message struct {
 	FilesChanged   int    `json:"files_changed"`
 	BytesAdded     int64  `json:"data_added_packed"`
 
-	// summary of a restore
+	// summary of a restore, and status of a backup
 	TotalFiles int `json:"total_files"`
+
+	// status of a backup
+	FilesDone   int   `json:"files_done"`
+	BytesDone   int64 `json:"bytes_done"`
+	TotalBytes  int64 `json:"total_bytes"`
+	SecondsLeft int64 `json:"seconds_remaining"`
 }
 
 // Init creates the repository.
@@ -147,6 +165,7 @@ func (r *Repo) Backup(ctx context.Context, folder string, excludes []string) (Ba
 	if unread != nil {
 		return BackupResult{}, unread
 	}
+	given := folder
 	folder, err := Resolve(folder)
 	if err != nil {
 		return BackupResult{}, notReported(SourceUnreadable, "%v", err)
@@ -167,6 +186,8 @@ func (r *Repo) Backup(ctx context.Context, folder string, excludes []string) (Ba
 	files := 0
 	err = r.runUnlocked(ctx, func(m message) {
 		switch {
+		case m.Type == "status" && r.OnProgress != nil:
+			r.OnProgress(given, Progress{m.FilesDone, m.TotalFiles, m.BytesDone, m.TotalBytes, m.SecondsLeft})
 		case m.Type == "summary":
 			res.SnapshotID, res.BytesAdded = m.SnapshotID, m.BytesAdded
 			res.FilesNew, res.FilesChanged = m.FilesNew, m.FilesChanged

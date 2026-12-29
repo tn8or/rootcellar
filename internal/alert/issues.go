@@ -20,6 +20,7 @@ type Issue struct {
 	Since   time.Time
 	Todo    string
 	Message string // the technical one, or the files, on indented lines; may be empty
+	Retried bool   // whether the next backup, of that folder if there is one, may solve it
 }
 
 // Issues returns everything that is wrong now, also what no mail is due about yet.
@@ -35,7 +36,8 @@ func (a *Alerter) Issues() []Issue {
 		}
 		p := a.State.Problems[key]
 		e := explain(key, p.Kind)
-		issues = append(issues, Issue{path, e.title, earliest(p.Since, now), e.todo, indent(p.Text)})
+		issues = append(issues, Issue{path, e.title, earliest(p.Since, now), e.todo, indent(p.Text),
+			path != "" || key == engine.TargetProblem || key == engine.LocalDiskProblem || key == engine.RepositoryProblem})
 	}
 	for _, f := range a.Folders {
 		failing := a.State.Folders[f.Path].FailingFiles
@@ -53,19 +55,19 @@ func (a *Alerter) Issues() []Issue {
 		if more := len(files) - filesListed; more > 0 {
 			files = append(files[:filesListed], fmt.Sprintf("and %d more", more))
 		}
-		issues = append(issues, Issue{f.Path, filesTitle(f.Path), since, filesTodo, indent(strings.Join(files, "\n"))})
+		issues = append(issues, Issue{f.Path, filesTitle(f.Path), since, filesTodo, indent(strings.Join(files, "\n")), true})
 	}
 	for _, u := range engine.UpkeepOf(a.State) {
 		// The engine has reported the others.
 		if f := u.State.Failures; f.Kind != "" && f.Newest == "" {
 			e := explain(overdueProblem+u.Name, f.Kind)
-			issues = append(issues, Issue{"", e.title, earliest(f.At, now), e.todo, indent(shorten(f.Text))})
+			issues = append(issues, Issue{"", e.title, earliest(f.At, now), e.todo, indent(shorten(f.Text)), false})
 		}
 	}
 	for _, j := range a.jobs() {
 		if since := j.since(now); !j.paused && now.Sub(since) >= j.limit {
 			issues = append(issues, Issue{folderOf(j.key), overdueTitle([]string{j.key}), since,
-				"Leave this computer on, awake and online, with Rootcellar running, until it is done.", ""})
+				"Leave this computer on, awake and online, with Rootcellar running, until it is done.", "", folderOf(j.key) != ""})
 		}
 	}
 	return issues

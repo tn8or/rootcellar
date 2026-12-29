@@ -101,6 +101,8 @@ One mail per problem, and one when it is solved. A problem that comes back is a 
 
 **Repository gone or target not connected:** on a local target the backups are gone if the target folder has other files in it, or if it is missing while the folder above it is there with other files. A missing or empty folder that may be a disk that is not connected, such as one in `/Volumes`, counts as no network, and so does a link to a disk that is not there. The problem closes as soon as the repository answers again.
 
+**Progress:** `rootcellar status` shows how far a running backup is: data and files done, the total, the speed over the last minute and the time left. The numbers are in `progress.json` in the data folder, which the copy that runs restic writes every 5 seconds, so that the app can use them too. They count what restic has read. After a backup that was cut off, the next one counts from the start again, and goes quickly through what was already sent.
+
 **State:** the state file has a version number. A newer one is refused, except that `restore` and `snapshots` still work.
 
 The mails about a missing success follow from the saved state, not from single failures, so one folder that never gets through is not hidden by others that do:

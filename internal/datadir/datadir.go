@@ -32,12 +32,15 @@ func Default() (Dir, error) {
 func (d Dir) path(name string) string { return filepath.Join(string(d), name) }
 
 // The files and folders in it.
-func (d Dir) Config() string  { return d.path("config.yaml") }
-func (d Dir) State() string   { return d.path("state.json") }
-func (d Dir) Secrets() string { return d.path("secrets") }
-func (d Dir) SSH() string     { return d.path("ssh") }
-func (d Dir) Restic() string  { return d.path("restic") }
-func (d Dir) Cache() string   { return d.path("cache") }
+func (d Dir) Config() string { return d.path("config.yaml") }
+func (d Dir) State() string  { return d.path("state.json") }
+
+// Progress is about the backup that runs. Only a running copy keeps it up to date.
+func (d Dir) Progress() string { return d.path("progress.json") }
+func (d Dir) Secrets() string  { return d.path("secrets") }
+func (d Dir) SSH() string      { return d.path("ssh") }
+func (d Dir) Restic() string   { return d.path("restic") }
+func (d Dir) Cache() string    { return d.path("cache") }
 
 // Create makes the folder if there is none, so that only the user can use it. On
 // Windows, SYSTEM and Administrators can too. An empty one is limited in the same
