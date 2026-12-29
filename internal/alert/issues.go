@@ -72,12 +72,13 @@ func (a *Alerter) Issues() []Issue {
 }
 
 // Advice returns what to do about a failure of restic, or "" if there is nothing
-// better to say than what the error does.
+// better to say than what the error does. It is for a command that a person has run,
+// which does not try again.
 func Advice(err error) string {
 	switch kind := restic.KindOf(err); kind {
 	case restic.Unknown, restic.Interrupted, restic.NotInSnapshot:
 		return ""
 	default:
-		return explanations[kind].todo
+		return strings.TrimSuffix(explanations[kind].todo, " Rootcellar keeps trying.")
 	}
 }

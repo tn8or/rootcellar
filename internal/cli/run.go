@@ -67,7 +67,7 @@ func (c *call) runEngine() error {
 		}
 		afterTick(ctx)
 	}
-	log.Printf("started, with %d folders to back up", len(s.cfg.Folders))
+	log.Printf("started, with %s to back up", count(len(s.cfg.Folders), "folder"))
 	if warning := s.noMail(); warning != "" {
 		log.Print(warning)
 	}
@@ -180,13 +180,15 @@ func (c *call) backup() error {
 	c.say("Backing up %s. The first time can take many hours.", count(len(folders), "folder"))
 	err = e.BackUp(c.ctx, folders)
 	e.AfterTick(c.ctx)
-	switch left := len(folders) - done; {
-	case err != nil || c.ctx.Err() != nil:
+	if err != nil || c.ctx.Err() != nil {
 		return errors.Join(err, c.ctx.Err())
-	case left > 0:
+	}
+	left := len(folders) - done
+	if left > 0 {
 		c.say("%s not tried, as the same would happen.", count(left, "folder"))
-		return errDone
-	case failed > 0:
+	}
+	if left > 0 || failed > 0 {
+		c.say("\nIt is only tried again by itself while this runs:\n\n  %s", c.command("run"))
 		return errDone
 	}
 	return nil

@@ -151,7 +151,10 @@ func (e *Engine) Due(now time.Time) []config.Folder {
 	var due []config.Folder
 	for _, f := range e.Cfg.Folders {
 		s := e.State.Folders[f.Path]
-		if !e.soon[f.Path] && (!passed(f.Every, s.LastSuccess, now) || waiting(s.Failures, s.LastAttempt, now)) {
+		// A person may have asked for one before the interval had passed. If that
+		// failed, it is due as soon as the wait after a failure is over.
+		failed := s.Failures.Count+s.Failures.Offline > 0
+		if !e.soon[f.Path] && (!failed && !passed(f.Every, s.LastSuccess, now) || waiting(s.Failures, s.LastAttempt, now)) {
 			continue
 		}
 		if !s.LastSuccess.IsZero() && !s.LastSuccess.After(now) {

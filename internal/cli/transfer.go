@@ -261,8 +261,7 @@ func (c *call) importSetup() error {
 		if hasBackedUp(s.state) {
 			note = "Backups were made with it before."
 		}
-		// The advice is written for when the engine runs, which it does not yet.
-		if advice := strings.TrimSuffix(alert.Advice(err), " Rootcellar keeps trying."); advice != "" {
+		if advice := alert.Advice(err); advice != "" {
 			note += "\n\nWhat to do: " + advice
 		}
 		return notedError{fmt.Errorf("the setup is in place, but not finished, as it was not shown to work: %w", err),

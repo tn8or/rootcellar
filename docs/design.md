@@ -92,7 +92,7 @@ One mail per problem, and one when it is solved. A problem that comes back is a 
 | --- | --- |
 | Login rejected, host key changed, target full, a folder is missing or cannot be read, wrong password, or no repository | Mail at once. `rootcellar trust-server` approves a new host key |
 | Data is damaged, found by any operation or the trial restore | Mail at once with the first few lines from restic, and cleanup is paused until the user resumes it |
-| No network, a connection that was lost, or any other failure | Retry. No mail about it |
+| No network, a connection that was lost, or any other failure | Retry, also after a backup that a person asked for before it was due. No mail about it |
 | No successful backup of a folder for `no_success_for`, or for `every` plus that time if `every` is longer | Mail with the reason |
 | No successful cleanup, check or trial restore for its interval plus `no_success_for` | Mail with the reason. Cleanup that is paused or waits for an unfinished backup does not count |
 | Some files could not be read | Shown in the UI. Mail if the same files fail for 3 days |

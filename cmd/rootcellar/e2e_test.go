@@ -479,7 +479,7 @@ func TestFailures(t *testing.T) {
 	w.configure("target: '" + filepath.Join(w.dir, "disk", "backup") + "'\nfolders: [{path: '" + w.docs + "'}, {path: '" + other + "'}]\n")
 	w.write(filepath.Join(w.docs, "a"), "a")
 	w.setUp()
-	w.want(1, words("backup"), w.docs, "1 new", other)
+	w.want(1, words("backup"), w.docs, "1 new", other, "only tried again", "run")
 	w.want(0, words("status"), other, "is missing", "What to do")
 	if err := os.Mkdir(other, 0o700); err != nil {
 		t.Fatal(err)
@@ -648,6 +648,7 @@ func TestRunDoesRequest(t *testing.T) {
 	}
 	w.setUp()
 	_, output := w.inBackground("run")
+	w.waitFor(output, "with 1 folder to back up")
 	w.waitFor(output, "backed up: 1 new")
 	w.write(filepath.Join(w.docs, "a"), "changed")
 	w.want(0, words("backup"), "has been asked")

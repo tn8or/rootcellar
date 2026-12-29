@@ -122,6 +122,31 @@ func TestBackUpSoon(t *testing.T) {
 	b.wantCalls(3*time.Second, "backup /b")
 }
 
+// The last good backup may be newer than the interval, but the person wanted a new
+// one, so the usual waits after a failure count, and not the interval.
+func TestFailedBackUpSoonIsTriedAgain(t *testing.T) {
+	for kind, wait := range map[restic.Kind]time.Duration{
+		restic.Offline:       offlineRetryAfter,
+		restic.SourceMissing: retryAfter[len(retryAfter)-1],
+	} {
+		b := newBench(t, every4h("/a")).succeeded("/a").maintained()
+		b.repo.errs["backup /a"] = failure(kind)
+		b.BackUpSoon("/a")
+		b.wantCalls(time.Second, "backup /a")
+		at := time.Second
+		b.wantCalls(at + retryAfter[0] - time.Second)
+		at += retryAfter[0]
+		b.wantCalls(at, "backup /a")
+		at += retryAfter[1]
+		b.wantCalls(at, "backup /a")
+		b.wantCalls(at + wait - time.Second)
+		at += wait
+		delete(b.repo.errs, "backup /a")
+		b.wantCalls(at, "backup /a")
+		b.wantCalls(at + 4*time.Hour - time.Second) // the interval counts again
+	}
+}
+
 func TestRunDoesNotWaitWhenAsked(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		b := newBench(t, every4h("/a")).maintained()
