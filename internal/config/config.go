@@ -35,7 +35,7 @@ type Config struct {
 	// CloudFiles is whether files that are only in the cloud are fetched and backed up.
 	// It is left out when false, so that it does not change older fingerprints.
 	CloudFiles bool `json:",omitempty"`
-	Threads    int  // how much is done at a time
+	Threads    int  `json:",omitempty"` // how much is done at a time
 	Retention  Retention
 	Folders    []Folder
 	Alert      Alert
@@ -260,7 +260,11 @@ func explain(err error) error {
 // Fingerprint returns a hash that differs between configurations that mean something
 // else, but not when only the text of the file does.
 func (c *Config) Fingerprint() string {
-	b, err := json.Marshal(c)
+	same := *c
+	if same.Threads == defaultThreads {
+		same.Threads = 0 // left out, as in fingerprints from before there was such a setting
+	}
+	b, err := json.Marshal(same)
 	if err != nil {
 		panic(err) // it has only text and numbers
 	}

@@ -334,6 +334,15 @@ func TestThreads(t *testing.T) {
 			t.Errorf("%q for the other system: %v\n%s", setting, err, b)
 		}
 	}
+	without, four, two := mustParse(t, text, home), mustParse(t, text+"threads: 4", home), mustParse(t, text+"threads: 2", home)
+	if without.Fingerprint() != four.Fingerprint() || four.Fingerprint() == two.Fingerprint() {
+		t.Error("the fingerprint does not follow the meaning")
+	}
+	old := *without
+	old.Threads = 0
+	if old.Fingerprint() != without.Fingerprint() {
+		t.Error("the default changes older fingerprints")
+	}
 	for _, setting := range []string{"threads: 0", "threads: -1", "threads: 65", "threads: many"} {
 		if _, err := Parse([]byte(text+setting), home); err == nil {
 			t.Errorf("%q was accepted", setting)
