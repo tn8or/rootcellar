@@ -8,10 +8,14 @@ import (
 
 	"github.com/tn8or/rootcellar/internal/alert"
 	"github.com/tn8or/rootcellar/internal/progress"
+	"github.com/tn8or/rootcellar/internal/restic"
 	"github.com/tn8or/rootcellar/internal/state"
 )
 
 const timeFormat = "2 January 2006 at 15:04"
+
+const cloudNote = `Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are
+not in the backups. To include one, tell that program to keep it on this computer.`
 
 func (c *call) status() error {
 	s, err := c.loadSetUp()
@@ -49,6 +53,10 @@ func (c *call) status() error {
 			}
 		}
 		c.sayIssues(issues, f.Path, runs)
+	}
+
+	if restic.SkipsCloudFiles {
+		c.say("\n%s", cloudNote)
 	}
 
 	c.say("\nThe backup storage: %s\n  Last check for damage: %s\n  Last removal of old backups: %s",

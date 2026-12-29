@@ -77,7 +77,10 @@ func TestConfigForOtherSystem(t *testing.T) {
 			"~/Library/Group Containers/*/Library/Caches", "~/.Trash", "~/.cache", ".DS_Store",
 		}},
 		{"darwin", "windows", "# Made for Windows from a setup that was made on macOS.", []string{
-			"~/AppData/Local/Temp", "~/AppData/Local/Microsoft/Windows/INetCache",
+			"~/.cache", "~/AppData/Local/Temp", "~/AppData/Local/CrashDumps", "~/AppData/Local/D3DSCache",
+			"~/AppData/Local/NVIDIA/DXCache", "~/AppData/Local/npm-cache", "~/AppData/Local/pip/cache", "~/AppData/Local/uv/cache",
+			"~/AppData/Local/Packages/*/AC/INetCache", "~/AppData/Local/Packages/*/TempState",
+			"~/AppData/Local/Microsoft/Windows/INetCache",
 			"~/AppData/Local/Microsoft/Windows/WebCache",
 			"~/AppData/Local/*/User Data/*/Cache", "~/AppData/Local/*/*/User Data/*/Cache",
 			"~/AppData/Local/Microsoft/Windows/Explorer", "~/AppData/Local/Microsoft/Windows/UsrClass.dat*",

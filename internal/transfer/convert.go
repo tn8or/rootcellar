@@ -24,7 +24,16 @@ var systems = map[string]struct {
 		".DS_Store",
 	}},
 	"windows": {"Windows", []string{
+		"~/.cache",
 		"~/AppData/Local/Temp",
+		"~/AppData/Local/CrashDumps",
+		"~/AppData/Local/D3DSCache",
+		"~/AppData/Local/NVIDIA/DXCache",
+		"~/AppData/Local/npm-cache",
+		"~/AppData/Local/pip/cache",
+		"~/AppData/Local/uv/cache",
+		"~/AppData/Local/Packages/*/AC/INetCache",
+		"~/AppData/Local/Packages/*/TempState",
 		"~/AppData/Local/Microsoft/Windows/INetCache",
 		"~/AppData/Local/Microsoft/Windows/WebCache",
 		"~/AppData/Local/*/User Data/*/Cache", // Chromium, and browsers made from it

@@ -48,8 +48,8 @@ var explanations = map[restic.Kind]explanation{
 	},
 	restic.SourceExcluded: {
 		title:    "the rules leave out everything in {folder}",
-		happened: "The rules for what to leave out match every file, so there is nothing to back up.",
-		todo:     "Change the exclude rules in the configuration, or remove the folder from it.",
+		happened: "The rules for what to leave out match every file, so there is nothing to back up. Files that are only in the cloud, as OneDrive and iCloud can keep them, are left out too.",
+		todo:     "Change the exclude rules in the configuration, or remove the folder from it. If its files are only in the cloud, ask OneDrive or iCloud to always keep them on this computer.",
 	},
 	restic.AuthRejected: {
 		atOnce:   true,

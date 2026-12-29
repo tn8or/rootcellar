@@ -24,6 +24,11 @@ import (
 // NTFS, and APFS as macOS sets it up.
 const ignoreCase = runtime.GOOS == "windows" || runtime.GOOS == "darwin"
 
+// SkipsCloudFiles is set where Backup leaves out files that are only in the cloud, as
+// OneDrive and iCloud can keep them. To read one, the system would have to fetch it,
+// and there may be more of them than the disk has room for.
+const SkipsCloudFiles = runtime.GOOS == "windows" || runtime.GOOS == "darwin"
+
 // Repo is one machine's use of a repository.
 type Repo struct {
 	R       *Runner
@@ -172,6 +177,9 @@ func (r *Repo) Backup(ctx context.Context, folder string, excludes []string) (Ba
 	}
 
 	args := []string{"backup", "--json", "--host=" + r.Machine}
+	if SkipsCloudFiles {
+		args = append(args, "--exclude-cloud-files")
+	}
 	// Not through a file: restic expands $VAR, trims spaces and skips lines
 	// with # there.
 	exclude := "--exclude="
@@ -253,7 +261,11 @@ func whyEmpty(folder string, unreadable []FileError) *Error {
 		return nil
 	}
 	if len(unreadable) == 0 {
-		return notReported(SourceExcluded, "nothing in %s was saved: an exclude rule leaves out everything in the folder, or matches the folder or one above it", folder)
+		cloud := ""
+		if SkipsCloudFiles {
+			cloud = ", or all its files are only in the cloud"
+		}
+		return notReported(SourceExcluded, "nothing in %s was saved: an exclude rule leaves out everything in the folder, or matches the folder or one above it%s", folder, cloud)
 	}
 	first := unreadable[0]
 	if i := slices.IndexFunc(unreadable, func(f FileError) bool { return samePath(f.Path, folder) }); i >= 0 {

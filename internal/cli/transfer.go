@@ -593,6 +593,9 @@ func (s *session) sayImported(converted bool) {
 	if converted {
 		s.say("\nThe setup was made on another system than this one, so the folders and exclude rules\nthat were chosen there cannot be used. The whole home folder is backed up instead,\nwithout caches and files that are always locked.")
 	}
+	if restic.SkipsCloudFiles {
+		s.say("\n%s", cloudNote)
+	}
 	if missing != nil {
 		s.say("\nWarning: these do not exist on this computer, so they cannot be backed up yet:\n\n  %s\n\nMake them, or change the configuration.", strings.Join(missing, "\n  "))
 	}

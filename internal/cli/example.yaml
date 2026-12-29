@@ -7,7 +7,8 @@
 #target: /Volumes/Backup disk/rootcellar
 #target: \\server\share\rootcellar
 
-# What to back up, and how often. ~ is your home folder.
+# What to back up, and how often. ~ is your home folder. Files that are only in the
+# cloud, as OneDrive and iCloud can keep them, are not backed up.
 folders:
   - path: ~/Documents
     every: 4h
