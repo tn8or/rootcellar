@@ -7,7 +7,8 @@
 #target: /Volumes/Backup disk/rootcellar
 #target: \\server\share\rootcellar
 
-# What to back up, and how often. ~ is your home folder.
+# What to back up, and how often. ~ is your home folder, and
+# "path: ~" takes all of it.
 folders:
   - path: ~/Documents
     every: 4h
@@ -15,13 +16,8 @@ folders:
     every: 24h
     exclude: ["*.lrdata"] # only in this folder
 
-# What to leave out in every folder.
-exclude: [node_modules, .DS_Store, Thumbs.db, "*.tmp"]
-
-# OneDrive, iCloud and Dropbox can show files that are only in the cloud. true fetches
-# and backs up all of them, which can take much time and fill the disk.
-cloud_files: false
-
+{{exclude}}
+{{cloud_files}}
 # Keep every backup for this long, and one a month for so many months after that.
 retention:
   keep_all: 90d

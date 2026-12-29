@@ -585,13 +585,14 @@ func (s *session) sayImported(converted bool) {
 	var missing []string
 	for _, f := range s.cfg.Folders {
 		s.say("  %s", f.Path)
+		s.sayOwnFiles(f.Path)
 		if _, err := os.Stat(f.Path); errors.Is(err, fs.ErrNotExist) {
 			missing = append(missing, f.Path)
 		}
 	}
 	s.say("\nto\n\n  %s\n\nas this configuration says:\n\n  %s", address(s.cfg.Target), s.dir.Config())
 	if converted {
-		s.say("\nThe setup was made on another system than this one, so the folders and exclude rules\nthat were chosen there cannot be used. The whole home folder is backed up instead,\nwithout caches and files that are always locked.")
+		s.say("\nThe setup was made on another system than this one, so the folders and exclude rules\nthat were chosen there cannot be used. The whole home folder is backed up instead,\nwithout caches and other things that can be made again. The configuration lists them.")
 	}
 	if note := s.cloudNote(); note != "" {
 		s.say("\n%s", note)

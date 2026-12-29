@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -33,7 +34,15 @@ const (
 )
 
 //go:embed example.yaml
-var example []byte
+var exampleText string
+
+// example is the configuration that setup writes when there is none.
+var example = exampleFor(runtime.GOOS)
+
+func exampleFor(system string) []byte {
+	return []byte(strings.NewReplacer("{{exclude}}", config.SuggestedExcludes(system),
+		"{{cloud_files}}", config.CloudFilesSetting(false)).Replace(exampleText))
+}
 
 func (c *call) setup() error {
 	if c.join && c.newRepository {

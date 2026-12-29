@@ -1,0 +1,118 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package config
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+)
+
+// ruleGroup is some exclude rules with what the person who reads them should know.
+type ruleGroup struct {
+	about string // may have several lines
+	rules []string
+}
+
+// suggested has the exclude rules that a new configuration begins with on each system,
+// as in runtime.GOOS. They fit a backup of the whole home folder. The person sees them in
+// the file and can change them, so a rule must be about what can be made or fetched again,
+// or cannot be read.
+var suggested = map[string][]ruleGroup{
+	"darwin": {
+		{"Files that macOS makes, and the trash.", []string{
+			".DS_Store",
+			"~/.Trash",
+			"~/Library/Logs",
+		}},
+		{"Caches. Programs fill them again.", []string{
+			"~/Library/Caches",
+			"~/Library/Containers/*/Data/Library/Caches",
+			"~/Library/Group Containers/*/Library/Caches",
+			"~/Library/Application Support/*/Cache",
+			"Code Cache",
+			"GPUCache",
+			"~/.cache",
+		}},
+		{"What tools for developers can fetch or make again.", slices.Concat(anyDeveloper, []string{
+			"~/.npm/_cacache",
+			"~/Library/Developer/Xcode/DerivedData",
+			"~/Library/Developer/Xcode/iOS DeviceSupport",
+		})},
+		{"Everything in Docker, also its volumes. Remove this if they hold data of yours.", []string{
+			"~/Library/Containers/com.docker.docker/Data/vms",
+		}},
+	},
+	"windows": {
+		{"Files that Windows makes, or always keeps locked.", []string{
+			"Thumbs.db",
+			"~/NTUSER.DAT*",
+			"~/ntuser.ini",
+			"~/AppData/Local/Microsoft/Windows/UsrClass.dat*",
+			"~/AppData/Local/Microsoft/Windows/Explorer",
+			"~/AppData/Local/Temp",
+			"~/AppData/Local/CrashDumps",
+		}},
+		{"Caches. Programs fill them again.", []string{
+			"~/AppData/Local/Microsoft/Windows/INetCache",
+			"~/AppData/Local/Microsoft/Windows/WebCache",
+			"~/AppData/Local/Packages/*/AC/INetCache",
+			"~/AppData/Local/Packages/*/TempState",
+			"~/AppData/Local/*/User Data/*/Cache",
+			"~/AppData/Local/*/*/User Data/*/Cache",
+			"Code Cache",
+			"GPUCache",
+			"~/AppData/Local/D3DSCache",
+			"~/AppData/Local/NVIDIA/DXCache",
+			"~/AppData/Local/*-updater",
+			"~/.cache",
+		}},
+		{"What tools for developers can fetch or make again.", slices.Concat(anyDeveloper, []string{
+			"~/AppData/Local/npm-cache",
+			"~/AppData/Local/pip/cache",
+			"~/AppData/Local/uv/cache",
+			"~/AppData/Local/ms-playwright",
+			"~/.nuget/packages",
+		})},
+		{"Everything in Docker, also its volumes. Remove this if they hold data of yours.\nLinux under WSL is not left out. Its files are in ~/AppData/Local/wsl or Packages.", []string{
+			"~/AppData/Local/Docker/wsl",
+		}},
+	},
+}
+
+var anyDeveloper = []string{
+	"node_modules",
+	"__pycache__",
+	"~/.gradle/caches",
+	"~/.cargo/registry",
+}
+
+// CloudFilesSetting returns the setting cloud_files, as YAML with a comment, for a new
+// configuration.
+func CloudFilesSetting(include bool) string {
+	return fmt.Sprintf(`# OneDrive, iCloud and Dropbox can show files that are only in the cloud. false leaves
+# them out. true fetches and backs up all of them, which can take much time and fill
+# the disk.
+cloud_files: %v
+`, include)
+}
+
+// SuggestedExcludes returns the setting exclude, as YAML with comments, for a new
+// configuration on system.
+func SuggestedExcludes(system string) string {
+	groups, ok := suggested[system]
+	if !ok {
+		groups = []ruleGroup{{"What can be fetched or made again.", append([]string{"~/.cache"}, anyDeveloper...)}}
+	}
+	var b strings.Builder
+	b.WriteString("# What to leave out in every folder. These are suggestions, so change them as you like.\n# ~ is your home folder, and a name without / counts everywhere.\n# Nothing else is left out, but the folder with Rootcellar's own files, as it holds\n# the keys.\nexclude:\n")
+	for _, g := range groups {
+		for line := range strings.SplitSeq(g.about, "\n") {
+			fmt.Fprintf(&b, "  # %s\n", line)
+		}
+		for _, rule := range g.rules {
+			fmt.Fprintf(&b, "  - '%s'\n", strings.ReplaceAll(rule, "'", "''"))
+		}
+	}
+	return b.String()
+}

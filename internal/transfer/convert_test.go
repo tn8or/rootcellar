@@ -68,25 +68,9 @@ func TestConfigForSameSystem(t *testing.T) {
 }
 
 func TestConfigForOtherSystem(t *testing.T) {
-	for _, tt := range []struct {
-		from, to, comment string
-		exclude           []string
-	}{
-		{"windows", "darwin", "# Made for macOS from a setup that was made on Windows.", []string{
-			"~/Library/Caches", "~/Library/Logs", "~/Library/Containers/*/Data/Library/Caches",
-			"~/Library/Group Containers/*/Library/Caches", "~/.Trash", "~/.cache", ".DS_Store",
-		}},
-		{"darwin", "windows", "# Made for Windows from a setup that was made on macOS.", []string{
-			"~/.cache", "~/AppData/Local/Temp", "~/AppData/Local/CrashDumps", "~/AppData/Local/*-updater",
-			"~/AppData/Local/ms-playwright", "~/AppData/Local/D3DSCache",
-			"~/AppData/Local/NVIDIA/DXCache", "~/AppData/Local/npm-cache", "~/AppData/Local/pip/cache", "~/AppData/Local/uv/cache",
-			"~/AppData/Local/Packages/*/AC/INetCache", "~/AppData/Local/Packages/*/TempState",
-			"~/AppData/Local/Microsoft/Windows/INetCache",
-			"~/AppData/Local/Microsoft/Windows/WebCache",
-			"~/AppData/Local/*/User Data/*/Cache", "~/AppData/Local/*/*/User Data/*/Cache",
-			"~/AppData/Local/Microsoft/Windows/Explorer", "~/AppData/Local/Microsoft/Windows/UsrClass.dat*",
-			"~/NTUSER.DAT*", "~/ntuser.dat*", "~/ntuser.ini", "Thumbs.db", "Code Cache", "GPUCache",
-		}},
+	for _, tt := range []struct{ from, to, comment, rule string }{
+		{"windows", "darwin", "# Made for macOS from a setup that was made on Windows.", "~/Library/Caches"},
+		{"darwin", "windows", "# Made for Windows from a setup that was made on macOS.", "~/AppData/Local/Temp"},
 	} {
 		t.Run(tt.to, func(t *testing.T) {
 			text, err := ConfigFor(Bundle{System: tt.from, Config: configs[tt.from]}, tt.to)
@@ -97,7 +81,7 @@ func TestConfigForOtherSystem(t *testing.T) {
 			if !strings.HasPrefix(text, tt.comment+"\n") {
 				t.Errorf("it does not start with %q", tt.comment)
 			}
-			for _, old := range []string{"original", "lrdata", "node_modules", "My own"} {
+			for _, old := range []string{"original", "lrdata", "My own"} {
 				if strings.Contains(text, old) {
 					t.Errorf("it still holds %q", old)
 				}
@@ -112,15 +96,11 @@ func TestConfigForOtherSystem(t *testing.T) {
 				got.Folders[0].Every != 90*time.Minute || got.Folders[0].Exclude != nil {
 				t.Errorf("folders %+v, want only the home folder every 90 minutes", got.Folders)
 			}
-			var exclude []string
-			for _, rule := range tt.exclude {
-				if below, ok := strings.CutPrefix(rule, "~/"); ok {
-					rule = filepath.Join(home, below)
-				}
-				exclude = append(exclude, rule)
+			if !strings.HasSuffix(text, "\n"+config.SuggestedExcludes(tt.to)) {
+				t.Error("the suggested rules are not at the end")
 			}
-			if !slices.Equal(got.Exclude, exclude) {
-				t.Errorf("exclude %q, want %q", got.Exclude, exclude)
+			if below := strings.TrimPrefix(tt.rule, "~/"); !slices.Contains(got.Exclude, filepath.Join(home, below)) {
+				t.Errorf("exclude %q, without %s", got.Exclude, tt.rule)
 			}
 			if want := (config.Target{User: "u12345-sub1", Host: "example.com", Port: 23, Path: "back#up"}); got.Target != want {
 				t.Errorf("target %+v, want %+v", got.Target, want)
@@ -167,6 +147,10 @@ func TestWindowsExcludes(t *testing.T) {
 		local + "Microsoft/Edge/User Data/Profile 1/Cache/a":         false,
 		local + "Chromium/User Data/Default/Cache/a":                 false,
 		local + "Microsoft/Windows/WebCache/WebCacheV01.dat":         false,
+		local + "wsl/id/ext4.vhdx":                                   true,
+		local + "Docker/wsl/disk/docker_data.vhdx":                   false,
+		local + "Docker/settings":                                    true,
+		".cache/a":                                                   false,
 	}
 	for name := range files {
 		path := filepath.Join(home, filepath.FromSlash(name))

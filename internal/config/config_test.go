@@ -328,9 +328,13 @@ func TestCloudFiles(t *testing.T) {
 		t.Error("the fingerprint does not follow the meaning")
 	}
 	// It means the same on the other system.
-	b, err := ForHomeFolder([]byte(text+"cloud_files: true\n"), nil)
+	b, err := ForHomeFolder([]byte(text+"cloud_files: true\n"), "windows")
 	if err != nil || !mustParse(t, string(b), t.TempDir()).CloudFiles {
 		t.Errorf("for the other system: %s, %v", b, err)
+	}
+	// Whoever reads the file must see what is left out, also by default.
+	if b, err := ForHomeFolder([]byte(text), "windows"); err != nil || !strings.Contains(string(b), "\ncloud_files: false\n") {
+		t.Errorf("the default is not shown: %s, %v", b, err)
 	}
 }
 
