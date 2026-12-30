@@ -144,7 +144,7 @@ func TestMailPassword(t *testing.T) {
 
 // Without the password, no mail can be sent, although the settings are there.
 func TestNoMailPassword(t *testing.T) {
-	t.Parallel()
+	// Not parallel: "run" sends the log, which all tests share, to its own screen.
 	w := newWorld(t)
 	b, err := os.ReadFile(w.data.Config())
 	if err != nil {
@@ -174,7 +174,7 @@ func TestNoMailPassword(t *testing.T) {
 }
 
 func TestNoMail(t *testing.T) {
-	t.Parallel()
+	// Not parallel: "run" sends the log, which all tests share, to its own screen.
 	w := newWorld(t)
 	b, err := os.ReadFile(w.data.Config())
 	if err != nil {

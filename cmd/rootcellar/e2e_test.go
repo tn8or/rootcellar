@@ -461,7 +461,7 @@ func TestRestoreDuringCleanup(t *testing.T) {
 }
 
 func TestRunStops(t *testing.T) {
-	t.Parallel()
+	// Not parallel: "run" sends the log, which all tests share, to its own screen.
 	w := newWorld(t)
 	w.write(filepath.Join(w.docs, "a"), "a")
 	w.setUp()
