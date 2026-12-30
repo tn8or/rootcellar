@@ -20,3 +20,4 @@ jobs:
           cd "$RUNNER_TEMP"; umask 077; trap 'rm -f k.p8' EXIT
           printf '%s\n' "$KEY" > k.p8
           xcrun notarytool info b9043025-f222-4f1e-9f5b-49e531bfa926 --key k.p8 --key-id "$KEY_ID" --issuer "$ISSUER"
+          xcrun notarytool history --key k.p8 --key-id "$KEY_ID" --issuer "$ISSUER" | head -20
