@@ -42,7 +42,8 @@ var example = exampleFor(runtime.GOOS)
 func exampleFor(system string) []byte {
 	return []byte(strings.NewReplacer("{{exclude}}", config.SuggestedExcludes(system),
 		"{{cloud_files}}", config.CloudFilesSetting(false),
-		"{{threads}}", config.ThreadsSetting(0)).Replace(exampleText))
+		"{{threads}}", config.ThreadsSetting(0),
+		"{{keep_awake}}", config.KeepAwakeSetting(true)).Replace(exampleText))
 }
 
 func (c *call) setup() error {

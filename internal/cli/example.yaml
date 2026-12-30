@@ -19,6 +19,7 @@ folders:
 {{exclude}}
 {{cloud_files}}
 {{threads}}
+{{keep_awake}}
 # Keep every backup for this long, and one a month for so many months after that.
 retention:
   keep_all: 90d

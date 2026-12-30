@@ -40,6 +40,9 @@ type Program struct {
 	Secrets func(dir string, inFolder bool) secrets.Store
 	Restic  func(ctx context.Context, dir string) (path string, err error)
 	Mail    func(cfg config.Alert, password func() (string, error)) alert.Mailer
+	// KeepAwake returns engine.Engine.KeepAwake. It may be nil. failed is called if the
+	// system refuses.
+	KeepAwake func(failed func(error)) func(want bool)
 }
 
 // options are the flags of all commands.

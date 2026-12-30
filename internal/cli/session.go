@@ -257,8 +257,15 @@ func (s *session) alerter() *alert.Alerter {
 func (s *session) engine(repo *restic.Repo) *engine.Engine {
 	alerter := s.alerter()
 	logger := log.New(s.Err, "", log.LstdFlags)
+	var keepAwake func(bool)
+	if s.cfg.KeepAwake && s.KeepAwake != nil {
+		keepAwake = s.KeepAwake(func(err error) {
+			logger.Printf("the computer may go to sleep during a backup, as it cannot be kept awake: %v", err)
+		})
+	}
 	return &engine.Engine{
-		Cfg: s.cfg, State: s.state, StatePath: s.dir.State(), Repo: repo,
+		KeepAwake: keepAwake,
+		Cfg:       s.cfg, State: s.state, StatePath: s.dir.State(), Repo: repo,
 		Now: time.Now, Report: alerter.Report,
 		AfterTick: func(ctx context.Context) {
 			if ctx.Err() != nil {
