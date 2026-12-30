@@ -386,3 +386,25 @@ func TestRunRestoreMissingPath(t *testing.T) {
 	}
 	wantError(t, r.Run(ctx, nil, "restore", "latest:/Connection lost", "--target", t.TempDir(), "--json"), Unknown)
 }
+
+func TestThreads(t *testing.T) {
+	for repo, option := range map[string]string{"/disk/repo": "local.connections=3", "sftp:u@h:repo": "sftp.connections=3"} {
+		r := fakeRunner(t, "args")
+		r.Repo, r.Threads = repo, 3
+		if got := output(t, r, "snapshots"); !strings.Contains(strings.Join(got, "\n"), option) {
+			t.Errorf("%s: %q, without %s", repo, got, option)
+		}
+		if env := r.env(); !slices.Contains(env, "RESTIC_READ_CONCURRENCY=3") {
+			t.Errorf("%s: no RESTIC_READ_CONCURRENCY", repo)
+		}
+	}
+}
+
+// restic must know the options.
+func TestThreadsWithRestic(t *testing.T) {
+	r := newRepo(t)
+	r.R.Threads = 3
+	src := t.TempDir()
+	write(t, src, "a")
+	backup(t, r, src)
+}

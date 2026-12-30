@@ -3,9 +3,13 @@
 package cli
 
 import (
+	"bytes"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/tn8or/rootcellar/internal/datadir"
 	"github.com/tn8or/rootcellar/internal/progress"
 	"github.com/tn8or/rootcellar/internal/restic"
 )
@@ -39,5 +43,19 @@ func TestDuration(t *testing.T) {
 		if got := duration(d); got != want {
 			t.Errorf("%v: got %q, want %q", d, got, want)
 		}
+	}
+}
+
+func TestSayOwnFiles(t *testing.T) {
+	home := t.TempDir()
+	var out bytes.Buffer
+	c := &call{Program: Program{Out: &out}, dir: datadir.Dir(filepath.Join(home, "data"))}
+	c.sayOwnFiles(filepath.Join(home, "other"))
+	if out.Len() > 0 {
+		t.Errorf("said about another folder: %s", &out)
+	}
+	c.sayOwnFiles(home)
+	if !strings.Contains(out.String(), string(c.dir)) {
+		t.Errorf("said %q, without %s", &out, c.dir)
 	}
 }

@@ -46,6 +46,7 @@ func TestParseDesignExample(t *testing.T) {
 			Path: "backup",
 		},
 		Exclude:   []string{"node_modules", ".DS_Store", "*.tmp"},
+		Threads:   4,
 		Retention: Retention{KeepAllDays: 90, KeepMonthly: 12},
 		Folders: []Folder{
 			{Path: filepath.Join(home, "Documents"), Every: 4 * time.Hour},
@@ -314,6 +315,59 @@ func TestLoad(t *testing.T) {
 	}
 	if _, err := Load(path + ".missing"); err == nil {
 		t.Error("no error for a missing file")
+	}
+}
+
+func TestThreads(t *testing.T) {
+	const text = "target: sftp://u@h/b\nfolders: [{path: ~/a}]\n"
+	home := t.TempDir()
+	for setting, want := range map[string]int{"": 4, "threads: 1": 1, "threads: 64": 64} {
+		c, err := Parse([]byte(text+setting), home)
+		if err != nil || c.Threads != want {
+			t.Errorf("%q: %+v, %v, want %d", setting, c, err, want)
+		}
+		b, err := ForHomeFolder([]byte(text+setting), "darwin")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c, err := Parse(b, home); err != nil || c.Threads != want {
+			t.Errorf("%q for the other system: %v\n%s", setting, err, b)
+		}
+	}
+	without, four, two := mustParse(t, text, home), mustParse(t, text+"threads: 4", home), mustParse(t, text+"threads: 2", home)
+	if without.Fingerprint() != four.Fingerprint() || four.Fingerprint() == two.Fingerprint() {
+		t.Error("the fingerprint does not follow the meaning")
+	}
+	old := *without
+	old.Threads = 0
+	if old.Fingerprint() != without.Fingerprint() {
+		t.Error("the default changes older fingerprints")
+	}
+	for _, setting := range []string{"threads: 0", "threads: -1", "threads: 65", "threads: many"} {
+		if _, err := Parse([]byte(text+setting), home); err == nil {
+			t.Errorf("%q was accepted", setting)
+		}
+	}
+}
+
+func TestCloudFiles(t *testing.T) {
+	const text = "target: sftp://u@h/b\nfolders: [{path: ~/a}]\n"
+	home := t.TempDir()
+	without, off, on := mustParse(t, text, home), mustParse(t, text+"cloud_files: false\n", home), mustParse(t, text+"cloud_files: true\n", home)
+	if without.CloudFiles || off.CloudFiles || !on.CloudFiles {
+		t.Errorf("without %v, off %v, on %v", without.CloudFiles, off.CloudFiles, on.CloudFiles)
+	}
+	if without.Fingerprint() != off.Fingerprint() || off.Fingerprint() == on.Fingerprint() {
+		t.Error("the fingerprint does not follow the meaning")
+	}
+	// It means the same on the other system.
+	b, err := ForHomeFolder([]byte(text+"cloud_files: true\n"), "windows")
+	if err != nil || !mustParse(t, string(b), t.TempDir()).CloudFiles {
+		t.Errorf("for the other system: %s, %v", b, err)
+	}
+	// Whoever reads the file must see what is left out, also by default.
+	if b, err := ForHomeFolder([]byte(text), "windows"); err != nil || !strings.Contains(string(b), "\ncloud_files: false\n") {
+		t.Errorf("the default is not shown: %s, %v", b, err)
 	}
 }
 

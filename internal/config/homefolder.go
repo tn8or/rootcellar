@@ -16,12 +16,12 @@ import (
 )
 
 // ForHomeFolder returns the configuration in b with the whole home folder and the rules
-// in exclude instead of its own folders and rules. The home folder is backed up as often
+// from SuggestedExcludes for system instead of its own folders and rules. The home folder is backed up as often
 // as the most frequent of the folders.
 //
 // b may be from another system: its paths are not read, but its target must be a server.
 // The settings for retention and mail are copied, and it is left to Parse to check them.
-func ForHomeFolder(b []byte, exclude []string) ([]byte, error) {
+func ForHomeFolder(b []byte, system string) ([]byte, error) {
 	f, err := decode(b)
 	if err != nil {
 		return nil, err
@@ -44,7 +44,12 @@ func ForHomeFolder(b []byte, exclude []string) ([]byte, error) {
 			shortest, home.Every = every, in.Every
 		}
 	}
-	f.Folders, f.Exclude = []folder{home}, exclude
+	// These are written below, with comments.
+	cloud, threads := f.CloudFiles, defaultThreads
+	if f.Threads != nil {
+		threads = *f.Threads
+	}
+	f.Folders, f.Exclude, f.CloudFiles, f.Threads = []folder{home}, nil, false, nil
 
 	var out bytes.Buffer
 	enc := yaml.NewEncoder(&out)
@@ -52,6 +57,7 @@ func ForHomeFolder(b []byte, exclude []string) ([]byte, error) {
 	if err := errors.Join(enc.Encode(f), enc.Close()); err != nil {
 		return nil, err
 	}
+	out.WriteString("\n" + CloudFilesSetting(cloud) + "\n" + ThreadsSetting(threads) + "\n" + SuggestedExcludes(system))
 	return out.Bytes(), nil
 }
 
