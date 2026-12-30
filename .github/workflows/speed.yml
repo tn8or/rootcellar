@@ -1,0 +1,22 @@
+name: Speed
+on:
+  push:
+    branches: [ROOT-29-measure]
+permissions:
+  contents: read
+jobs:
+  speed:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.27'
+          cache: false
+      - run: |
+          $env:Path = "C:\Windows\System32\OpenSSH;$env:Path"
+          (Get-Command ssh).Source
+          go run .
+        shell: pwsh
+        working-directory: speed
