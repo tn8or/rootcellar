@@ -1,6 +1,6 @@
 # How restic behaves
 
-Tested on 2026-12-27 with restic 0.19.1 on Linux against a local OpenSSH 9.6 SFTP server. A Storage Box, macOS and Windows have not been tested yet.
+Tested on 2026-12-27 with restic 0.19.1 on Linux against a local OpenSSH 9.6 SFTP server. What was tested on real computers and a Storage Box is under [Real computers](#real-computers).
 
 ## Exit codes and errors
 
@@ -67,3 +67,17 @@ The final message can quote a path, so only the reason at its end says what went
 - **Symbolic link as source:** only the link is saved, with exit code 0, also when the path ends in `/`. A link higher up in the path is followed.
 - **Password files:** `key add --new-password-file` trims white space around the password.
 - **Snapshot age without the key:** each snapshot is one file in `snapshots/`, and its modification time is when the snapshot was saved.
+
+## Real computers
+
+Tested from 2026-12-28 to 2026-12-30 with a Mac, a Windows computer and a sub-account of a Hetzner Storage Box, on port 23 with a relative path.
+
+- **Setup:** login with our key, approval of the host key and a new repository worked on the Mac. A setup exported there was imported on Windows and could open the backups.
+- **Restore:** on the Mac, a restored file was identical to the original. On Windows, a folder of 160 files was restored from the first full backup.
+- **Network lost, on the Mac:** a 2.1 GB backup was cut off. `run` tried again by itself and was done about 6 minutes after the failure.
+- **Sleep, on Windows, with the `ssh` of Windows:** 3 minutes did not interrupt a backup. After 44 minutes, restic stopped itself 6 seconds after the computer woke, with exit code 130, because it could not refresh its lock. The next attempt went on with what was sent.
+- **Whole home folder, on Windows:** 95.9 GB and 87,856 files. The attempt that finished took 21 minutes, after others had sent part of it.
+- **Files that cannot be read:** 613 in that backup, as other programs had them open. Those looked at were caches and lock files of a browser. Reading them takes VSS.
+- **Small files, on Windows:** at most 65 files a second, and about 160 after restic was excluded from scanning by Windows Defender. The files may have differed too, so this is no proof.
+
+Not tested: a full quota, a Windows service, VSS, and macOS with and without Full Disk Access.
