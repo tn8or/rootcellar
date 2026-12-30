@@ -59,7 +59,7 @@ func (c *call) status() error {
 		runs := (running || held && holder.Command == "backup") && unfinished(st)
 		if runs {
 			anyRuns = true
-			c.say("  A backup is running since %s.", st.LastAttempt.Local().Format(timeFormat))
+			c.say("%s", runningText(st.LastAttempt, now))
 			if r, ok := progress.Read(c.dir.Progress(), f.Path, st.LastAttempt, now); ok {
 				c.say("%s", progressText(r))
 			}
@@ -131,15 +131,33 @@ func progressText(r progress.Report) string {
 		text = fmt.Sprintf("  Done: %s and %s. Still counting: %s and %s found so far",
 			size(r.BytesDone), count(r.FilesDone, "file"), size(r.TotalBytes), count(r.TotalFiles, "file"))
 	}
-	if r.SpeedKnown && r.Speed == 0 {
+	if r.SpeedKnown && r.Speed == 0 && r.FileSpeed == 0 {
 		text += "\n  Disk read speed: nothing was read in the last minute"
 	} else if r.SpeedKnown {
-		text += fmt.Sprintf("\n  Disk read speed: %s/s", size(r.Speed))
+		text += fmt.Sprintf("\n  Disk read speed: %s/s, %s", size(r.Speed), filesPerSecond(r.FileSpeed))
 	}
 	if left, ok := r.Left(); ok {
 		text += "\n  Time left: about " + duration(left)
 	} else if r.Counted && r.TotalBytes > 0 {
 		text += "\n  Time left: not known yet"
+	}
+	return text
+}
+
+// filesPerSecond has a decimal only where it says something.
+func filesPerSecond(n float64) string {
+	if n < 10 {
+		return fmt.Sprintf("%.1f files/s", n)
+	}
+	return fmt.Sprintf("%.0f files/s", n)
+}
+
+// runningText tells how long a backup has run, on indented lines.
+func runningText(started, now time.Time) string {
+	const format = timeFormat + ":05"
+	text := fmt.Sprintf("  A backup is running since %s\n  Time now: %s", started.Local().Format(format), now.Local().Format(format))
+	if ran := now.Round(0).Sub(started.Round(0)).Round(time.Second); ran >= 0 { // or the clock was set back
+		text += fmt.Sprintf("\n  Running for: %s", ran)
 	}
 	return text
 }

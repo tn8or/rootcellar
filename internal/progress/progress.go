@@ -33,9 +33,10 @@ type Report struct {
 	restic.Progress
 	Counted bool // whether the totals are final
 
-	// Speed is in bytes a second. It is 0 if nothing was done, and only known if
-	// SpeedKnown is set.
+	// Speed is in bytes a second. Both speeds are 0 if nothing was done, and only known
+	// if SpeedKnown is set.
 	Speed      int64
+	FileSpeed  float64 // files a second
 	SpeedKnown bool
 
 	// Worked is how long this attempt has run, without the time asleep.
@@ -55,6 +56,7 @@ func (r Report) Left() (time.Duration, bool) {
 type sample struct {
 	at    time.Time
 	bytes int64
+	files int
 }
 
 // Writer writes the reports to the file at Path. Both fields must be set.
@@ -77,7 +79,7 @@ func (w *Writer) Update(folder string, p restic.Progress) {
 		w.samples = nil
 	}
 	if n := len(w.samples); n == 0 || now.Sub(w.samples[n-1].at) >= time.Second {
-		w.samples = append(w.samples, sample{now, p.BytesDone})
+		w.samples = append(w.samples, sample{now, p.BytesDone, p.FilesDone})
 	}
 	for len(w.samples) > 1 && now.Sub(w.samples[1].at) >= speedOver {
 		w.samples = w.samples[1:]
@@ -95,6 +97,7 @@ func (w *Writer) Update(folder string, p restic.Progress) {
 	w.last = Report{Folder: folder, At: now, Progress: p, Counted: counted, Worked: worked}
 	if over := now.Sub(w.samples[0].at); over >= leastSpeedOver {
 		w.last.Speed = int64(float64(p.BytesDone-w.samples[0].bytes) / over.Seconds())
+		w.last.FileSpeed = float64(p.FilesDone-w.samples[0].files) / over.Seconds()
 		w.last.SpeedKnown = true
 	}
 	if since := now.Sub(w.written); !restarted && since >= 0 && since < writeEvery {

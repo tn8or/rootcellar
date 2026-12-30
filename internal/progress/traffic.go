@@ -36,7 +36,7 @@ func (w *TrafficWriter) Update(now time.Time, bytes int64, connections int) {
 	if n := len(w.samples); n > 0 && (now.Before(w.samples[n-1].at) || now.Sub(w.samples[n-1].at) > longestGap) {
 		w.samples = nil // the clock was changed, or the computer was asleep
 	}
-	w.samples = append(w.samples, sample{now, bytes})
+	w.samples = append(w.samples, sample{at: now, bytes: bytes})
 	for len(w.samples) > 1 && now.Sub(w.samples[1].at) >= speedOver {
 		w.samples = w.samples[1:]
 	}

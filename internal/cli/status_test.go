@@ -23,7 +23,7 @@ func TestProgressText(t *testing.T) {
 	)
 	for want, r := range map[string]progress.Report{
 		"  Done: 25.0 GB and 1200 files. Still counting: 100.0 GB and 5000 files found so far":      {Progress: p, Worked: time.Hour},
-		done + "  Disk read speed: 10.0 MB/s\n  Time left: about 3 hours":                           {Progress: p, Counted: true, Speed: 10e6, SpeedKnown: true, Worked: time.Hour},
+		done + "  Disk read speed: 10.0 MB/s, 43 files/s\n  Time left: about 3 hours":               {Progress: p, Counted: true, Speed: 10e6, FileSpeed: 42.7, SpeedKnown: true, Worked: time.Hour},
 		done + "  Time left: not known yet":                                                         {Progress: p, Counted: true}, // from an older version
 		done + "  Disk read speed: nothing was read in the last minute\n  Time left: about 3 hours": {Progress: p, Counted: true, SpeedKnown: true, Worked: time.Hour},
 		"  Done: 0.0 kB of 0.0 kB, and 0 of 1 file (100%)":                                          {Progress: restic.Progress{TotalFiles: 1}, Counted: true},
@@ -32,6 +32,17 @@ func TestProgressText(t *testing.T) {
 		if got := progressText(r); got != want {
 			t.Errorf("got\n%s\nwant\n%s", got, want)
 		}
+	}
+}
+
+func TestRunningText(t *testing.T) {
+	started := time.Date(2026, 12, 30, 17, 49, 3, 0, time.Local)
+	want := "  A backup is running since 30 December 2026 at 17:49:03\n  Time now: 30 December 2026 at 19:05:38\n  Running for: 1h16m35s"
+	if got := runningText(started, started.Add(76*time.Minute+35*time.Second)); got != want {
+		t.Errorf("got\n%s\nwant\n%s", got, want)
+	}
+	if got := runningText(started, started.Add(-time.Minute)); strings.Contains(got, "Running for") {
+		t.Errorf("with the clock set back:\n%s", got)
 	}
 }
 
