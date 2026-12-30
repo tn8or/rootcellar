@@ -47,6 +47,7 @@ func TestParseDesignExample(t *testing.T) {
 		},
 		Exclude:   []string{"node_modules", ".DS_Store", "*.tmp"},
 		Threads:   4,
+		KeepAwake: true,
 		Retention: Retention{KeepAllDays: 90, KeepMonthly: 12},
 		Folders: []Folder{
 			{Path: filepath.Join(home, "Documents"), Every: 4 * time.Hour},
@@ -368,6 +369,28 @@ func TestCloudFiles(t *testing.T) {
 	// Whoever reads the file must see what is left out, also by default.
 	if b, err := ForHomeFolder([]byte(text), "windows"); err != nil || !strings.Contains(string(b), "\ncloud_files: false\n") {
 		t.Errorf("the default is not shown: %s, %v", b, err)
+	}
+}
+
+func TestKeepAwake(t *testing.T) {
+	const text = "target: sftp://u@h/b\nfolders: [{path: ~/a}]\n"
+	home := t.TempDir()
+	without, off, on := mustParse(t, text, home), mustParse(t, text+"keep_awake: false\n", home), mustParse(t, text+"keep_awake: true\n", home)
+	if !without.KeepAwake || off.KeepAwake || !on.KeepAwake {
+		t.Errorf("without %v, off %v, on %v", without.KeepAwake, off.KeepAwake, on.KeepAwake)
+	}
+	if without.Fingerprint() != on.Fingerprint() || off.Fingerprint() == on.Fingerprint() {
+		t.Error("the fingerprint does not follow the meaning")
+	}
+	// From before there was such a setting.
+	if got := (&Config{KeepAwake: true}).Fingerprint(); got != "58db691b1c775b077607656be5ab9a8d590f7dbeb41756d8d39c50d3c3b635ac" {
+		t.Errorf("the default changes older fingerprints: %s", got)
+	}
+	for setting, want := range map[string]bool{"": true, "keep_awake: false\n": false} {
+		b, err := ForHomeFolder([]byte(text+setting), "windows")
+		if err != nil || mustParse(t, string(b), t.TempDir()).KeepAwake != want || !strings.Contains(string(b), "\nkeep_awake: ") {
+			t.Errorf("for the other system, %q: %s, %v", setting, b, err)
+		}
 	}
 }
 

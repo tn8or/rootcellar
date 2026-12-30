@@ -109,6 +109,15 @@ threads: %d
 `, threads)
 }
 
+// KeepAwakeSetting returns the setting keep_awake, as YAML with a comment, for a new
+// configuration.
+func KeepAwakeSetting(keep bool) string {
+	return fmt.Sprintf(`# true keeps the computer from going to sleep by itself during a backup, while it is
+# plugged in. You can still put it to sleep, or close the lid.
+keep_awake: %v
+`, keep)
+}
+
 // SuggestedExcludes returns the setting exclude, as YAML with comments, for a new
 // configuration on system.
 func SuggestedExcludes(system string) string {

@@ -36,9 +36,12 @@ type Config struct {
 	// It is left out when false, so that it does not change older fingerprints.
 	CloudFiles bool `json:",omitempty"`
 	Threads    int  `json:",omitempty"` // how much is done at a time
-	Retention  Retention
-	Folders    []Folder
-	Alert      Alert
+	// KeepAwake is whether the computer is kept from going to sleep by itself while a
+	// backup runs on mains power.
+	KeepAwake bool `json:",omitempty"`
+	Retention Retention
+	Folders   []Folder
+	Alert     Alert
 }
 
 // Target is where the backups go. Host == "" means a local or network path.
@@ -86,6 +89,7 @@ type file struct {
 	Exclude    []string `yaml:"exclude,omitempty"`
 	CloudFiles bool     `yaml:"cloud_files,omitempty"`
 	Threads    *int     `yaml:"threads,omitempty"`
+	KeepAwake  *bool    `yaml:"keep_awake,omitempty"`
 	Retention  struct {
 		KeepAll     string `yaml:"keep_all,omitempty"`
 		KeepMonthly *int   `yaml:"keep_monthly,omitempty"`
@@ -139,6 +143,7 @@ func Parse(b []byte, home string) (*Config, error) {
 	c := &Config{
 		Exclude:    expandAll(f.Exclude, home),
 		CloudFiles: f.CloudFiles,
+		KeepAwake:  f.KeepAwake == nil || *f.KeepAwake,
 		Alert: Alert{
 			MailTo:   f.Alert.MailTo,
 			MailFrom: f.Alert.MailFrom,
@@ -264,6 +269,8 @@ func (c *Config) Fingerprint() string {
 	if same.Threads == defaultThreads {
 		same.Threads = 0 // left out, as in fingerprints from before there was such a setting
 	}
+	// The same goes for this one, which is only in the fingerprint when it is off.
+	same.KeepAwake = !c.KeepAwake
 	b, err := json.Marshal(same)
 	if err != nil {
 		panic(err) // it has only text and numbers

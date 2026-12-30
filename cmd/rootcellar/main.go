@@ -11,6 +11,7 @@ import (
 	"syscall"
 
 	"github.com/tn8or/rootcellar/internal/alert"
+	"github.com/tn8or/rootcellar/internal/awake"
 	"github.com/tn8or/rootcellar/internal/bundle"
 	"github.com/tn8or/rootcellar/internal/cli"
 	"github.com/tn8or/rootcellar/internal/config"
@@ -30,6 +31,11 @@ func newProgram() cli.Program {
 		Restic:  bundle.Ensure,
 		Mail: func(cfg config.Alert, password func() (string, error)) alert.Mailer {
 			return alert.SMTP{Cfg: cfg, Password: password}
+		},
+		KeepAwake: func(failed func(error)) func(bool) {
+			k := awake.New()
+			k.Failed = failed
+			return k.Set
 		},
 	}
 }

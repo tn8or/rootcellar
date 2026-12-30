@@ -98,7 +98,7 @@ type Event struct {
 	Solved  bool // Kind and Text are not set
 }
 
-// Engine runs everything for one machine. All fields but AfterTick and Done must be set.
+// Engine runs everything for one machine. All fields but AfterTick, KeepAwake and Done must be set.
 // Only one of its methods may run at a time, but AfterTick and Done may call
 // BackUpSoon and ResumeCleanup.
 type Engine struct {
@@ -112,6 +112,10 @@ type Engine struct {
 	// AfterTick is called after each Tick in Run, and every minute while restic
 	// works. It must save the state itself if it changes it.
 	AfterTick func(ctx context.Context)
+
+	// KeepAwake, if set, is told whether the computer should stay awake: every minute
+	// while restic works, and for a while after a backup was cut off.
+	KeepAwake func(want bool)
 
 	// Done is called after each backup, unless ctx ended it.
 	Done func(f config.Folder, result restic.BackupResult, err error)
@@ -173,6 +177,7 @@ func (e *Engine) Due(now time.Time) []config.Folder {
 
 // Run does a Tick at once and then every minute, until ctx ends.
 func (e *Engine) Run(ctx context.Context) error {
+	defer e.keepAwake(false)
 	for ctx.Err() == nil {
 		started := e.now()
 		e.hurry = false
@@ -184,6 +189,7 @@ func (e *Engine) Run(ctx context.Context) error {
 		if e.AfterTick != nil {
 			e.AfterTick(ctx)
 		}
+		e.keepAwake(e.soonAgain())
 		for {
 			select {
 			case <-ctx.Done():
@@ -196,6 +202,22 @@ func (e *Engine) Run(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+func (e *Engine) keepAwake(want bool) {
+	if e.KeepAwake != nil {
+		e.KeepAwake(want)
+	}
+}
+
+// soonAgain tells whether a backup that was cut off is about to be tried again. A computer
+// that nobody uses could go to sleep before that. It gives up after a few attempts, which
+// is about half an hour, as the target may be gone for long.
+func (e *Engine) soonAgain() bool {
+	return slices.ContainsFunc(e.Cfg.Folders, func(f config.Folder) bool {
+		n := e.State.Folders[f.Path].Failures.Offline
+		return n > 0 && n <= len(retryAfter)
+	})
 }
 
 // Tick does one pass: the backups that are due, then cleanup and check, then a
@@ -218,6 +240,7 @@ func (e *Engine) BackUp(ctx context.Context, folders []config.Folder) error {
 	if err != nil {
 		return err
 	}
+	defer e.keepAwake(false)
 	for _, f := range folders {
 		if !p.backup(ctx, f) {
 			break
@@ -242,6 +265,7 @@ func (e *Engine) CheckNow(ctx context.Context, all bool) error {
 	if err != nil {
 		return err
 	}
+	defer e.keepAwake(false)
 	for _, m := range p.maintenance() {
 		if m.Name != CheckJob {
 			continue
@@ -392,6 +416,7 @@ func (e *Engine) countHeld(now time.Time) {
 func (p *pass) wait(ctx context.Context, run func() error) error {
 	done := make(chan error, 1)
 	target := p.Cfg.Target
+	p.keepAwake(true)
 	go func() { done <- BlameTarget(target, run()) }()
 	for {
 		select {
@@ -399,6 +424,7 @@ func (p *pass) wait(ctx context.Context, run func() error) error {
 			return err
 		case <-time.After(tickEvery):
 		}
+		p.keepAwake(true)
 		p.countRunning()
 		p.countHeld(p.now())
 		p.save()
