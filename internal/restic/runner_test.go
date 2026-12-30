@@ -388,9 +388,9 @@ func TestRunRestoreMissingPath(t *testing.T) {
 }
 
 func TestThreads(t *testing.T) {
-	for repo, option := range map[string]string{"/disk/repo": "local.connections=3", "sftp:u@h:repo": "sftp.connections=3"} {
+	for repo, option := range map[string]string{"/disk/repo": "local.connections=3", "sftp:u@h:repo": "sftp.connections=5"} {
 		r := fakeRunner(t, "args")
-		r.Repo, r.Threads = repo, 3
+		r.Repo, r.Threads, r.Connections = repo, 3, 5
 		if got := output(t, r, "snapshots"); !strings.Contains(strings.Join(got, "\n"), option) {
 			t.Errorf("%s: %q, without %s", repo, got, option)
 		}

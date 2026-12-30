@@ -16,6 +16,8 @@ import (
 	"github.com/tn8or/rootcellar/internal/cli"
 	"github.com/tn8or/rootcellar/internal/config"
 	"github.com/tn8or/rootcellar/internal/secrets"
+	"github.com/tn8or/rootcellar/internal/sftplink"
+	"github.com/tn8or/rootcellar/internal/sshconf"
 )
 
 func main() { os.Exit(start(newProgram(), os.Args[1:])) }
@@ -50,6 +52,9 @@ func secretStore(dir string, inFolder bool) secrets.Store {
 // start runs the program until it is done or asked to stop. A second signal ends it
 // at once.
 func start(p cli.Program, args []string) int {
+	if len(args) > 0 && args[0] == sshconf.LinkCommand { // restic starts this, not a person
+		return sftplink.Main(args[1:], os.Stdin, os.Stdout)
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	context.AfterFunc(ctx, stop)
 	return p.Main(ctx, args)

@@ -43,6 +43,7 @@ func exampleFor(system string) []byte {
 	return []byte(strings.NewReplacer("{{exclude}}", config.SuggestedExcludes(system),
 		"{{cloud_files}}", config.CloudFilesSetting(false),
 		"{{threads}}", config.ThreadsSetting(0),
+		"{{connections}}", config.ConnectionsSetting(0),
 		"{{keep_awake}}", config.KeepAwakeSetting(true)).Replace(exampleText))
 }
 
@@ -384,7 +385,7 @@ func (c *call) trustServer() error {
 	if err := s.ssh.Pin(t.Host, t.Port, key); err != nil {
 		return err
 	}
-	if err := s.ssh.WriteConfig(t); err != nil {
+	if err := s.ssh.Check(t); err != nil {
 		return err
 	}
 	c.say("The new key is trusted. The next backup uses it.")

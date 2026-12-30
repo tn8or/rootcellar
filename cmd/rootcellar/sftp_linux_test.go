@@ -45,7 +45,7 @@ func TestEndToEndSFTP(t *testing.T) {
 	w.want(0, words("setup"), fingerprint, "rejects the login", "Setup is done")
 
 	w.want(0, words("backup"), "1 new")
-	shared := filepath.Join(w.data.SSH(), "ssh_config")
+	shared := filepath.Join(w.data.SSH(), "ssh.log")
 	w.write(shared, "what the running copy uses")
 	w.want(0, []string{"restore", "latest", file, "--to", filepath.Join(w.dir, "restored")})
 	w.wantFile(filepath.Join(w.dir, "restored", "a"), "a")

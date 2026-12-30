@@ -36,8 +36,9 @@ type session struct {
 	state   *state.State
 	secrets secrets.Store
 	ssh     sshconf.Files
-	version string // the fingerprint of cfg as it is in the file
-	bin     string // restic, after prepare
+	version string   // the fingerprint of cfg as it is in the file
+	bin     string   // restic, after prepare
+	sftp    []string // restic's options to connect, after prepare
 }
 
 // lock makes this copy of the program the only one that changes anything.
@@ -142,7 +143,7 @@ func leaveOut(cfg *config.Config, own string) error {
 	return nil
 }
 
-// prepare gets restic and the files for ssh ready.
+// prepare gets restic and what it needs to connect ready.
 func (s *session) prepare() (err error) {
 	if s.cfg.Target.Host != "" {
 		t := s.cfg.Target
@@ -151,7 +152,14 @@ func (s *session) prepare() (err error) {
 		} else if key == nil {
 			return fmt.Errorf(`the server %s is new and not approved yet. Run "rootcellar setup"`, t.Host)
 		}
-		if err := s.ssh.WriteConfig(t); err != nil {
+		if err := s.ssh.Check(t); err != nil {
+			return err
+		}
+		program, err := os.Executable()
+		if err != nil {
+			return err
+		}
+		if s.sftp, err = s.ssh.ResticArgs(program, t, s.cfg.Connections); err != nil {
 			return err
 		}
 	}
@@ -161,9 +169,9 @@ func (s *session) prepare() (err error) {
 
 // repo returns the repository, opened with a password.
 func (s *session) repo(password string) *restic.Repo {
-	r := &restic.Runner{Bin: s.bin, Repo: sshconf.RepoURL(s.cfg.Target), Password: password, CacheDir: s.dir.Cache(), Threads: s.cfg.Threads}
+	r := &restic.Runner{Bin: s.bin, Repo: sshconf.RepoURL(s.cfg.Target), Password: password, CacheDir: s.dir.Cache(), Threads: s.cfg.Threads, Connections: s.cfg.Connections}
 	if s.cfg.Target.Host != "" {
-		r.SFTPArgs, r.SSHLog = s.ssh.ResticArgs(), s.ssh.LogPath()
+		r.SFTPArgs, r.SSHLog = s.sftp, s.ssh.LogPath()
 	}
 	return &restic.Repo{R: r, Machine: s.state.MachineID, CloudFiles: s.cfg.CloudFiles}
 }

@@ -25,7 +25,7 @@ A Go service runs everything and calls restic.
 - Each machine has its own sub-account and its own repository. A compromised machine cannot touch the others' backups, but identical files on two machines take up space twice.
 - The server's host key is approved during setup and then pinned.
 - On Windows, network targets are written as `\\server\share`, as the service cannot see the user's drive letters.
-- **Changed:** the SSH private key is a file only the user (macOS) or the service (Windows) can read. `ssh` needs a file, so the key cannot live only in Keychain. On macOS, a key file that others can read is made private again, as `ssh` would refuse it.
+- **Changed:** the SSH private key is a file only the user (macOS) or the service (Windows) can read. On macOS, a key file that others can read is made private again.
 
 ## Backup, excludes and retention
 
@@ -45,7 +45,9 @@ alert: { no_success_for: 3d, mail_to: me@example.com, smtp_host: mail.example.co
 ```
 
 - **Excludes:** global and local rules are added together. The UI shows what a rule leaves out before it is saved. A rule cannot start with `!`, and one that leaves out everything in a folder makes its backup fail. An invalid pattern or an unknown setting is refused when the config is read, with its name.
-- **Threads:** `threads`, 4 by default, is how many files restic reads, transfers it makes and processor cores it uses at a time. The transfers share one SSH connection, so a server that limits connections is not a problem.
+- **Threads:** `threads`, 4 by default, is how many files restic reads and processor cores it uses at a time.
+- **Connections:** `connections`, 4 by default and 10 at most, is how many SSH connections the transfers are spread over. It is about the server and the line, where `threads` is about this computer. One connection has a fixed amount of data under way, so a long delay limits it, and several do not share that limit. A Hetzner Storage Box allows 10 connections for all its sub-accounts together.
+- **Our own SSH client:** restic starts Rootcellar itself (`sftp-link`, which no person needs) in place of `ssh`, as the `ssh` of Windows is slow; see [restic-behaviour.md](restic-behaviour.md). It speaks SFTP with restic and gives each file to the connection with the fewest open files. It opens one connection at first, another when all have a file open, and closes them when restic ends. If one is lost, or cannot be opened, the others go on, restic sends again what failed, and a new one may be tried after 5 minutes. When the last one is lost, restic stops, and the engine tries again as after any lost connection. `ssh.log` in the data folder tells how many there were.
 - **Suggested excludes:** a new configuration, from `setup` or from an import from the other system, begins with a list for its system in `internal/config/suggested.go`: caches, files that are always locked, what developer tools can fetch again, and Docker. The list is in the file with comments, so the user can change it.
 - **Nothing is left out in secret:** what is not backed up must follow from what the user sees in the configuration. The one exception is the folder with Rootcellar's own files, which holds the keys. The configuration and `status` say so, and files that cannot be read are listed in `status`. The app must show the same.
 - **Files that are only in the cloud:** OneDrive, iCloud and Dropbox can show files that are not on the disk. Reading one makes the system fetch it, and all of them together can be several times larger than what is on the disk. So they are left out on Windows and macOS, and `status` and import say so. `cloud_files: true` includes them. It is one setting for all such services and folders, as restic cannot tell them apart, and the app shows it as a switch.
@@ -127,7 +129,7 @@ Mail goes through ordinary SMTP with a separate account. If it cannot be sent, o
 ## To be tested
 
 - [x] Can a sub-account delete the box's snapshots? No.
-- [x] How many connections does a backup use? One `ssh` process per restic process in a local test. The engine runs one restic process at a time.
+- [x] How many connections does a backup use? One at first and up to `connections`, for each restic process. The engine runs one restic process at a time.
 - [ ] Can the separate check read every machine's folder without the main account?
 - [ ] Does restic work over SFTP with an SSH key from a Windows service?
 - [ ] Can restic read protected folders on macOS when the service has Full Disk Access?

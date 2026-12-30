@@ -103,10 +103,23 @@ func ThreadsSetting(threads int) string {
 	if threads == 0 {
 		threads = defaultThreads
 	}
-	return fmt.Sprintf(`# How many files are read, transfers made and processor cores used at a time. Less is
-# gentler on the computer, and more can be faster.
+	return fmt.Sprintf(`# How many files are read and processor cores used at a time. Less is gentler on the
+# computer, and more can be faster.
 threads: %d
 `, threads)
+}
+
+// ConnectionsSetting returns the setting connections, as YAML with a comment, for a new
+// configuration. 0 means the default.
+func ConnectionsSetting(connections int) string {
+	if connections == 0 {
+		connections = defaultConnections
+	}
+	return fmt.Sprintf(`# The most connections to a server at a time, from 1 to %d. More can be faster on a
+# fast line. A server may limit them: a Hetzner Storage Box allows 10, for all computers
+# that use it together.
+connections: %d
+`, mostConnections, connections)
 }
 
 // KeepAwakeSetting returns the setting keep_awake, as YAML with a comment, for a new

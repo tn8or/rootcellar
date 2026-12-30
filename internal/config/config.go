@@ -35,7 +35,9 @@ type Config struct {
 	// CloudFiles is whether files that are only in the cloud are fetched and backed up.
 	// It is left out when false, so that it does not change older fingerprints.
 	CloudFiles bool `json:",omitempty"`
-	Threads    int  `json:",omitempty"` // how much is done at a time
+	Threads    int  `json:",omitempty"` // how much this computer does at a time
+	// Connections is the most connections to a server at a time.
+	Connections int `json:",omitempty"`
 	// KeepAwake is whether the computer is kept from going to sleep by itself while a
 	// backup runs on mains power.
 	KeepAwake bool `json:",omitempty"`
@@ -81,16 +83,19 @@ const (
 	defaultSFTPPort     = 22
 	defaultThreads      = 4
 	mostThreads         = 64
+	defaultConnections  = 4
+	mostConnections     = 10 // what a Hetzner Storage Box allows, for all its sub-accounts together
 )
 
 // file is the layout of the YAML file, before validation.
 type file struct {
-	Target     string   `yaml:"target"`
-	Exclude    []string `yaml:"exclude,omitempty"`
-	CloudFiles bool     `yaml:"cloud_files,omitempty"`
-	Threads    *int     `yaml:"threads,omitempty"`
-	KeepAwake  *bool    `yaml:"keep_awake,omitempty"`
-	Retention  struct {
+	Target      string   `yaml:"target"`
+	Exclude     []string `yaml:"exclude,omitempty"`
+	CloudFiles  bool     `yaml:"cloud_files,omitempty"`
+	Threads     *int     `yaml:"threads,omitempty"`
+	Connections *int     `yaml:"connections,omitempty"`
+	KeepAwake   *bool    `yaml:"keep_awake,omitempty"`
+	Retention   struct {
 		KeepAll     string `yaml:"keep_all,omitempty"`
 		KeepMonthly *int   `yaml:"keep_monthly,omitempty"`
 	} `yaml:"retention,omitempty"`
@@ -181,6 +186,13 @@ func Parse(b []byte, home string) (*Config, error) {
 		}
 		c.Threads = *n
 	}
+	c.Connections = defaultConnections
+	if n := f.Connections; n != nil {
+		if *n < 1 || *n > mostConnections {
+			return nil, fmt.Errorf("connections: must be from 1 to %d", mostConnections)
+		}
+		c.Connections = *n
+	}
 
 	if len(f.Folders) == 0 {
 		return nil, errors.New("folders: at least one folder is needed")
@@ -269,6 +281,9 @@ func (c *Config) Fingerprint() string {
 	if same.Threads == defaultThreads {
 		same.Threads = 0 // left out, as in fingerprints from before there was such a setting
 	}
+	if same.Connections == defaultConnections {
+		same.Connections = 0
+	}
 	// The same goes for this one, which is only in the fingerprint when it is off.
 	same.KeepAwake = !c.KeepAwake
 	b, err := json.Marshal(same)
@@ -340,7 +355,7 @@ func parseTarget(s, home string) (Target, error) {
 	if t.User == "" || t.Host == "" || t.Path == "" {
 		return Target{}, errors.New("needs a user, a host and a path: sftp://user@host/path")
 	}
-	// The user and host are written to ssh_config.
+	// The user and host become arguments of a program.
 	if !safeForSSHConfig(t.User) || !safeForSSHConfig(t.Host) {
 		return Target{}, errors.New(`user and host must not hold spaces, quotes or control characters, or start with "-"`)
 	}

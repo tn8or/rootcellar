@@ -45,10 +45,11 @@ func TestParseDesignExample(t *testing.T) {
 			Port: 23,
 			Path: "backup",
 		},
-		Exclude:   []string{"node_modules", ".DS_Store", "*.tmp"},
-		Threads:   4,
-		KeepAwake: true,
-		Retention: Retention{KeepAllDays: 90, KeepMonthly: 12},
+		Exclude:     []string{"node_modules", ".DS_Store", "*.tmp"},
+		Threads:     4,
+		Connections: 4,
+		KeepAwake:   true,
+		Retention:   Retention{KeepAllDays: 90, KeepMonthly: 12},
 		Folders: []Folder{
 			{Path: filepath.Join(home, "Documents"), Every: 4 * time.Hour},
 			{Path: filepath.Join(home, "Pictures"), Every: 24 * time.Hour, Exclude: []string{"*.lrdata"}},
@@ -345,6 +346,38 @@ func TestThreads(t *testing.T) {
 		t.Error("the default changes older fingerprints")
 	}
 	for _, setting := range []string{"threads: 0", "threads: -1", "threads: 65", "threads: many"} {
+		if _, err := Parse([]byte(text+setting), home); err == nil {
+			t.Errorf("%q was accepted", setting)
+		}
+	}
+}
+
+func TestConnections(t *testing.T) {
+	const text = "target: sftp://u@h/b\nfolders: [{path: ~/a}]\n"
+	home := t.TempDir()
+	for setting, want := range map[string]int{"": 4, "connections: 1": 1, "connections: 10": 10} {
+		c, err := Parse([]byte(text+setting), home)
+		if err != nil || c.Connections != want {
+			t.Errorf("%q: %+v, %v, want %d", setting, c, err, want)
+		}
+		b, err := ForHomeFolder([]byte(text+setting), "darwin")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c, err := Parse(b, home); err != nil || c.Connections != want {
+			t.Errorf("%q for the other system: %v\n%s", setting, err, b)
+		}
+	}
+	without, four, two := mustParse(t, text, home), mustParse(t, text+"connections: 4", home), mustParse(t, text+"connections: 2", home)
+	if without.Fingerprint() != four.Fingerprint() || four.Fingerprint() == two.Fingerprint() {
+		t.Error("the fingerprint does not follow the meaning")
+	}
+	old := *without
+	old.Connections = 0
+	if old.Fingerprint() != without.Fingerprint() {
+		t.Error("the default changes older fingerprints")
+	}
+	for _, setting := range []string{"connections: 0", "connections: -1", "connections: 11", "connections: many"} {
 		if _, err := Parse([]byte(text+setting), home); err == nil {
 			t.Errorf("%q was accepted", setting)
 		}

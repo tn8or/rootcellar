@@ -23,14 +23,23 @@ The final message can quote a path, so only the reason at its end says what went
 | Target full | 1 | `no space left on device` (on a tmpfs; a Storage Box quota may word it differently) |
 | Every source folder missing | 1 | `all source directories/files do not exist` |
 
-**All SSH failures share exit code 1 and the same final message.** Only the lines from `ssh` on stderr separate a rejected key from a missing network, so the engine must read stderr. restic may exit before it has relayed those lines: under CPU load the reason was often lost. So ssh writes them to a file with `-E`, which the engine reads after restic has exited. `Connection closed by remote host` is then not always written. A connection that dropped during a backup ended with `Fatal: unable to save snapshot: error flushing repository: ssh command exited: exit status 255`, not with `connection lost`. The engine takes both as a lost connection, but only when nothing from `ssh` shows a more precise cause, as a rejected key gives status 255 too.
+**All SSH failures share exit code 1 and the same final message.** Only the lines from `ssh` on stderr separate a rejected key from a missing network, so the engine must read stderr. restic may exit before it has relayed those lines: under CPU load the reason was often lost. So `sftp-link`, which restic starts in place of `ssh`, writes the reason to the file given with `--log`, and the engine reads it after restic has exited. `Connection closed by remote host` is then not always written. A connection that dropped during a backup ended with `Fatal: unable to save snapshot: error flushing repository: ssh command exited: exit status 255`, not with `connection lost`. The engine takes both as a lost connection, but only when nothing from `ssh` shows a more precise cause, as a rejected key gives status 255 too.
 
 **An unreadable source folder still produces a snapshot.** When restic could not open the chosen folder itself, it saved an empty snapshot and exited with code 3, the same as for a single unreadable file. The engine must treat an error on the folder's own path as a failed backup. Each unreadable path is reported twice, with `"during":"scan"` and `"during":"archival"`.
 
 ## Behaviour the engine relies on
 
-- **Passing SSH options:** `-o sftp.args=...` is parsed as CSV before it is split into arguments. A plain double quote is refused, so a path with a space needs care. An `ssh_config` file passed with `-F`, and the whole option CSV-encoded, worked with a space, a comma and an apostrophe in the path.
-- **Connections:** one restic process opened one `ssh` process during a 400 MB backup.
+- **Passing the SSH command:** `-o sftp.command=...` is parsed as CSV before it is split into arguments like a shell does. A plain double quote is refused, so a path with a space needs care. Every argument in double quotes, and the whole option CSV-encoded, worked with a space, a comma and an apostrophe in the path.
+- **Connections:** one restic process opens one `ssh` process, whatever `sftp.connections` is. Rootcellar no longer uses `ssh`, but the program that restic starts in its place behaves the same towards restic: exit status 255 and a log file with the reason.
+- **Speed of SSH, measured 2026-12-30** with a server on the same machine, and a delay added in between. MB/s:
+
+  | | 1 connection, 0 ms | 1 connection, 20 ms | 4 connections, 20 ms |
+  | --- | --- | --- | --- |
+  | `ssh` of Windows, on a GitHub Windows machine | 11 | 12 | 30 |
+  | Go's SSH client, same machine | 632 | 95 | 356 |
+  | `ssh` on Linux | | 90 | 330 |
+
+  So the program sets the limit on Windows, not the delay. With another client, the 2 MB that SSH allows under way on a connection do, and more connections help. A real line to a Storage Box has not been measured yet.
 - **Locks:** `forget` and `prune` are refused while a backup runs. Two backups can run at once. A killed backup leaves a lock, which does not stop later backups but does stop `prune`. `restic unlock` removed it, as the process was gone. It only asks the system whether a process with that ID exists, so it keeps the lock if another process has got the ID, even `restic unlock` itself, or, on Windows, if any program still has the dead one open. Such a lock goes when it is 30 minutes old, and the engine's later attempts get through.
 - **Retention:** `--keep-within 90d` counts from the newest snapshot in the group, not from today, so nothing expires while a machine is off.
 - **Monthly snapshots:** `--keep-monthly 12` includes the months already covered by the 90 days, which gives 12 months in total. It counts only months with snapshots, and keeps the oldest snapshot too while the count is not used up. `--keep-within-monthly 12m90d` counts from the newest snapshot instead, so one backup after years away removed all the old ones. The engine uses `--keep-within 90d --keep-monthly 17`: the 90 days touch up to 5 calendar months (31 January to 1 May), which leaves at least 12.

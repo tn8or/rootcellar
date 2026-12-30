@@ -49,8 +49,12 @@ func ForHomeFolder(b []byte, system string) ([]byte, error) {
 	if f.Threads != nil {
 		threads = *f.Threads
 	}
+	connections := defaultConnections
+	if f.Connections != nil {
+		connections = *f.Connections
+	}
 	awake := f.KeepAwake == nil || *f.KeepAwake
-	f.Folders, f.Exclude, f.CloudFiles, f.Threads, f.KeepAwake = []folder{home}, nil, false, nil, nil
+	f.Folders, f.Exclude, f.CloudFiles, f.Threads, f.Connections, f.KeepAwake = []folder{home}, nil, false, nil, nil, nil
 
 	var out bytes.Buffer
 	enc := yaml.NewEncoder(&out)
@@ -58,7 +62,7 @@ func ForHomeFolder(b []byte, system string) ([]byte, error) {
 	if err := errors.Join(enc.Encode(f), enc.Close()); err != nil {
 		return nil, err
 	}
-	out.WriteString("\n" + CloudFilesSetting(cloud) + "\n" + ThreadsSetting(threads) + "\n" + KeepAwakeSetting(awake) + "\n" + SuggestedExcludes(system))
+	out.WriteString("\n" + CloudFilesSetting(cloud) + "\n" + ThreadsSetting(threads) + "\n" + ConnectionsSetting(connections) + "\n" + KeepAwakeSetting(awake) + "\n" + SuggestedExcludes(system))
 	return out.Bytes(), nil
 }
 
