@@ -11,30 +11,12 @@ jobs:
     environment: signing
     timeout-minutes: 15
     steps:
-      - name: Sign a small program and ask Apple to notarize it
+      - name: Ask Apple about the program that was sent before
         env:
-          CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
-          CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
           KEY: ${{ secrets.NOTARY_KEY }}
           KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
           ISSUER: ${{ secrets.NOTARY_ISSUER_ID }}
         run: |
-          cd "$RUNNER_TEMP"
-          for v in CERTIFICATE CERTIFICATE_PASSWORD KEY KEY_ID ISSUER; do [ -n "${!v}" ] && echo "$v is set" || echo "$v is EMPTY"; done
-          trap 'security delete-keychain "$RUNNER_TEMP/s.keychain" || true; rm -f c.p12 k.p8' EXIT
-          umask 077
-          printf %s "$CERTIFICATE" | base64 -D > c.p12
-          pw=$(uuidgen); security create-keychain -p "$pw" s.keychain 2>/dev/null || security create-keychain -p "$pw" "$RUNNER_TEMP/s.keychain"
-          K="$RUNNER_TEMP/s.keychain"; [ -e "$K" ] || [ -e "$K-db" ] || K=s.keychain
-          security unlock-keychain -p "$pw" "$K"
-          security import c.p12 -k "$K" -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign
-          security set-key-partition-list -S apple-tool:,apple: -s -k "$pw" "$K" > /dev/null
-          security list-keychains -d user -s "$K" login.keychain
-          id=$(security find-identity -v -p codesigning "$K" | awk '/Developer ID Application/{print $2; exit}')
-          [ -n "$id" ] && echo "found a valid Developer ID Application certificate" || { echo "NO valid Developer ID Application certificate"; security find-identity -p codesigning "$K" | sed -E 's/"[^"]*"/"(name)"/'; exit 1; }
-          echo 'int main(void){return 0;}' > a.c && clang -o hello a.c
-          codesign --force --options runtime --timestamp --identifier dk.rootcellar.check --sign "$id" --keychain "$K" hello
-          codesign --verify --strict hello && echo "signed"
-          ditto -c -k hello hello.zip
+          cd "$RUNNER_TEMP"; umask 077; trap 'rm -f k.p8' EXIT
           printf '%s\n' "$KEY" > k.p8
-          xcrun notarytool submit hello.zip --key k.p8 --key-id "$KEY_ID" --issuer "$ISSUER" --wait --timeout 10m
+          xcrun notarytool info b9043025-f222-4f1e-9f5b-49e531bfa926 --key k.p8 --key-id "$KEY_ID" --issuer "$ISSUER"
