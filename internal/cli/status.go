@@ -134,7 +134,7 @@ func progressText(r progress.Report) string {
 	if left, ok := r.Left(); ok {
 		text += "\n  Time left: about " + duration(left)
 	} else if r.Counted && r.TotalBytes > 0 {
-		text += "\n  Time left: not known until a tenth is done"
+		text += "\n  Time left: not known yet"
 	}
 	return text
 }

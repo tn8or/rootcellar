@@ -46,7 +46,7 @@ type Report struct {
 // that is not known. The speed of the last minute says little, as small files take far
 // longer for their size than large ones. For the same reason, a tenth must be done.
 func (r Report) Left() (time.Duration, bool) {
-	if !r.Counted || r.BytesDone <= 0 || r.BytesDone < r.TotalBytes/10 {
+	if !r.Counted || r.Worked <= 0 || r.BytesDone <= 0 || r.BytesDone < r.TotalBytes/10 {
 		return 0, false
 	}
 	return time.Duration(float64(max(r.TotalBytes-r.BytesDone, 0)) / float64(r.BytesDone) * float64(r.Worked)), true
