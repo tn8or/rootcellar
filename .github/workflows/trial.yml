@@ -19,20 +19,15 @@ jobs:
           if ((Get-FileHash C:\t\r.zip).Hash -ne 'da948ad707ed690426473aaba2046cd61f8f90f6f0e7dab6be0d5796531de67d') { throw 'checksum' }
           Expand-Archive C:\t\r.zip C:\t; Move-Item C:\t\restic_0.19.1_windows_amd64.exe C:\t\restic.exe
           go build -o C:\t\trial.exe ./trial; go build -o C:\t\rootcellar.exe ./cmd/rootcellar
-          go test -c -o C:\t\sftplink.test.exe ./internal/sftplink
           Copy-Item -Recurse . C:\t\src
           $src = "$env:USERPROFILE\trial"; New-Item -ItemType Directory $src | Out-Null
           "user $(whoami), home $env:USERPROFILE"
-          'plain' > $src\plain.txt; 'text in the open file' > $src\open.txt; 'text in the private file' > $src\private.txt
-          icacls $src\private.txt /inheritance:r /grant "$(whoami):F"
-          & C:\t\rootcellar.exe status --data-dir C:\t\data; "as the user: exit code $LASTEXITCODE"
+          & C:\t\rootcellar.exe setup --data-dir C:\t\data; "as the user: exit code $LASTEXITCODE"
           icacls C:\t\data
-          $open = [IO.File]::Open("$src\open.txt", 'Open', 'ReadWrite', 'None')
           sc.exe create rootcellar-trial binPath= "C:\t\trial.exe C:\t\out.txt powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\t\src\trial\service.ps1"
           sc.exe start rootcellar-trial
           foreach ($i in 1..150) { if (Test-Path C:\t\out.txt.done) { break }; Start-Sleep 2 }
           Get-Content C:\t\out.txt
-          $open.Close()
   mac:
     runs-on: macos-latest
     timeout-minutes: 12
@@ -40,31 +35,4 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with: {go-version-file: go.mod}
-      - run: |
-          mkdir /tmp/t; cd /tmp/t
-          curl -fsSLO https://github.com/restic/restic/releases/download/v0.19.1/restic_0.19.1_darwin_arm64.bz2
-          echo "7be0a144ccc377880f294204aa271d76e4b79554b42a751151d425ce6ebac143  restic_0.19.1_darwin_arm64.bz2" | shasum -a 256 -c
-          bunzip2 *.bz2; mv restic_* restic; chmod +x restic
-          cd "$GITHUB_WORKSPACE"; go build -o /tmp/t/trial ./trial; cp trial/agent.sh /tmp/t
-          sw_vers; csrutil status || true
-          run() {
-            cat > /tmp/t/$1.plist <<P
-          <?xml version="1.0" encoding="UTF-8"?>
-          <plist version="1.0"><dict>
-          <key>Label</key><string>dk.rootcellar.trial-$1</string>
-          <key>ProgramArguments</key><array><string>/tmp/t/trial</string><string>/bin/bash</string><string>/tmp/t/agent.sh</string><string>$1</string></array>
-          <key>RunAtLoad</key><true/>
-          <key>StandardOutPath</key><string>/tmp/t/$1.log</string>
-          <key>StandardErrorPath</key><string>/tmp/t/$1.log</string>
-          </dict></plist>
-          P
-            launchctl bootstrap gui/$(id -u) /tmp/t/$1.plist || echo "no gui session"
-            for i in $(seq 75); do grep -q '^finished' /tmp/t/$1.log 2>/dev/null && break; sleep 2; done
-            cat /tmp/t/$1.log
-          }
-          run without
-          DB="/Library/Application Support/com.apple.TCC/TCC.db"
-          for p in /tmp/t/trial /private/tmp/t/trial; do
-            sudo sqlite3 "$DB" "INSERT OR REPLACE INTO access (service,client,client_type,auth_value,auth_reason,auth_version,indirect_object_identifier,flags) VALUES('kTCCServiceSystemPolicyAllFiles','$p',1,2,4,1,'UNUSED',0);" || echo "no grant"
-          done
-          run with
+      - run: echo | bash trial/mac.sh

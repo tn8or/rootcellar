@@ -8,7 +8,10 @@ import (
 	"os/exec"
 )
 
+var version = "1"
+
 func main() {
+	_ = version
 	cmd := exec.Command(os.Args[1], os.Args[2:]...)
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	if err := cmd.Run(); err != nil {
