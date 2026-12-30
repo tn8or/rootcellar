@@ -55,3 +55,93 @@ jobs:
           echo "RESTIC_BIN=$bin" >> "$GITHUB_ENV"
       - run: go vet ./...
       - run: go test ./...
+
+  # Program files to download from every run. They are not signed.
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            goos: windows
+            archs: amd64
+            ext: .exe
+          - os: macos-latest
+            goos: darwin
+            archs: arm64 amd64
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The version names the commit, so build the one on the branch and not
+          # the merge that GitHub makes for a pull request.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Build
+        env:
+          CGO_ENABLED: 0
+          GOOS: ${{ matrix.goos }}
+          ARCHS: ${{ matrix.archs }}
+          EXT: ${{ matrix.ext }}
+        run: |
+          mkdir "$RUNNER_TEMP/dist"
+          for arch in $ARCHS; do
+            GOARCH=$arch go build -trimpath -o "$RUNNER_TEMP/dist/rootcellar-$GOOS-$arch$EXT" ./cmd/rootcellar
+          done
+      - name: Check that the program starts and knows its commit
+        env:
+          FILE: rootcellar-${{ matrix.goos }}-${{ matrix.goos == 'darwin' && 'arm64' || 'amd64' }}${{ matrix.ext }}
+        run: |
+          version=$("$RUNNER_TEMP/dist/$FILE" version)
+          echo "$version"
+          [[ $version == *"$(git rev-parse --short=12 HEAD)"* && $version != *dirty* ]]
+      # Without an archive, an artifact is one file and is named after it.
+      - uses: actions/upload-artifact@v7
+        with:
+          path: ${{ runner.temp }}/dist/rootcellar-${{ matrix.goos }}-amd64${{ matrix.ext }}
+          archive: false
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        if: matrix.goos == 'darwin'
+        with:
+          path: ${{ runner.temp }}/dist/rootcellar-darwin-arm64
+          archive: false
+          if-no-files-found: error
+
+  # Puts the newest tested version of main on the pre-release "dev", where the
+  # links stay the same.
+  publish:
+    needs: [test, build]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Update the pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          ls -l dist
+          files=(dist/rootcellar-windows-amd64.exe dist/rootcellar-darwin-arm64 dist/rootcellar-darwin-amd64)
+          cat > notes.md <<END
+          The newest version from main, for testing. It is replaced on every change, and it is not yet for real data.
+
+          Built from $GITHUB_SHA. The files are not signed: see [how to start them]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY#try-it).
+          END
+          if gh release view dev > /dev/null 2>&1; then
+            gh release upload dev "${files[@]}" --clobber
+            gh api -X PATCH "repos/$GH_REPO/git/refs/tags/dev" -f sha="$GITHUB_SHA" -F force=true > /dev/null
+            gh release edit dev --notes-file notes.md
+          else
+            gh release create dev "${files[@]}" --prerelease --target "$GITHUB_SHA" --title "Development version" --notes-file notes.md
+          fi

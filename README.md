@@ -13,10 +13,23 @@ Rootcellar takes encrypted backups of the folders you choose to a Hetzner Storag
 
 ## Try it
 
-You need [Go](https://go.dev) 1.27 and an `ssh` program, which macOS and Windows have. Use folders that you can do without.
+Download the newest development version. Use folders that you can do without.
+
+- Windows: [rootcellar-windows-amd64.exe](https://github.com/tn8or/rootcellar/releases/download/dev/rootcellar-windows-amd64.exe). Rename it to `rootcellar.exe`. It is not signed, so if Windows warns about it, choose "More info" and "Run anyway".
+- Mac, in Terminal. For a Mac with an Intel processor, write `amd64` instead of `arm64`:
+
+  ```sh
+  curl -fL -o rootcellar https://github.com/tn8or/rootcellar/releases/download/dev/rootcellar-darwin-arm64
+  chmod +x rootcellar
+  ```
+
+  If you download it with a browser instead, macOS blocks it until you run `xattr -d com.apple.quarantine` on the file.
+
+Every pull request also has program files, under "Artifacts" on the page of its CI run. To build it yourself, you need [Go](https://go.dev) 1.27: `go build ./cmd/rootcellar`.
+
+Rootcellar needs an `ssh` program, which macOS and Windows have.
 
 ```sh
-go build ./cmd/rootcellar
 ./rootcellar setup      # the first time, writes an example configuration and says where
 ./rootcellar setup      # when you have filled it in; downloads restic and makes your recovery code
 ./rootcellar backup
