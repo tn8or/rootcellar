@@ -5,11 +5,14 @@
 package awake
 
 import (
+	"fmt"
 	"os/exec"
 	"runtime"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/tn8or/rootcellar/internal/sshtest"
 )
 
 // asked tells whether the system lists our request.
@@ -21,14 +24,14 @@ func asked(t *testing.T) bool {
 	}
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		t.Skipf("the system does not tell, as without administrator rights: %v: %s", err, out)
+		sshtest.Missing(t, fmt.Sprintf("the system does not tell, as without administrator rights: %v: %s", err, out))
 	}
 	return strings.Contains(string(out), mark)
 }
 
 func TestSystemKnowsTheRequest(t *testing.T) {
 	if asked(t) {
-		t.Skip("something else asks for the same")
+		sshtest.Missing(t, "something else asks for the same")
 	}
 	release, err := hold()
 	if err != nil {
