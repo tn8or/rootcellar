@@ -24,10 +24,32 @@ import (
 // NTFS, and APFS as macOS sets it up.
 const ignoreCase = runtime.GOOS == "windows" || runtime.GOOS == "darwin"
 
+// KnowsCloudFiles is set where restic can tell which files are only in the cloud, as
+// OneDrive and iCloud can keep them. To read one, the system has to fetch it, and there
+// may be more of them than the disk has room for.
+const KnowsCloudFiles = runtime.GOOS == "windows" || runtime.GOOS == "darwin"
+
 // Repo is one machine's use of a repository.
 type Repo struct {
 	R       *Runner
 	Machine string // a fixed ID, passed as --host, so that a new host name changes nothing
+
+	// OnProgress, if set, is called several times a second while Backup runs, with the
+	// folder that Backup was given. It is called on the goroutine that called Backup.
+	OnProgress func(folder string, p Progress)
+
+	// CloudFiles makes Backup also read files that are only in the cloud.
+	CloudFiles bool
+}
+
+func (r *Repo) skipsCloudFiles() bool { return KnowsCloudFiles && !r.CloudFiles }
+
+// Progress is how far a backup is. Files that are already in the repository count as
+// done when restic has read them. The totals grow until restic has counted everything.
+type Progress struct {
+	FilesDone, TotalFiles int
+	BytesDone, TotalBytes int64
+	SecondsLeft           int64 // 0 if restic does not know yet, or hardly moves
 }
 
 // FileError is a file or folder that could not be read.
@@ -91,8 +113,14 @@ type message struct {
 	FilesChanged   int    `json:"files_changed"`
 	BytesAdded     int64  `json:"data_added_packed"`
 
-	// summary of a restore
+	// summary of a restore, and status of a backup
 	TotalFiles int `json:"total_files"`
+
+	// status of a backup
+	FilesDone   int   `json:"files_done"`
+	BytesDone   int64 `json:"bytes_done"`
+	TotalBytes  int64 `json:"total_bytes"`
+	SecondsLeft int64 `json:"seconds_remaining"`
 }
 
 // Init creates the repository.
@@ -147,12 +175,16 @@ func (r *Repo) Backup(ctx context.Context, folder string, excludes []string) (Ba
 	if unread != nil {
 		return BackupResult{}, unread
 	}
+	given := folder
 	folder, err := Resolve(folder)
 	if err != nil {
 		return BackupResult{}, notReported(SourceUnreadable, "%v", err)
 	}
 
 	args := []string{"backup", "--json", "--host=" + r.Machine}
+	if r.skipsCloudFiles() {
+		args = append(args, "--exclude-cloud-files")
+	}
 	// Not through a file: restic expands $VAR, trims spaces and skips lines
 	// with # there.
 	exclude := "--exclude="
@@ -167,6 +199,8 @@ func (r *Repo) Backup(ctx context.Context, folder string, excludes []string) (Ba
 	files := 0
 	err = r.runUnlocked(ctx, func(m message) {
 		switch {
+		case m.Type == "status" && r.OnProgress != nil:
+			r.OnProgress(given, Progress{m.FilesDone, m.TotalFiles, m.BytesDone, m.TotalBytes, m.SecondsLeft})
 		case m.Type == "summary":
 			res.SnapshotID, res.BytesAdded = m.SnapshotID, m.BytesAdded
 			res.FilesNew, res.FilesChanged = m.FilesNew, m.FilesChanged
@@ -197,7 +231,7 @@ func (r *Repo) Backup(ctx context.Context, folder string, excludes []string) (Ba
 	if slices.ContainsFunc(nodes, func(n Node) bool { return strings.Count(n.Path, "/") > len(stored) }) {
 		return res, nil
 	}
-	cause := whyEmpty(folder, res.Unreadable)
+	cause := r.whyEmpty(folder, res.Unreadable)
 	if cause == nil {
 		return res, nil
 	}
@@ -223,7 +257,7 @@ func readFolder(folder string) ([]os.DirEntry, *Error) {
 
 // whyEmpty says why nothing in folder was saved, or returns nil if the folder
 // has become empty.
-func whyEmpty(folder string, unreadable []FileError) *Error {
+func (r *Repo) whyEmpty(folder string, unreadable []FileError) *Error {
 	entries, err := readFolder(folder)
 	if err != nil {
 		return err
@@ -232,7 +266,11 @@ func whyEmpty(folder string, unreadable []FileError) *Error {
 		return nil
 	}
 	if len(unreadable) == 0 {
-		return notReported(SourceExcluded, "nothing in %s was saved: an exclude rule leaves out everything in the folder, or matches the folder or one above it", folder)
+		cloud := ""
+		if r.skipsCloudFiles() {
+			cloud = ", or all its files are only in the cloud"
+		}
+		return notReported(SourceExcluded, "nothing in %s was saved: an exclude rule leaves out everything in the folder, or matches the folder or one above it%s", folder, cloud)
 	}
 	first := unreadable[0]
 	if i := slices.IndexFunc(unreadable, func(f FileError) bool { return samePath(f.Path, folder) }); i >= 0 {

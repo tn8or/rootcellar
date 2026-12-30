@@ -117,6 +117,12 @@ func commandNamed(name string) command {
 }
 
 func TestExample(t *testing.T) {
+	for _, system := range []string{"darwin", "windows", "linux"} {
+		t.Run(system, func(t *testing.T) { testExample(t, exampleFor(system)) })
+	}
+}
+
+func testExample(t *testing.T, example []byte) {
 	home := t.TempDir()
 	if _, err := config.Parse(example, home); err == nil || !strings.Contains(err.Error(), "target") {
 		t.Errorf("before it is filled in: %v", err)
@@ -129,7 +135,7 @@ func TestExample(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Alert.SMTPPort != 587 || len(cfg.Folders) != 2 {
+	if cfg.Alert.SMTPPort != 587 || len(cfg.Folders) != 2 || !slices.Contains(cfg.Exclude, "node_modules") {
 		t.Errorf("got %+v", cfg)
 	}
 	const url = "sftp://u12345-sub1@u12345-sub1.your-storagebox.de:23/backup"

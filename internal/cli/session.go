@@ -18,6 +18,7 @@ import (
 	"github.com/tn8or/rootcellar/internal/datadir"
 	"github.com/tn8or/rootcellar/internal/engine"
 	"github.com/tn8or/rootcellar/internal/paths"
+	"github.com/tn8or/rootcellar/internal/progress"
 	"github.com/tn8or/rootcellar/internal/restic"
 	"github.com/tn8or/rootcellar/internal/secrets"
 	"github.com/tn8or/rootcellar/internal/sshconf"
@@ -160,11 +161,11 @@ func (s *session) prepare() (err error) {
 
 // repo returns the repository, opened with a password.
 func (s *session) repo(password string) *restic.Repo {
-	r := &restic.Runner{Bin: s.bin, Repo: sshconf.RepoURL(s.cfg.Target), Password: password, CacheDir: s.dir.Cache()}
+	r := &restic.Runner{Bin: s.bin, Repo: sshconf.RepoURL(s.cfg.Target), Password: password, CacheDir: s.dir.Cache(), Threads: s.cfg.Threads}
 	if s.cfg.Target.Host != "" {
 		r.SFTPArgs, r.SSHLog = s.ssh.ResticArgs(), s.ssh.LogPath()
 	}
-	return &restic.Repo{R: r, Machine: s.state.MachineID}
+	return &restic.Repo{R: r, Machine: s.state.MachineID, CloudFiles: s.cfg.CloudFiles}
 }
 
 // open returns the repository, opened with the key of this computer.
@@ -178,7 +179,9 @@ func (s *session) open() (*restic.Repo, error) {
 	if err := s.prepare(); err != nil {
 		return nil, err
 	}
-	return s.repo(key), nil
+	repo := s.repo(key)
+	repo.OnProgress = (&progress.Writer{Path: s.dir.Progress(), Now: time.Now}).Update
+	return repo, nil
 }
 
 // openToRead returns the repository for commands that only read it. They work while

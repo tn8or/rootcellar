@@ -131,6 +131,10 @@ func fake(mode string) int {
 	case "stdout-exit-error":
 		fmt.Println(`{"message_type":"exit_error","code":1,"message":"Fatal: repository contains errors"}`)
 		return 1
+	case "progress":
+		fmt.Println(`{"message_type":"status","percent_done":0,"total_files":3,"total_bytes":100}`)
+		fmt.Println(`{"message_type":"status","seconds_elapsed":2,"seconds_remaining":7,"percent_done":0.4,"total_files":5,"files_done":2,"total_bytes":200,"bytes_done":80,"current_files":["/x/a"]}`)
+		fmt.Printf(`{"message_type":"summary","total_files_processed":1,"snapshot_id":%q}`+"\n", fakeSnapshot)
 	case "stale-lock":
 		// Refuses to back up until unlock has made the file.
 		unlocked := os.Getenv("ROOTCELLAR_FAKE_LOG")
