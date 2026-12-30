@@ -16,14 +16,18 @@ import (
 
 func TestProgressText(t *testing.T) {
 	p := restic.Progress{FilesDone: 1200, TotalFiles: 5000, BytesDone: 25e9, TotalBytes: 100e9}
+	early := restic.Progress{FilesDone: 1200, TotalFiles: 5000, BytesDone: 1e9, TotalBytes: 100e9}
+	const (
+		done = "  Done: 25.0 GB of 100.0 GB, and 1200 of 5000 files (25%)\n"
+		read = "  This is how fast files are read here. What the storage already has is not sent.\n"
+	)
 	for want, r := range map[string]progress.Report{
-		"  Done: 25.0 GB and 1200 files. Still counting: 100.0 GB and 5000 files found so far": {Progress: p},
-		"  Done: 25.0 GB of 100.0 GB, and 1200 of 5000 files (25%)":                            {Progress: p, Counted: true},
-		"  Done: 25.0 GB of 100.0 GB, and 1200 of 5000 files (25%)\n" +
-			"  Speed: 10.0 MB a second, which leaves about 2 hours and 5 minutes": {Progress: p, Counted: true, Speed: 10e6, SpeedKnown: true},
-		"  Done: 25.0 GB of 100.0 GB, and 1200 of 5000 files (25%)\n" +
-			"  Speed: nothing was done in the last minute": {Progress: p, Counted: true, SpeedKnown: true},
-		"  Done: 0.0 kB of 0.0 kB, and 0 of 1 file (100%)": {Progress: restic.Progress{TotalFiles: 1}, Counted: true},
+		"  Done: 25.0 GB and 1200 files. Still counting: 100.0 GB and 5000 files found so far": {Progress: p, Worked: time.Hour},
+		done + "  Speed: 10.0 MB/s\n" + read + "  Time left: about 3 hours":                    {Progress: p, Counted: true, Speed: 10e6, SpeedKnown: true, Worked: time.Hour},
+		done + "  Time left: not known yet":                                                    {Progress: p, Counted: true}, // from an older version
+		done + "  Speed: nothing was done in the last minute\n  Time left: about 3 hours":      {Progress: p, Counted: true, SpeedKnown: true, Worked: time.Hour},
+		"  Done: 0.0 kB of 0.0 kB, and 0 of 1 file (100%)":                                     {Progress: restic.Progress{TotalFiles: 1}, Counted: true},
+		"  Done: 1.0 GB of 100.0 GB, and 1200 of 5000 files (1%)\n  Time left: not known yet":  {Progress: early, Counted: true, Worked: time.Hour},
 	} {
 		if got := progressText(r); got != want {
 			t.Errorf("got\n%s\nwant\n%s", got, want)

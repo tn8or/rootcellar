@@ -124,14 +124,17 @@ func progressText(r progress.Report) string {
 		text = fmt.Sprintf("  Done: %s and %s. Still counting: %s and %s found so far",
 			size(r.BytesDone), count(r.FilesDone, "file"), size(r.TotalBytes), count(r.TotalFiles, "file"))
 	}
-	if !r.SpeedKnown {
-		return text
-	} else if r.Speed == 0 {
-		return text + "\n  Speed: nothing was done in the last minute"
+	if r.SpeedKnown && r.Speed == 0 {
+		text += "\n  Speed: nothing was done in the last minute"
+	} else if r.SpeedKnown {
+		// restic does not tell how much it sends.
+		text += fmt.Sprintf("\n  Speed: %s/s", size(r.Speed)) +
+			"\n  This is how fast files are read here. What the storage already has is not sent."
 	}
-	text += fmt.Sprintf("\n  Speed: %s a second", size(r.Speed))
 	if left, ok := r.Left(); ok {
-		text += ", which leaves about " + duration(left)
+		text += "\n  Time left: about " + duration(left)
+	} else if r.Counted && r.TotalBytes > 0 {
+		text += "\n  Time left: not known yet"
 	}
 	return text
 }
