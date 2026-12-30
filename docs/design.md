@@ -131,6 +131,7 @@ Mail goes through ordinary SMTP with a separate account. If it cannot be sent, o
 - [x] Can a sub-account delete the box's snapshots? No.
 - [x] How many connections does a backup use? One at first and up to `connections`, for each restic process. The engine runs one restic process at a time.
 - [ ] Can the separate check read every machine's folder without the main account?
-- [ ] Does restic work over SFTP with an SSH key from a Windows service?
-- [ ] Can restic read protected folders on macOS when the service has Full Disk Access?
+- [x] Does restic work over SFTP with an SSH key from a Windows service? Yes, with our own SSH client.
+- [x] Can restic read protected folders on macOS when the service has Full Disk Access? Yes, but a program that is not signed loses the access when it is updated. See [the trial](restic-behaviour.md#in-the-background).
+- [ ] Does a program that is signed with a Developer ID keep Full Disk Access when it is updated?
 - [ ] Is Wails 3 stable enough for tray icon, window and notifications on both systems?
