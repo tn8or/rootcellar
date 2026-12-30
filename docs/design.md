@@ -104,7 +104,7 @@ One mail per problem, and one when it is solved. A problem that comes back is a 
 | No network, a connection that was lost, or any other failure | Retry, also after a backup that a person asked for before it was due. No mail about it |
 | No successful backup of a folder for `no_success_for`, or for `every` plus that time if `every` is longer | Mail with the reason |
 | No successful cleanup, check or trial restore for its interval plus `no_success_for` | Mail with the reason. Cleanup that is paused or waits for an unfinished backup does not count |
-| Some files could not be read | Shown in the UI. Mail if the same files fail for 3 days |
+| Some files could not be read | Shown in the UI. Mail if the same files fail for 3 days, but not about files in AppData on Windows, as programs keep some locked all the time. `status` lists those too |
 
 **After damage:** a check of 5 percent will normally miss it, so it proves nothing. While cleanup is paused, `rootcellar check` reads all the data, which can take long. `rootcellar resume-cleanup` needs such a check that found nothing and was made after the damage was found. With `--anyway` it goes on without one, after the user has typed "yes". The check does not resume cleanup by itself, and the mail says that the user started cleanup again, not that the damage is solved.
 

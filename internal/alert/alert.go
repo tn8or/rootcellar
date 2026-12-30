@@ -14,6 +14,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -308,6 +309,13 @@ func filesTitle(path string) string {
 
 const filesTodo = "Close the programs that use the files, and check that Rootcellar is allowed to read them. If you do not need them in the backup, exclude them in the configuration."
 
+var appData = regexp.MustCompile(`(?i)^[a-z]:\\Users\\[^\\]+\\AppData\\`)
+
+// ofPrograms tells whether path is where programs on Windows keep their own files. They
+// keep some locked all the time, and until Rootcellar can read those (ROOT-5), a person
+// can do nothing about it, so there is no mail about them.
+func ofPrograms(path string) bool { return appData.MatchString(path) }
+
 // dueFiles returns the notices about files that could not be read for days, one
 // for each folder.
 func (a *Alerter) dueFiles(now time.Time) []notice {
@@ -322,6 +330,8 @@ func (a *Alerter) dueFiles(now time.Time) []notice {
 		var old, added []string // in the last mail or not
 		for _, path := range slices.Sorted(maps.Keys(failing)) {
 			switch {
+			case ofPrograms(path): // Issues tells about these
+				continue
 			case slices.Contains(p.Mailed, path):
 				old = append(old, path)
 			case now.Sub(failing[path]) >= filesFailFor:
