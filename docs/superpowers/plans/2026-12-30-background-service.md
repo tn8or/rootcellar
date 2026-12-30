@@ -108,10 +108,10 @@ var ErrNeedAdministrator, ErrNotInstalled error
 - `Host` cancels the context on Stop and Shutdown, and reports StopPending until `run` returns. `run` logs to `Dir.Log()` when hosted, at most 5 MB.
 - Hosted on Windows, `bundle.Ensure` uses `C:\Program Files\Rootcellar\restic` instead of the data folder.
 - `install` in order: is it an administrator; is the setup finished; does another copy hold the lock; show the folders and the note about access; copy, register, start; wait up to 60 seconds for the service to hold the lock with this configuration. If it does not, it shows the end of the log and fails.
-- A folder or target on a mapped drive letter or `\\server\share` is refused by `install`, as SYSTEM has no login there. A share for the service needs its own design.
+- A folder or target on a mapped drive letter is refused by `install`, with `\\server\share` as the way to write it. A share is allowed, as in the design, but SYSTEM reaches it as the computer and not as the user, which many home servers refuse. So `install` warns about that, and when the service has started it reports if a share could not be opened. A login to a share for the service needs its own design.
 - `status` says `Rootcellar runs in the background.`, or that it is installed but stopped, with `rootcellar start`. Texts that say "stop it and restart it" name `rootcellar stop` and `rootcellar start` when it is installed.
 
-- [ ] Failing tests of the command with a fake service: the order above, each refusal changes nothing, and exit codes.
+- [ ] Failing tests of the command with a fake service: the order above, each refusal changes nothing, and exit codes. A mapped drive letter is refused, and a share gives the warning and, if the service cannot open it, the error.
 - [ ] Implement and commit.
 
 ### Task 4: Proof on a real Windows machine
