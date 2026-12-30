@@ -118,6 +118,7 @@ type machineRepo struct{ *machine }
 func (r machineRepo) Backup(ctx context.Context, folder string, _ []string) (restic.BackupResult, error) {
 	return restic.BackupResult{SnapshotID: "1"}, r.backup(ctx, folder)
 }
+func (r machineRepo) Reindex(context.Context) error          { return nil }
 func (r machineRepo) Forget(context.Context, int, int) error { return r.upkeep("forget") }
 func (r machineRepo) Prune(context.Context) error            { return r.upkeep("prune") }
 func (r machineRepo) Check(context.Context, int) error       { return r.upkeep("check") }

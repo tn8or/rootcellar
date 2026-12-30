@@ -52,9 +52,13 @@ const (
 // retryAfter has the waits after the first, second and later failures in a row.
 var retryAfter = []time.Duration{5 * time.Minute, 15 * time.Minute, time.Hour}
 
-// offlineRetryAfter is the longest wait after Offline, as a laptop that is back
-// online should not wait for long.
+// offlineRetryAfter is the longest wait after Offline or Interrupted, as a laptop that is
+// back online or awake should not wait for long.
 const offlineRetryAfter = 15 * time.Minute
+
+// longAttempt is how long a backup must have run, without sleep, before it was cut off to
+// start the waits over, as the target then worked.
+const longAttempt = 10 * time.Minute
 
 // The values of Event.Problem that are not about one folder.
 const (
@@ -75,6 +79,7 @@ var ErrNotChecked = errors.New("no check has read all data and found nothing sin
 // Repo is what the engine needs from restic.Repo.
 type Repo interface {
 	Backup(ctx context.Context, folder string, excludes []string) (restic.BackupResult, error)
+	Reindex(ctx context.Context) error
 	Forget(ctx context.Context, keepAllDays, keepMonthly int) error
 	Prune(ctx context.Context) error
 	Check(ctx context.Context, readPercent int) error
@@ -464,21 +469,47 @@ func (p *pass) backup(ctx context.Context, f config.Folder) bool {
 	s.LastAttempt = started
 	p.State.Folders[f.Path] = s
 	p.State.BackingUp = f.Path
+	notIndexed := p.State.NotIndexed
+	p.State.NotIndexed = true // if the computer is turned off before this has ended
 	p.save()
 
 	var result restic.BackupResult
+	began := false // the backup itself
+	p.countRunning()
+	running := p.State.Running
 	repo, excludes := p.Repo, p.Cfg.ExcludesFor(f)
 	err := p.wait(ctx, func() (err error) {
+		if notIndexed {
+			err = repo.Reindex(ctx)
+			switch kind := restic.KindOf(err); {
+			case kind == restic.Damaged:
+				notIndexed = false // it did what it could
+				return err
+			case err == nil:
+				notIndexed = false
+			case kind == restic.Offline || ctx.Err() != nil:
+				return err
+			}
+			// Any other failure only means that more is sent again.
+		}
+		began = true
 		result, err = repo.Backup(ctx, f.Path, excludes)
 		return err
 	})
 	p.State.BackingUp = ""
+	p.countRunning()
 	if stopped(ctx, err) {
 		return false
 	}
 	s = p.State.Folders[f.Path]
 	s.LastAttempt = p.now()
+	if err == nil || !began || sentNothing(restic.KindOf(err)) {
+		p.State.NotIndexed = notIndexed
+	}
 	if err != nil {
+		if began && cutOff(restic.KindOf(err)) && p.State.Running-running >= longAttempt {
+			s.Failures.Count, s.Failures.Offline = 0, 0
+		}
 		p.failed(&s.Failures, job, err)
 	} else {
 		// What changed after the start may be missing. If the machine slept for
@@ -499,6 +530,20 @@ func (p *pass) backup(ctx context.Context, f config.Folder) bool {
 		p.Done(f, result, err)
 	}
 	return !concernsAll(restic.KindOf(err))
+}
+
+// cutOff tells whether the connection or the computer's sleep ended the work, and not
+// something that is wrong. restic stops itself when the computer has slept for long.
+func cutOff(kind restic.Kind) bool { return kind == restic.Offline || kind == restic.Interrupted }
+
+// sentNothing tells whether a backup that failed like this has left no data on the
+// target that is not in an index.
+func sentNothing(kind restic.Kind) bool {
+	switch kind {
+	case restic.SourceMissing, restic.SourceUnreadable, restic.SourceExcluded:
+		return true
+	}
+	return false
 }
 
 // concernsAll tells whether every other folder would fail in the same way.
@@ -673,7 +718,7 @@ func (p *pass) hasBackup() bool {
 // upkeep, and reports it if it has a problem.
 func (p *pass) failed(f *state.Failures, job string, err error) {
 	kind := restic.KindOf(err)
-	if kind == restic.Offline {
+	if cutOff(kind) {
 		f.Offline++
 	} else {
 		f.Count, f.Offline = f.Count+1, 0

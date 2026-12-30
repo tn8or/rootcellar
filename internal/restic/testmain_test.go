@@ -184,6 +184,11 @@ func fake(mode string) int {
 		if os.Args[1] == "snapshots" {
 			fmt.Println("[]")
 		}
+	case "reindex-long":
+		fmt.Fprintln(os.Stderr, "reindexing pack file "+fakeSnapshot+" with unexpected size 1000 instead of 2000")
+		for range 3000 {
+			fmt.Fprintln(os.Stderr, "adding pack file to index "+fakeSnapshot)
+		}
 	case "add-key":
 		// Fails unless the password comes on stdin only.
 		b, err := io.ReadAll(os.Stdin)

@@ -38,6 +38,10 @@ type State struct {
 	// damage was found.
 	CheckedAll time.Time
 
+	// NotIndexed means that a backup may have sent data that restic does not find, as it
+	// was cut off before that was in an index.
+	NotIndexed bool
+
 	Forget, Prune, Check, Trial Operation
 
 	Running   time.Duration // how long the engine has run in total, without sleep
@@ -85,8 +89,8 @@ type Operation struct {
 
 // Failures is about what has failed since the last success.
 type Failures struct {
-	Count    int       // without those from having no connection
-	Offline  int       // from having no connection, since the last other one
+	Count    int       // without those in Offline
+	Offline  int       // from having no connection or being cut off, since the last other one
 	Problems []string  // that a success solves
 	Newest   string    // what the last failure was reported as; empty if it was not
 	Kind     string    // of the last failure

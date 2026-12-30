@@ -41,6 +41,7 @@ type fakeRepo struct {
 	unreadable []restic.FileError
 	during     func(call string) // called while the call runs
 	excludes   []string
+	reindexed  int // not in calls, as it is a part of the next backup
 
 	snapshots []restic.Snapshot
 	nodes     map[string][]restic.Node // by snapshot ID
@@ -61,6 +62,11 @@ func (f *fakeRepo) Backup(_ context.Context, folder string, excludes []string) (
 		return restic.BackupResult{}, err
 	}
 	return restic.BackupResult{SnapshotID: "1", Unreadable: f.unreadable}, nil
+}
+
+func (f *fakeRepo) Reindex(context.Context) error {
+	f.reindexed++
+	return f.errs["reindex"]
 }
 
 func (f *fakeRepo) Forget(_ context.Context, keepAllDays, keepMonthly int) error {
@@ -260,6 +266,7 @@ func TestBackoff(t *testing.T) {
 	}{
 		"unreadable": {restic.SourceUnreadable, []time.Duration{0, 5, 20, 80, 140, 200}},
 		"offline":    {restic.Offline, []time.Duration{0, 5, 20, 35, 50, 65, 80, 95}},
+		"slept":      {restic.Interrupted, []time.Duration{0, 5, 20, 35, 50, 65, 80, 95}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			b := newBench(t, every4h("/a"))

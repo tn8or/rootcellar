@@ -45,7 +45,8 @@ type Runner struct {
 }
 
 // Run runs restic and calls onLine, which may be nil, with each complete line of
-// stdout and each complete JSON line of stderr, where restic reports errors.
+// stdout and each complete JSON line of stderr, where restic reports errors. "repair" has
+// no JSON for what it finds, so there it is every line.
 // onLine is called on the caller's goroutine, one line at a time. Lines of one
 // stream arrive in order; the two streams may interleave in any way. A failure
 // is an *Error.
@@ -80,7 +81,7 @@ func (r *Runner) run(ctx context.Context, stdin string, onLine func([]byte), arg
 		cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
 	}
 
-	wait, err := start(cmd, &lineWriter{queue: lines}, io.MultiWriter(stderr, &lineWriter{queue: lines, jsonOnly: true}))
+	wait, err := start(cmd, &lineWriter{queue: lines}, io.MultiWriter(stderr, &lineWriter{queue: lines, jsonOnly: len(args) == 0 || args[0] != "repair"}))
 	if err != nil {
 		return "", r.failure(ctx, -1, "", err.Error())
 	}
