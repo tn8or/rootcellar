@@ -20,7 +20,8 @@ func TestProgressText(t *testing.T) {
 		"  Done: 25.0 GB and 1200 files. Still counting: 100.0 GB and 5000 files found so far": {Progress: p},
 		"  Done: 25.0 GB of 100.0 GB, and 1200 of 5000 files (25%)":                            {Progress: p, Counted: true},
 		"  Done: 25.0 GB of 100.0 GB, and 1200 of 5000 files (25%)\n" +
-			"  Speed: 10.0 MB/s, which leaves about 2 hours and 5 minutes": {Progress: p, Counted: true, Speed: 10e6, SpeedKnown: true},
+			"  Speed: 10.0 MB/s, which leaves about 2 hours and 5 minutes\n" +
+			"  This is how fast files are read here. What the storage already has is not sent.": {Progress: p, Counted: true, Speed: 10e6, SpeedKnown: true},
 		"  Done: 25.0 GB of 100.0 GB, and 1200 of 5000 files (25%)\n" +
 			"  Speed: nothing was done in the last minute": {Progress: p, Counted: true, SpeedKnown: true},
 		"  Done: 0.0 kB of 0.0 kB, and 0 of 1 file (100%)": {Progress: restic.Progress{TotalFiles: 1}, Counted: true},

@@ -133,7 +133,8 @@ func progressText(r progress.Report) string {
 	if left, ok := r.Left(); ok {
 		text += ", which leaves about " + duration(left)
 	}
-	return text
+	// restic does not tell how much it sends.
+	return text + "\n  This is how fast files are read here. What the storage already has is not sent."
 }
 
 // duration returns d as people say it.
