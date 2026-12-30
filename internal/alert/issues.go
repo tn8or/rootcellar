@@ -48,14 +48,19 @@ func (a *Alerter) Issues() []Issue {
 		for _, t := range failing {
 			since = earliest(since, t)
 		}
-		files := slices.Sorted(maps.Keys(failing))
-		for i, name := range files {
+		names := slices.Sorted(maps.Keys(failing))
+		files := make([]string, len(names))
+		for i, name := range names {
 			files[i] = clean(name)
 		}
-		if more := len(files) - filesListed; more > 0 {
-			files = append(files[:filesListed], fmt.Sprintf("and %d more", more))
+		if more := len(files) - filesListed; more > 0 && !a.AllFiles {
+			files = append(files[:filesListed], fmt.Sprintf(`and %d more. "rootcellar status --files" lists them all`, more))
 		}
-		issues = append(issues, Issue{f.Path, filesTitle(f.Path), since, filesTodo, indent(strings.Join(files, "\n")), true})
+		todo := filesTodo
+		if slices.ContainsFunc(names, ofPrograms) {
+			todo += " Files in AppData belong to programs, which can keep them locked all the time. There is no mail about those."
+		}
+		issues = append(issues, Issue{f.Path, filesTitle(f.Path), since, todo, indent(strings.Join(files, "\n")), true})
 	}
 	for _, u := range engine.UpkeepOf(a.State) {
 		// The engine has reported the others.

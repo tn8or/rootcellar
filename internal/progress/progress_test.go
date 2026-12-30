@@ -35,6 +35,7 @@ func (b *bench) steady(d time.Duration, speed, left int64) {
 	for range d / (100 * time.Millisecond) {
 		p := b.last.Progress
 		p.BytesDone += speed / 10
+		p.FilesDone++
 		p.TotalBytes, p.SecondsLeft = 1e9, left
 		b.after(100*time.Millisecond, p)
 	}
@@ -56,7 +57,7 @@ func TestSpeed(t *testing.T) {
 		t.Errorf("after 3 seconds: %+v", r)
 	}
 	b.steady(2*time.Minute, 1000, 0)
-	if r := b.read(); !r.SpeedKnown || r.Speed < 990 || r.Speed > 1010 {
+	if r := b.read(); !r.SpeedKnown || r.Speed < 990 || r.Speed > 1010 || r.FileSpeed < 9.9 || r.FileSpeed > 10.1 {
 		t.Errorf("steady: %+v", r)
 	} else if _, ok := r.Left(); ok {
 		t.Error("the time left is known before everything is counted")

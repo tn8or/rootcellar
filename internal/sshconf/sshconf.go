@@ -57,8 +57,9 @@ var hostKeyTypes = []struct {
 
 // Files are the SSH files in the folder Dir.
 type Files struct {
-	Dir string
-	Tag string // gives this copy a log of its own; empty means the usual one
+	Dir     string
+	Traffic string // the file where connections tell about their traffic, if not empty
+	Tag     string // gives this copy a log of its own; empty means the usual one
 }
 
 // EnsureKey makes a key pair if there is none, and returns the public key as a
@@ -314,6 +315,9 @@ func (f Files) ResticArgs(program string, t config.Target, connections int) ([]s
 		"--dir", filepath.ToSlash(f.path("")), "--log", filepath.ToSlash(f.LogPath()),
 		"--host", strings.ToLower(t.Host), "--port", strconv.Itoa(t.Port), "--user", t.User,
 		"--connections", strconv.Itoa(max(connections, 1))}
+	if f.Traffic != "" {
+		command = append(command, "--traffic", filepath.ToSlash(f.Traffic))
+	}
 	for i, arg := range command {
 		if unquotable(arg) || strings.HasSuffix(arg, `\`) {
 			return nil, fmt.Errorf("%q must not hold a double quote or control characters, or end with a backslash", arg)

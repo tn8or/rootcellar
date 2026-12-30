@@ -674,6 +674,21 @@ func TestUnreadableFileWaitsThreeDays(t *testing.T) {
 	}
 }
 
+// Programs on Windows keep some of their own files locked all the time.
+func TestNoMailAboutFilesOfPrograms(t *testing.T) {
+	b := newBench(t)
+	cookies, letter := `C:\Users\anna\AppData\Local\App\Cookies`, `C:\Users\anna\Documents\AppData\letter`
+	b.failingFiles(folderA, map[string]time.Time{cookies: start}).at(4 * day).want()
+	if issues := b.Issues(); len(issues) != 1 || !strings.Contains(issues[0].Message, cookies) || !strings.Contains(issues[0].Todo, "no mail") {
+		t.Errorf("issues %+v", issues)
+	}
+	b.failingFiles(folderA, map[string]time.Time{cookies: start, letter: start}).want(aFiles)
+	if body := b.mails[0].body; !strings.Contains(body, letter) || strings.Contains(body, cookies) {
+		t.Errorf("mail:\n%s", body)
+	}
+	b.failingFiles(folderA, map[string]time.Time{cookies: start}).want(solved + aFiles)
+}
+
 func TestManyUnreadableFiles(t *testing.T) {
 	for count, more := range map[int]string{20: "", 21: "and 1 more", 45: "and 25 more"} {
 		b := newBench(t)

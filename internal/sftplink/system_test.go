@@ -16,6 +16,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/tn8or/rootcellar/internal/config"
+	"github.com/tn8or/rootcellar/internal/progress"
 	"github.com/tn8or/rootcellar/internal/restic"
 	"github.com/tn8or/rootcellar/internal/sshconf"
 	"github.com/tn8or/rootcellar/internal/sshtest"
@@ -36,6 +37,7 @@ func TestBackupOverSeveralConnections(t *testing.T) {
 	if err := f.Pin(target.Host, target.Port, host.PublicKey()); err != nil {
 		t.Fatal(err)
 	}
+	f.Traffic = filepath.Join(t.TempDir(), "traffic.json")
 	r := &restic.Runner{Bin: bin, Repo: sshconf.RepoURL(target), Password: "test password", CacheDir: t.TempDir(),
 		SFTPArgs: arguments(t, f, target), SSHLog: f.LogPath(), Threads: 2, Connections: 4}
 	if err := runRestic(t, r, "init"); err != nil {
@@ -57,6 +59,9 @@ func TestBackupOverSeveralConnections(t *testing.T) {
 		t.Errorf("log %q, %v", log, err)
 	}
 	t.Logf("%s", log)
+	if got, ok := progress.ReadTraffic(f.Traffic, start, time.Now()); !ok || got.Connections < 1 || got.Bytes == 0 {
+		t.Errorf("traffic %+v, %v", got, ok)
+	}
 	if err := runRestic(t, r, "check", "--read-data"); err != nil {
 		t.Error(err)
 	}

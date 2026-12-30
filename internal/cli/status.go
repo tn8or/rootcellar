@@ -50,7 +50,9 @@ func (c *call) status() error {
 		c.say(`Rootcellar is busy with another command ("%s").`, holder.Command)
 	}
 
-	issues := s.alerter().Issues()
+	alerter := s.alerter()
+	alerter.AllFiles = c.files
+	issues := alerter.Issues()
 	anyRuns := false
 	for _, f := range s.cfg.Folders {
 		st := s.state.Folders[f.Path]
@@ -59,12 +61,19 @@ func (c *call) status() error {
 		runs := (running || held && holder.Command == "backup") && unfinished(st)
 		if runs {
 			anyRuns = true
-			c.say("  A backup is running since %s.", st.LastAttempt.Local().Format(timeFormat))
+			c.say("%s", runningText(st.LastAttempt, now))
 			if r, ok := progress.Read(c.dir.Progress(), f.Path, st.LastAttempt, now); ok {
 				c.say("%s", progressText(r))
 			}
-			if st.LastSuccess.IsZero() && st.Failures.Count+st.Failures.Offline > 0 {
-				c.say("  An earlier one was not finished. This one counts from the start again, but does not\n  send most of what the storage already has.")
+			if t, ok := progress.ReadTraffic(c.dir.Traffic(), st.LastAttempt, now); ok && s.cfg.Target.Host != "" {
+				c.say("%s", trafficText(t))
+			}
+			if st.Failures.Count+st.Failures.Offline > 0 {
+				if st.LastSuccess.IsZero() {
+					c.say("  No backup has been completed yet, this session will try to resume previous transfers if possible")
+				} else {
+					c.say("  This session will try to resume previous transfers if possible")
+				}
 			}
 		}
 		c.sayIssues(issues, f.Path, runs)
@@ -124,12 +133,10 @@ func progressText(r progress.Report) string {
 		text = fmt.Sprintf("  Done: %s and %s. Still counting: %s and %s found so far",
 			size(r.BytesDone), count(r.FilesDone, "file"), size(r.TotalBytes), count(r.TotalFiles, "file"))
 	}
-	if r.SpeedKnown && r.Speed == 0 {
-		text += "\n  Speed: nothing was done in the last minute"
+	if r.SpeedKnown && r.Speed == 0 && r.FileSpeed == 0 {
+		text += "\n  Disk read speed: nothing was read in the last minute"
 	} else if r.SpeedKnown {
-		// restic does not tell how much it sends.
-		text += fmt.Sprintf("\n  Speed: %s/s", size(r.Speed)) +
-			"\n  This is how fast files are read here. What the storage already has is not sent."
+		text += fmt.Sprintf("\n  Disk read speed: %s/s, %s", size(r.Speed), filesPerSecond(r.FileSpeed))
 	}
 	if left, ok := r.Left(); ok {
 		text += "\n  Time left: about " + duration(left)
@@ -137,6 +144,33 @@ func progressText(r progress.Report) string {
 		text += "\n  Time left: not known yet"
 	}
 	return text
+}
+
+// filesPerSecond has a decimal only where it says something.
+func filesPerSecond(n float64) string {
+	if n < 10 {
+		return fmt.Sprintf("%.1f files/s", n)
+	}
+	return fmt.Sprintf("%.0f files/s", n)
+}
+
+// runningText tells how long a backup has run, on indented lines.
+func runningText(started, now time.Time) string {
+	const format = timeFormat + ":05"
+	text := fmt.Sprintf("  A backup is running since %s\n  Time now: %s", started.Local().Format(format), now.Local().Format(format))
+	if ran := now.Round(0).Sub(started.Round(0)).Round(time.Second); ran >= 0 { // or the clock was set back
+		text += fmt.Sprintf("\n  Running for: %s", ran)
+	}
+	return text
+}
+
+// trafficText tells what goes over the network, on indented lines.
+func trafficText(t progress.Traffic) string {
+	text := ""
+	if t.SpeedKnown {
+		text = fmt.Sprintf("  Network throughput: %s/s\n", size(t.Speed))
+	}
+	return text + fmt.Sprintf("  Network connections: %d", t.Connections)
 }
 
 // duration returns d as people say it.
@@ -162,13 +196,18 @@ func (c *call) sayIssues(issues []alert.Issue, folder string, runs bool) {
 		if i.Folder != folder {
 			continue
 		}
-		c.say("  PROBLEM since %s: %s", i.Since.Local().Format(timeFormat), i.Title)
-		if runs && i.Retried {
-			c.say("  That was before the backup that is running now, which may solve it.")
+		label := "Details:"
+		if i.Retried {
+			label = "Status from previous backup attempt:"
 		}
+		if runs && i.Retried && i.Message != "" { // it may be solved already
+			c.say("  %s\n  %s\n%s", label, i.Title, i.Message)
+			continue
+		}
+		c.say("  PROBLEM since %s: %s", i.Since.Local().Format(timeFormat), i.Title)
 		c.say("  What to do: %s", i.Todo)
 		if i.Message != "" {
-			c.say("  Details:\n%s", i.Message)
+			c.say("  %s\n%s", label, i.Message)
 		}
 	}
 }

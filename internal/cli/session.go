@@ -75,7 +75,7 @@ func (c *call) newSession(cfg *config.Config) (*session, error) {
 		return nil, err
 	}
 	return &session{call: c, cfg: cfg, version: version, state: &state.State{},
-		secrets: c.Secrets(c.dir.Secrets(), c.dataDir != ""), ssh: sshconf.Files{Dir: c.dir.SSH()}}, nil
+		secrets: c.Secrets(c.dir.Secrets(), c.dataDir != ""), ssh: sshconf.Files{Dir: c.dir.SSH(), Traffic: c.dir.Traffic()}}, nil
 }
 
 // load reads the configuration and the state. A command that changes the state must
@@ -204,7 +204,7 @@ func (c *call) openToRead() (repo *restic.Repo, done func(), err error) {
 	if st, err := state.Load(c.dir.State()); err == nil && st.RecoveryConfirmed { // or it is a new one
 		s.state = st
 	}
-	s.ssh.Tag = strconv.Itoa(os.Getpid())
+	s.ssh.Tag, s.ssh.Traffic = strconv.Itoa(os.Getpid()), ""
 	repo, err = s.open()
 	return repo, s.ssh.RemoveTagged, err
 }

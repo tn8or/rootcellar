@@ -39,6 +39,20 @@ Every pull request also has program files, under "Artifacts" on the page of its 
 
 On Windows, write `.\rootcellar` instead. `rootcellar help` lists all commands. With `--data-dir <folder>`, everything stays in that folder, including the keys, which are otherwise in the Keychain on macOS.
 
+### Faster backups on Windows
+
+Windows Defender scans every file that restic opens, which slows down a backup of many small files. You can leave restic out of that. Rootcellar never does it by itself. In PowerShell as administrator:
+
+```powershell
+Add-MpPreference -ExclusionProcess "C:\ProgramData\Rootcellar\restic\restic-0.19.1.exe"
+```
+
+Defender then does not scan files when this program opens them, but still does when others do. The rule is about this one version of restic, so a newer one needs a new rule. To undo it:
+
+```powershell
+Remove-MpPreference -ExclusionProcess "C:\ProgramData\Rootcellar\restic\restic-0.19.1.exe"
+```
+
 ### Prepare a computer for someone else
 
 Make the setup on your own computer, in a folder of its own, and keep the recovery code:

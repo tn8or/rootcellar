@@ -53,6 +53,7 @@ type options struct {
 	mailPassword  bool
 	to            string
 	anyway        bool
+	files         bool
 }
 
 // errStopped says that ctx has ended, instead of what restic said about it.
@@ -99,7 +100,11 @@ var commands = []command{
 	{name: "trust-server", help: "Approve that the backup server has a new key.", run: (*call).trustServer},
 	{name: "run", help: "Back up as the configuration says, until stopped.\nA changed configuration is used after a restart.", run: (*call).runEngine},
 	{name: "backup", params: "[<folder>]", help: "Back up all folders, or one, now.", most: 1, run: (*call).backup},
-	{name: "status", help: "Tell when each folder was backed up, and what is wrong.", run: (*call).status},
+	{name: "status", params: "[--files]",
+		help: "Tell when each folder was backed up, and what is wrong.\n" +
+			"--files lists every file that could not be read.",
+		flags: func(f *flag.FlagSet, o *options) { f.BoolVar(&o.files, "files", false, "") },
+		run:   (*call).status},
 	{name: "snapshots", params: "<folder>", help: "List the backups of a folder.", least: 1, most: 1, run: (*call).snapshots},
 	{name: "restore", params: "<snapshot> <path> --to <folder>",
 		help:  "Restore a file or folder to a new folder. The snapshot\nis an ID from snapshots, or latest.",
