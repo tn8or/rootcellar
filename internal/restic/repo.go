@@ -410,6 +410,46 @@ func (r *Repo) Prune(ctx context.Context) error {
 	return r.runUnlocked(ctx, nil, "prune", "--json")
 }
 
+// What "repair index" says about damage: pack files that are gone or have the wrong
+// size, and index files that cannot be read.
+var (
+	goneFromIndex  = regexp.MustCompile(`^removing not found pack file [0-9a-f]{64}`)
+	resizedInIndex = regexp.MustCompile(`^reindexing pack file [0-9a-f]{64} with unexpected size `)
+	invalidIndex   = regexp.MustCompile(`^removing invalid index [0-9a-f]{64}: `)
+)
+
+// Reindex makes restic find what a backup that was cut off has sent. restic only uses
+// what is in an index, and saves one about every 10 minutes. It needs the repository for
+// itself, so it is Locked while anything else uses it.
+//
+// The error is Damaged if the index had files that are gone or damaged. They are then out
+// of it, so the next backup sends their content again if it can, and calling this again
+// gives no error.
+func (r *Repo) Reindex(ctx context.Context) error {
+	return r.retryLocked(ctx, func() error {
+		var damage lines
+		wrong := false
+		err := r.R.Run(ctx, func(line []byte) {
+			text := string(line)
+			switch {
+			case goneFromIndex.MatchString(text):
+			case resizedInIndex.MatchString(text):
+				wrong = true
+			// An index that only could not be fetched is made again from the pack files.
+			case invalidIndex.MatchString(text) && textKind(reason(text)) == Damaged:
+				wrong = true
+			default:
+				return
+			}
+			damage.add(text, r.R.Password)
+		}, "repair", "index", "--json")
+		if err != nil || len(damage.kept) == 0 {
+			return err
+		}
+		return &Error{Kind: Damaged, Message: damage.after("the index had files that are gone or damaged"), WrongData: wrong}
+	})
+}
+
 // These match what check says about one pack file of the repository.
 var (
 	missingPack = regexp.MustCompile(`^pack [0-9a-f]{64}: does not exist\n?$`)
