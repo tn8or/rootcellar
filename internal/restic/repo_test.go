@@ -821,6 +821,21 @@ func skipIfKept(t *testing.T, err error, pid int) {
 	}
 }
 
+// untilUnlocked runs restic again, as the engine does later, while the lock of a killed
+// process is in the way. Its ID can be in use for a moment only: the system may even
+// give it to the restic that is to remove the lock, which then finds itself.
+func untilUnlocked(run func() error) error {
+	err := run()
+	for range 4 {
+		if KindOf(err) != Locked {
+			break
+		}
+		time.Sleep(time.Second)
+		err = run()
+	}
+	return err
+}
+
 func TestPruneAfterKilledBackup(t *testing.T) {
 	t.Parallel()
 	r := newRepo(t)
@@ -869,7 +884,7 @@ func TestPruneAfterKilledBackup(t *testing.T) {
 	if err := os.CopyFS(stale, os.DirFS(filepath.Join(r.R.Repo, "locks"))); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.Prune(t.Context()); err != nil {
+	if err := untilUnlocked(func() error { return r.Prune(t.Context()) }); err != nil {
 		skipIfKept(t, err, cmd.Process.Pid)
 		t.Errorf("Prune: %v", err)
 	}
@@ -890,7 +905,7 @@ func TestPruneAfterKilledBackup(t *testing.T) {
 		if err := os.CopyFS(filepath.Join(r.R.Repo, "locks"), os.DirFS(stale)); err != nil {
 			t.Fatal(err)
 		}
-		if err := run(); err != nil {
+		if err := untilUnlocked(run); err != nil {
 			skipIfKept(t, err, cmd.Process.Pid)
 			t.Errorf("%s: %v", name, err)
 		}

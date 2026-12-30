@@ -968,6 +968,21 @@ func skipIfKept(t *testing.T, err error, pid int) {
 	}
 }
 
+// untilUnlocked tries again while the lock of a killed process is in the way. Its ID
+// can be in use for a moment only: the system may even give it to the restic that is to
+// remove the lock, which then finds itself.
+func untilUnlocked(run func() error) error {
+	err := run()
+	for range 4 {
+		if restic.KindOf(err) != restic.Locked {
+			break
+		}
+		time.Sleep(time.Second)
+		err = run()
+	}
+	return err
+}
+
 // Removing a key locks the repository, so an interrupted Begin can leave a lock.
 func TestStaleLock(t *testing.T) {
 	t.Parallel()
@@ -1024,7 +1039,7 @@ func TestStaleLock(t *testing.T) {
 		"Confirm": func() error { return m.Confirm(t.Context(), code) },
 		"Join":    func() error { return m.Join(t.Context(), code) },
 	} {
-		if err := run(); err != nil {
+		if err := untilUnlocked(run); err != nil {
 			skipIfKept(t, err, cmd.Process.Pid)
 			t.Fatalf("%s: %v", name, err)
 		}
@@ -1032,7 +1047,10 @@ func TestStaleLock(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	code, err = m.Begin(t.Context())
+	err = untilUnlocked(func() (err error) {
+		code, err = m.Begin(t.Context())
+		return err
+	})
 	if err != nil {
 		skipIfKept(t, err, cmd.Process.Pid)
 		t.Fatal(err)
