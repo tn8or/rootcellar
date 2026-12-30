@@ -178,6 +178,7 @@ func (l *link) greet(hello []byte) (version []byte, err error) {
 	return p, err
 }
 
+// mux needs dial, max, log and out.
 type mux struct {
 	dial  func() (*link, error)
 	max   int
@@ -194,10 +195,10 @@ type mux struct {
 	nextDial time.Time
 }
 
-// run serves the SFTP client on in and out until in ends. It opens up to max
+// run serves the SFTP client on in and m.out until in ends. It opens up to m.max
 // connections, each when all others have a file open.
-func run(dial func() (*link, error), max int, in io.Reader, out, log io.Writer) error {
-	first, err := dial()
+func (m *mux) run(in io.Reader) error {
+	first, err := m.dial()
 	if err != nil {
 		return err
 	}
@@ -215,8 +216,8 @@ func run(dial func() (*link, error), max int, in io.Reader, out, log io.Writer) 
 	if err != nil {
 		return fmt.Errorf("connection lost: %w", err)
 	}
-	m := &mux{dial: dial, max: min(max, 255), log: log, hello: hello, out: out, lost: make(chan error, 1)}
-	if err := writePacket(out, withoutHandles(version)); err != nil {
+	m.hello, m.lost = hello, make(chan error, 1)
+	if err := writePacket(m.out, withoutHandles(version)); err != nil {
 		return err
 	}
 	m.add(first)
@@ -336,15 +337,27 @@ func (m *mux) request(p []byte) error {
 	return nil
 }
 
+// connections returns how many there are now.
+func (m *mux) connections() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.alive()
+}
+
+// alive is connections for a caller that holds mu.
+func (m *mux) alive() (n int) {
+	for _, l := range m.links {
+		if !l.lost {
+			n++
+		}
+	}
+	return n
+}
+
 // grow opens another connection in the background, if there may be more. The caller
 // holds mu.
 func (m *mux) grow() {
-	alive := 0
-	for _, l := range m.links {
-		if !l.lost {
-			alive++
-		}
-	}
+	alive := m.alive()
 	// Handles have one byte for the number.
 	if m.dialing || alive >= m.max || len(m.links) > 255 || time.Now().Before(m.nextDial) {
 		return
@@ -419,12 +432,7 @@ func (m *mux) drop(l *link, err error) {
 	l.lost = true
 	asked := l.asked
 	l.asked = make(map[[4]byte]byte)
-	alive := 0
-	for _, other := range m.links {
-		if !other.lost {
-			alive++
-		}
-	}
+	alive := m.alive()
 	m.nextDial = time.Now().Add(redialDelay)
 	m.mu.Unlock()
 	if alive == 0 {

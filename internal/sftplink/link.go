@@ -17,10 +17,12 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/crypto/ssh"
 
+	"github.com/tn8or/rootcellar/internal/progress"
 	"github.com/tn8or/rootcellar/internal/sshconf"
 )
 
@@ -35,15 +37,18 @@ var (
 	aliveTimeout   = 2 * time.Minute
 )
 
+const trafficEvery = 2 * time.Second
+
 // Main runs the program with the arguments that follow sshconf.LinkCommand.
 func Main(args []string, in io.Reader, out io.Writer) (exitCode int) {
-	var s server
+	s := server{bytes: new(atomic.Int64)}
 	flags := flag.NewFlagSet(sshconf.LinkCommand, flag.ContinueOnError)
 	flags.StringVar(&s.files.Dir, "dir", "", "")
 	flags.StringVar(&s.host, "host", "", "")
 	flags.StringVar(&s.user, "user", "", "")
 	flags.IntVar(&s.port, "port", 22, "")
 	logPath := flags.String("log", "", "")
+	trafficPath := flags.String("traffic", "", "")
 	connections := flags.Int("connections", 1, "")
 	if err := flags.Parse(args); err != nil {
 		return 2
@@ -54,7 +59,18 @@ func Main(args []string, in io.Reader, out io.Writer) (exitCode int) {
 		return failed
 	}
 	defer log.Close()
-	if err := run(s.dial, *connections, in, out, log); err != nil {
+	m := &mux{dial: s.dial, max: *connections, out: out, log: log}
+	if *trafficPath != "" {
+		w := &progress.TrafficWriter{Path: *trafficPath}
+		go func() {
+			for ; ; time.Sleep(trafficEvery) {
+				if n := m.connections(); n > 0 {
+					w.Update(time.Now(), s.bytes.Load(), n)
+				}
+			}
+		}()
+	}
+	if err := m.run(in); err != nil {
 		fmt.Fprintln(log, err)
 		return failed
 	}
@@ -66,6 +82,25 @@ type server struct {
 	host  string
 	port  int
 	user  string
+	bytes *atomic.Int64 // both ways, over all connections
+}
+
+// countedConn adds what is sent and received to bytes.
+type countedConn struct {
+	net.Conn
+	bytes *atomic.Int64
+}
+
+func (c countedConn) Read(b []byte) (int, error) {
+	n, err := c.Conn.Read(b)
+	c.bytes.Add(int64(n))
+	return n, err
+}
+
+func (c countedConn) Write(b []byte) (int, error) {
+	n, err := c.Conn.Write(b)
+	c.bytes.Add(int64(n))
+	return n, err
 }
 
 // dial makes a connection. The texts of its errors are known to internal/restic.
@@ -87,7 +122,7 @@ func (s server) dial() (*link, error) {
 		tcp.SetWriteBuffer(4 << 20)
 	}
 	conn.SetDeadline(time.Now().Add(connectTimeout))
-	l, err := s.open(conn, address, signer, hostKey, algorithms)
+	l, err := s.open(countedConn{conn, s.bytes}, address, signer, hostKey, algorithms)
 	if err != nil {
 		conn.Close()
 		return nil, err
