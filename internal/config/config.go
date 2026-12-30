@@ -35,6 +35,7 @@ type Config struct {
 	// CloudFiles is whether files that are only in the cloud are fetched and backed up.
 	// It is left out when false, so that it does not change older fingerprints.
 	CloudFiles bool `json:",omitempty"`
+	Threads    int  `json:",omitempty"` // how much is done at a time
 	Retention  Retention
 	Folders    []Folder
 	Alert      Alert
@@ -75,6 +76,8 @@ const (
 	defaultEvery        = day
 	defaultNoSuccessFor = 3 * day
 	defaultSFTPPort     = 22
+	defaultThreads      = 4
+	mostThreads         = 64
 )
 
 // file is the layout of the YAML file, before validation.
@@ -82,6 +85,7 @@ type file struct {
 	Target     string   `yaml:"target"`
 	Exclude    []string `yaml:"exclude,omitempty"`
 	CloudFiles bool     `yaml:"cloud_files,omitempty"`
+	Threads    *int     `yaml:"threads,omitempty"`
 	Retention  struct {
 		KeepAll     string `yaml:"keep_all,omitempty"`
 		KeepMonthly *int   `yaml:"keep_monthly,omitempty"`
@@ -163,6 +167,14 @@ func Parse(b []byte, home string) (*Config, error) {
 			return nil, errors.New("retention.keep_monthly: must not be negative")
 		}
 		c.Retention.KeepMonthly = *n
+	}
+
+	c.Threads = defaultThreads
+	if n := f.Threads; n != nil {
+		if *n < 1 || *n > mostThreads {
+			return nil, fmt.Errorf("threads: must be from 1 to %d", mostThreads)
+		}
+		c.Threads = *n
 	}
 
 	if len(f.Folders) == 0 {
@@ -248,7 +260,11 @@ func explain(err error) error {
 // Fingerprint returns a hash that differs between configurations that mean something
 // else, but not when only the text of the file does.
 func (c *Config) Fingerprint() string {
-	b, err := json.Marshal(c)
+	same := *c
+	if same.Threads == defaultThreads {
+		same.Threads = 0 // left out, as in fingerprints from before there was such a setting
+	}
+	b, err := json.Marshal(same)
 	if err != nil {
 		panic(err) // it has only text and numbers
 	}

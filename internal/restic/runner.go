@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -37,7 +38,10 @@ type Runner struct {
 	CacheDir string   // empty means restic's default
 	SFTPArgs []string // options that come before the command; empty for local targets
 	SSHLog   string   // file that SFTPArgs make ssh log to; read when restic fails; empty if there is none
-	NoLock   bool     // read also while another restic cleans up, which may remove what is being read
+	// Threads is how many files restic reads, transfers it makes and processor cores it
+	// uses at a time; 0 means restic's defaults. The transfers share one connection.
+	Threads int
+	NoLock  bool // read also while another restic cleans up, which may remove what is being read
 }
 
 // Run runs restic and calls onLine, which may be nil, with each complete line of
@@ -55,6 +59,13 @@ func (r *Runner) Run(ctx context.Context, onLine func([]byte), args ...string) e
 func (r *Runner) run(ctx context.Context, stdin string, onLine func([]byte), args ...string) (stderrText string, err error) {
 	oldLog := r.clearSSHLog()
 	options := slices.Clone(r.SFTPArgs)
+	if r.Threads > 0 {
+		backend := "local"
+		if strings.HasPrefix(r.Repo, "sftp:") {
+			backend = "sftp"
+		}
+		options = append(options, "-o", fmt.Sprintf("%s.connections=%d", backend, r.Threads))
+	}
 	if r.NoLock {
 		options = append(options, "--no-lock")
 	}
@@ -230,6 +241,10 @@ func (r *Runner) env() []string {
 	env = append(env, "RESTIC_REPOSITORY="+r.Repo, "RESTIC_PASSWORD="+r.Password)
 	if r.CacheDir != "" {
 		env = append(env, "RESTIC_CACHE_DIR="+r.CacheDir)
+	}
+	if r.Threads > 0 {
+		env = append(env, fmt.Sprintf("RESTIC_READ_CONCURRENCY=%d", r.Threads),
+			fmt.Sprintf("GOMAXPROCS=%d", min(r.Threads, runtime.NumCPU())))
 	}
 	return env
 }
