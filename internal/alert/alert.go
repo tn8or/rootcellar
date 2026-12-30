@@ -58,12 +58,13 @@ type Mailer interface {
 // Alerter decides when to send mail. It keeps what it knows in State.Problems.
 // All fields must be set. Only one of its methods may run at a time.
 type Alerter struct {
-	State   *state.State
-	Cfg     config.Alert
-	Folders []config.Folder // all that are backed up; problems with others are dropped
-	Mail    Mailer
-	Now     func() time.Time
-	Host    string // the name of this computer in the mails
+	State    *state.State
+	Cfg      config.Alert
+	Folders  []config.Folder // all that are backed up; problems with others are dropped
+	Mail     Mailer
+	Now      func() time.Time
+	Host     string // the name of this computer in the mails
+	AllFiles bool   // whether Issues lists every file that cannot be read
 
 	failures    int       // to send, in a row
 	lastFailure time.Time // when that Flush began

@@ -52,8 +52,8 @@ func (a *Alerter) Issues() []Issue {
 		for i, name := range files {
 			files[i] = clean(name)
 		}
-		if more := len(files) - filesListed; more > 0 {
-			files = append(files[:filesListed], fmt.Sprintf("and %d more", more))
+		if more := len(files) - filesListed; more > 0 && !a.AllFiles {
+			files = append(files[:filesListed], fmt.Sprintf(`and %d more. "rootcellar status --files" lists them all`, more))
 		}
 		issues = append(issues, Issue{f.Path, filesTitle(f.Path), since, filesTodo, indent(strings.Join(files, "\n")), true})
 	}

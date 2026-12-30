@@ -4,6 +4,7 @@ package alert
 
 import (
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -93,5 +94,21 @@ func TestAdviceAboutRecoveryCode(t *testing.T) {
 	}
 	if strings.Contains(advice, "Never send the code to anyone") {
 		t.Errorf("%q forbids what the other person must do", advice)
+	}
+}
+
+func TestIssuesListFiles(t *testing.T) {
+	b := newBench(t)
+	files := map[string]time.Time{}
+	for n := range 25 {
+		files[fmt.Sprintf("/data/b/file-%02d", n)] = b.now
+	}
+	b.failingFiles(folderB, files)
+	for all, want := range map[bool]int{false: 20, true: 25} {
+		b.AllFiles = all
+		message := b.Issues()[0].Message
+		if got := strings.Count(message, "/data/b/file-"); got != want || strings.Contains(message, "and 5 more") == all {
+			t.Errorf("AllFiles %v: %d files, want %d:\n%s", all, got, want, message)
+		}
 	}
 }

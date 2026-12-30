@@ -50,7 +50,9 @@ func (c *call) status() error {
 		c.say(`Rootcellar is busy with another command ("%s").`, holder.Command)
 	}
 
-	issues := s.alerter().Issues()
+	alerter := s.alerter()
+	alerter.AllFiles = c.files
+	issues := alerter.Issues()
 	anyRuns := false
 	for _, f := range s.cfg.Folders {
 		st := s.state.Folders[f.Path]
