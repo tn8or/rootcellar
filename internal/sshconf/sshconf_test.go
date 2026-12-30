@@ -169,7 +169,7 @@ func TestRemove(t *testing.T) {
 	}
 	target := config.Target{User: "me", Host: "example.com", Port: 23, Path: "x"}
 	server, other := newKey(), newKey()
-	if err := errors.Join(f.Pin("example.com", 23, server), f.Pin("example.com", 22, other), f.WriteConfig(target),
+	if err := errors.Join(f.Pin("example.com", 23, server), f.Pin("example.com", 22, other), f.Check(target),
 		os.WriteFile(filepath.Join(f.Dir, "mine"), nil, 0o600)); err != nil {
 		t.Fatal(err)
 	}
@@ -313,75 +313,71 @@ func TestPinReplacesEntryForHost(t *testing.T) {
 	}
 }
 
-func TestWriteConfig(t *testing.T) {
+func TestCredentials(t *testing.T) {
 	for kind, algorithms := range map[string]string{
 		"ed25519": "ssh-ed25519",
 		"ecdsa":   "ecdsa-sha2-nistp256",
 		"rsa":     "rsa-sha2-512,rsa-sha2-256",
 	} {
 		t.Run(kind, func(t *testing.T) {
-			f := Files{Dir: filepath.Join(t.TempDir(), "100% sure")}
-			target := config.Target{User: "u1", Host: "NAS.example", Port: 2222, Path: "backup"}
-			if err := f.Pin(target.Host, target.Port, newSigner(t, kind).PublicKey()); err != nil {
+			f := Files{Dir: t.TempDir()}
+			public, err := f.EnsureKey()
+			if err != nil {
 				t.Fatal(err)
 			}
-			if err := f.WriteConfig(target); err != nil {
+			pinned := newSigner(t, kind).PublicKey()
+			if err := f.Pin("NAS.example", 2222, pinned); err != nil {
 				t.Fatal(err)
 			}
-			dir := strings.ReplaceAll(filepath.ToSlash(f.Dir), "%", "%%")
-			want := `Host rootcellar
-  HostName nas.example
-  Port 2222
-  User u1
-  IdentityFile "` + dir + `/id_ed25519"
-  UserKnownHostsFile "` + dir + `/known_hosts"
-  GlobalKnownHostsFile none
-  HostKeyAlgorithms ` + algorithms + `
-  IdentitiesOnly yes
-  StrictHostKeyChecking yes
-  BatchMode yes
-  ConnectTimeout 30
-  ServerAliveInterval 30
-  ServerAliveCountMax 4
-`
-			if got := read(t, filepath.Join(f.Dir, configFile)); got != want {
-				t.Errorf("got:\n%swant:\n%s", got, want)
+			key, hostKey, got, err := f.Credentials("nas.example", 2222)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if publicLine(key.PublicKey()) != public || publicLine(hostKey) != publicLine(pinned) || strings.Join(got, ",") != algorithms {
+				t.Errorf("got %v, %v, %q", key.PublicKey(), hostKey, got)
 			}
 		})
 	}
 }
 
-func TestWriteConfigNeedsPinnedKey(t *testing.T) {
+func TestCheckNeedsPinnedKey(t *testing.T) {
 	f := Files{Dir: t.TempDir()}
 	if err := f.Pin("nas.example", 22, newSigner(t, "ed25519").PublicKey()); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.WriteConfig(config.Target{User: "u", Host: "nas.example", Port: 2222, Path: "p"}); err == nil {
+	if err := f.Check(config.Target{User: "u", Host: "nas.example", Port: 2222, Path: "p"}); err == nil {
 		t.Error("no error although no key is pinned for the port")
 	}
 }
 
-func TestWriteConfigRefusesQuoteInFolder(t *testing.T) {
+func TestCheckRefusesQuoteInFolder(t *testing.T) {
 	// Not created on disk, as Windows does not allow the name.
 	f := Files{Dir: filepath.Join(t.TempDir(), `a"b`)}
-	if err := f.WriteConfig(config.Target{User: "u", Host: "h", Port: 22, Path: "p"}); err == nil || !strings.Contains(err.Error(), "quote") {
+	if err := f.Check(config.Target{User: "u", Host: "h", Port: 22, Path: "p"}); err == nil || !strings.Contains(err.Error(), "quote") {
 		t.Errorf("got %v", err)
 	}
 }
 
 func TestResticArgs(t *testing.T) {
 	f := Files{Dir: filepath.Join(t.TempDir(), "O'Neil, App Support")}
-	args := f.ResticArgs()
-	if len(args) != 2 || args[0] != "-o" {
-		t.Fatalf("got %q", args)
+	target := config.Target{User: "u1", Host: "NAS.example", Port: 2222, Path: "x"}
+	for connections, want := range map[int]string{0: "1", 1: "1", 3: "3"} {
+		args, err := f.ResticArgs("/a b/rootcellar", target, connections)
+		if err != nil || len(args) != 2 || args[0] != "-o" {
+			t.Fatalf("got %q, %v", args, err)
+		}
+		fields, err := csv.NewReader(strings.NewReader(args[1])).Read()
+		if err != nil {
+			t.Fatal(err)
+		}
+		wanted := []string{`sftp.command="/a b/rootcellar" "sftp-link" "--dir" "` + filepath.ToSlash(f.Dir) + `" "--log" "` + filepath.ToSlash(f.LogPath()) +
+			`" "--host" "nas.example" "--port" "2222" "--user" "u1" "--connections" "` + want + `"`}
+		if !slices.Equal(fields, wanted) {
+			t.Errorf("got %q, want %q", fields, wanted)
+		}
 	}
-	fields, err := csv.NewReader(strings.NewReader(args[1])).Read()
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := []string{`sftp.args=-F "` + filepath.ToSlash(f.Dir) + `/ssh_config" -E "` + filepath.ToSlash(f.LogPath()) + `"`}
-	if !slices.Equal(fields, want) {
-		t.Errorf("got %q, want %q", fields, want)
+	if args, err := f.ResticArgs(`a"b`, target, 1); err == nil {
+		t.Errorf("a program with a quote: %q", args)
 	}
 }
 
@@ -422,60 +418,27 @@ func TestPinnedKey(t *testing.T) {
 	}
 }
 
-// Another copy of the program may be reading the file.
-func TestWriteConfigLeavesSameFile(t *testing.T) {
-	f := Files{Dir: t.TempDir()}
-	target := config.Target{User: "u12345", Host: "example.com", Port: 23, Path: "backup"}
-	if err := f.Pin(target.Host, target.Port, newSigner(t, "ed25519").PublicKey()); err != nil {
-		t.Fatal(err)
-	}
-	write := func() os.FileInfo {
-		t.Helper()
-		if err := f.WriteConfig(target); err != nil {
-			t.Fatal(err)
-		}
-		info, err := os.Stat(f.path(configFile))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return info
-	}
-	first := write()
-	if !os.SameFile(first, write()) {
-		t.Error("the file was replaced by the same content")
-	}
-	target.User = "u12345-sub1"
-	write()
-	if !strings.Contains(read(t, f.path(configFile)), "User u12345-sub1\n") {
-		t.Error("the file was not replaced by other content")
-	}
-}
-
 func TestTag(t *testing.T) {
 	dir := t.TempDir()
 	usual, own := Files{Dir: dir}, Files{Dir: dir, Tag: "1"}
 	if usual.LogPath() == own.LogPath() || filepath.Base(own.LogPath()) != "ssh-1.log" {
 		t.Errorf("logs %s and %s", usual.LogPath(), own.LogPath())
 	}
-	if args := strings.Join(own.ResticArgs(), " "); !strings.Contains(args, "/ssh-1.log") || !strings.Contains(args, "/ssh_config-1") {
-		t.Errorf("arguments %s", args)
+	args, err := own.ResticArgs("rootcellar", config.Target{User: "u", Host: "h", Port: 22, Path: "p"}, 1)
+	if err != nil || !strings.Contains(args[1], "/ssh-1.log") {
+		t.Errorf("arguments %q, %v", args, err)
 	}
-	target := config.Target{User: "u12345", Host: "example.com", Port: 23, Path: "backup"}
-	if err := usual.Pin(target.Host, target.Port, newSigner(t, "ed25519").PublicKey()); err != nil {
-		t.Fatal(err)
-	}
-	if err := errors.Join(usual.WriteConfig(target), own.WriteConfig(target), os.WriteFile(own.LogPath(), nil, 0o600)); err != nil {
+	if err := errors.Join(os.WriteFile(usual.LogPath(), nil, 0o600), os.WriteFile(own.LogPath(), nil, 0o600)); err != nil {
 		t.Fatal(err)
 	}
 	usual.RemoveTagged()
 	own.RemoveTagged()
 	files, _ := filepath.Glob(filepath.Join(dir, "*"))
-	if want := []string{usual.path(knownHostsFile), usual.path(configFile)}; !slices.Equal(files, want) {
+	if want := []string{usual.LogPath()}; !slices.Equal(files, want) {
 		t.Errorf("left %q, want %q", files, want)
 	}
 }
 
-// ssh refuses a key that others can read, which looks like a rejected login.
 func TestKeyPermissionsAreRepaired(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the mode does not limit access")
@@ -488,8 +451,8 @@ func TestKeyPermissionsAreRepaired(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, use := range map[string]func() error{
-		"EnsureKey":   func() error { _, err := f.EnsureKey(); return err },
-		"WriteConfig": func() error { return f.WriteConfig(config.Target{User: "u", Host: "h", Port: 22, Path: "p"}) },
+		"EnsureKey": func() error { _, err := f.EnsureKey(); return err },
+		"Check":     func() error { return f.Check(config.Target{User: "u", Host: "h", Port: 22, Path: "p"}) },
 	} {
 		if err := os.Chmod(f.path(keyFile), 0o644); err != nil {
 			t.Fatal(err)

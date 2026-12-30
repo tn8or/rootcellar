@@ -26,6 +26,7 @@ import (
 	"github.com/tn8or/rootcellar/internal/config"
 	"github.com/tn8or/rootcellar/internal/datadir"
 	"github.com/tn8or/rootcellar/internal/secrets"
+	"github.com/tn8or/rootcellar/internal/sshconf"
 	"github.com/tn8or/rootcellar/internal/sshtest"
 	"github.com/tn8or/rootcellar/internal/state"
 )
@@ -39,6 +40,9 @@ const programEnv = "ROOTCELLAR_TEST_SECRETS"
 const lockedEnv = "ROOTCELLAR_TEST_LOCKED"
 
 func TestMain(m *testing.M) {
+	if len(os.Args) > 1 && os.Args[1] == sshconf.LinkCommand {
+		os.Exit(start(newProgram(), os.Args[1:]))
+	}
 	if bin := os.Getenv(lockedEnv); bin != "" {
 		if !slices.Contains(os.Args, "--no-lock") {
 			os.Exit(11)

@@ -30,7 +30,16 @@ The final message can quote a path, so only the reason at its end says what went
 ## Behaviour the engine relies on
 
 - **Passing SSH options:** `-o sftp.args=...` is parsed as CSV before it is split into arguments. A plain double quote is refused, so a path with a space needs care. An `ssh_config` file passed with `-F`, and the whole option CSV-encoded, worked with a space, a comma and an apostrophe in the path.
-- **Connections:** one restic process opened one `ssh` process during a 400 MB backup.
+- **Connections:** one restic process opens one `ssh` process, whatever `sftp.connections` is. Rootcellar no longer uses `ssh`, but the program that restic starts in its place behaves the same towards restic: exit status 255 and a log file with the reason.
+- **Speed of SSH, measured 2026-12-30** with a server on the same machine, and a delay added in between. MB/s:
+
+  | | 1 connection, 0 ms | 1 connection, 20 ms | 4 connections, 20 ms |
+  | --- | --- | --- | --- |
+  | `ssh` of Windows, on a GitHub Windows machine | 11 | 12 | 30 |
+  | Go's SSH client, same machine | 632 | 95 | 356 |
+  | `ssh` on Linux | | 90 | 330 |
+
+  So the program sets the limit on Windows, not the delay. With another client, the 2 MB that SSH allows under way on a connection do, and more connections help. A real line to a Storage Box has not been measured yet.
 - **Locks:** `forget` and `prune` are refused while a backup runs. Two backups can run at once. A killed backup leaves a lock, which does not stop later backups but does stop `prune`. `restic unlock` removed it, as the process was gone. It only asks the system whether a process with that ID exists, so it keeps the lock if another process has got the ID, even `restic unlock` itself, or, on Windows, if any program still has the dead one open. Such a lock goes when it is 30 minutes old, and the engine's later attempts get through.
 - **Retention:** `--keep-within 90d` counts from the newest snapshot in the group, not from today, so nothing expires while a machine is off.
 - **Monthly snapshots:** `--keep-monthly 12` includes the months already covered by the 90 days, which gives 12 months in total. It counts only months with snapshots, and keeps the oldest snapshot too while the count is not used up. `--keep-within-monthly 12m90d` counts from the newest snapshot instead, so one backup after years away removed all the old ones. The engine uses `--keep-within 90d --keep-monthly 17`: the 90 days touch up to 5 calendar months (31 January to 1 May), which leaves at least 12.

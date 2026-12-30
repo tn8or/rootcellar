@@ -80,7 +80,7 @@ func TestFolderWithFiles(t *testing.T) {
 
 func TestLooseFileInFolder(t *testing.T) {
 	d := newDir(t)
-	loose := filepath.Join(d.SSH(), "ssh_config")
+	loose := filepath.Join(d.SSH(), "known_hosts")
 	writeFile(t, loose)
 	if err := d.Create(); err != nil {
 		t.Fatal(err)

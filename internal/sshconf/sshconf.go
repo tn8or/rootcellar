@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
-// Package sshconf keeps the files that restic's ssh needs: our own key pair,
-// the pinned host key of the server and an ssh_config that uses only those.
+// Package sshconf keeps the files that an SSH connection needs: our own key pair and
+// the pinned host key of the server.
 package sshconf
 
 import (
@@ -32,18 +32,15 @@ import (
 const (
 	keyFile        = "id_ed25519"
 	knownHostsFile = "known_hosts"
-	configFile     = "ssh_config"
 	logFile        = "ssh.log"
 	hostAlias      = "rootcellar"
+
+	// oldConfigFile was for the ssh program, which earlier versions used.
+	oldConfigFile = "ssh_config"
 )
 
-// ssh expands "${NAME}" in file names and has no way to write "${" itself, so
-// the "$" of a folder name comes from this variable, which ssh inherits from us.
-const dollarVar = "ROOTCELLAR_DOLLAR"
-
-func init() {
-	os.Setenv(dollarVar, "$")
-}
+// LinkCommand is the command of our program that restic starts to connect.
+const LinkCommand = "sftp-link"
 
 // hostKeyTypes are the accepted kinds of host key, the preferred one first,
 // each with the algorithms that use it.
@@ -61,7 +58,7 @@ var hostKeyTypes = []struct {
 // Files are the SSH files in the folder Dir.
 type Files struct {
 	Dir string
-	Tag string // gives this copy an ssh_config and a log of its own; empty means the usual ones
+	Tag string // gives this copy a log of its own; empty means the usual one
 }
 
 // EnsureKey makes a key pair if there is none, and returns the public key as a
@@ -123,9 +120,9 @@ func (f Files) SetPrivateKey(pem string) error {
 }
 
 // Remove removes a key from PrivateKey and the host key of t, if they are there, and
-// what WriteConfig and ssh have made. Other keys are kept.
+// what connections have made. Other keys are kept.
 func (f Files) Remove(t config.Target, pem string, hostKey ssh.PublicKey) error {
-	names := []string{f.configName(), logFile}
+	names := []string{oldConfigFile, logFile}
 	if there, err := f.PrivateKey(); err == nil && there == pem {
 		names = append(names, keyFile)
 	} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -150,8 +147,8 @@ func (f Files) Remove(t config.Target, pem string, hostKey ssh.PublicKey) error 
 	return f.write(knownHostsFile, kept)
 }
 
-// protectKey keeps other users from the private key, if there is one. ssh does not use
-// a key that they can read, and the server then seems to reject the login. On Windows
+// protectKey keeps other users from the private key, if there is one. Whoever has
+// it can read and remove the backups. On Windows
 // the mode says nothing.
 func (f Files) protectKey() error {
 	path := f.path(keyFile)
@@ -172,7 +169,7 @@ func (f Files) protectKey() error {
 		err = errors.New("the disk does not keep the change")
 	}
 	if err != nil {
-		return fmt.Errorf(`other users can read the SSH key %s, so ssh does not use it, and that could not be changed: %w. Run "chmod 600" on it, or move Rootcellar's data folder to the disk of this computer`, path, err)
+		return fmt.Errorf(`other users can read the SSH key %s, and that could not be changed: %w. Run "chmod 600" on it, or move Rootcellar's data folder to the disk of this computer`, path, err)
 	}
 	return nil
 }
@@ -235,41 +232,40 @@ func (f Files) otherHosts(host string, port int) (kept []byte, err error) {
 	return kept, nil
 }
 
-// WriteConfig writes the ssh_config for the SFTP target t. The server's host key
-// must be pinned first, as the config asks for that kind of key.
-func (f Files) WriteConfig(t config.Target) error {
-	// Neither ssh nor restic can be given such a folder name.
-	if strings.ContainsFunc(f.Dir, func(r rune) bool { return r == '"' || unicode.IsControl(r) }) {
+// Check tells whether there is all that a connection to t needs. It makes a key that
+// others can read private again.
+func (f Files) Check(t config.Target) error {
+	// restic cannot be given such a folder name.
+	if unquotable(f.Dir) {
 		return fmt.Errorf("the folder %q must not hold a double quote or control characters", f.Dir)
 	}
 	if err := f.protectKey(); err != nil {
 		return err
 	}
-	algorithms, err := f.pinnedAlgorithms(t.Host, t.Port)
+	_, _, err := f.pinned(t.Host, t.Port)
+	return err
+}
+
+func unquotable(s string) bool {
+	return strings.ContainsFunc(s, func(r rune) bool { return r == '"' || unicode.IsControl(r) })
+}
+
+// Credentials returns what logs in to the server: our key, the host key that it must
+// show, and the algorithms for that.
+func (f Files) Credentials(host string, port int) (key ssh.Signer, hostKey ssh.PublicKey, algorithms []string, err error) {
+	hostKey, algorithms, err = f.pinned(host, port)
 	if err != nil {
-		return err
+		return nil, nil, nil, err
 	}
-	conf := fmt.Sprintf(`Host %s
-  HostName %s
-  Port %d
-  User %s
-  IdentityFile %s
-  UserKnownHostsFile %s
-  GlobalKnownHostsFile none
-  HostKeyAlgorithms %s
-  IdentitiesOnly yes
-  StrictHostKeyChecking yes
-  BatchMode yes
-  ConnectTimeout 30
-  ServerAliveInterval 30
-  ServerAliveCountMax 4
-`, hostAlias, escapePercent(strings.ToLower(t.Host)), t.Port, t.User,
-		configPath(f.path(keyFile)), configPath(f.path(knownHostsFile)), strings.Join(algorithms, ","))
-	// The same file is left alone, as another copy of the program may be using it.
-	if old, err := os.ReadFile(f.path(f.configName())); err == nil && string(old) == conf {
-		return nil
+	pem, err := f.PrivateKey()
+	if err != nil {
+		return nil, nil, nil, err
 	}
-	return f.write(f.configName(), []byte(conf))
+	key, err = ssh.ParsePrivateKey([]byte(pem))
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("%s: %w", f.path(keyFile), err)
+	}
+	return key, hostKey, algorithms, nil
 }
 
 // PinnedKey returns the key that Pin was given for the server, or nil if there is
@@ -294,36 +290,46 @@ func (f Files) PinnedKey(host string, port int) (ssh.PublicKey, error) {
 	return nil, nil
 }
 
-// pinnedAlgorithms returns the algorithms for the pinned key of the server.
-func (f Files) pinnedAlgorithms(host string, port int) ([]string, error) {
+// pinned returns the pinned key of the server and the algorithms for it.
+func (f Files) pinned(host string, port int) (ssh.PublicKey, []string, error) {
 	key, err := f.PinnedKey(host, port)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if key == nil {
-		return nil, fmt.Errorf("no host key is pinned for %s", knownHost(host, port))
+		return nil, nil, fmt.Errorf("no host key is pinned for %s", knownHost(host, port))
 	}
 	for _, t := range hostKeyTypes {
 		if t.keyType == key.Type() {
-			return t.algorithms, nil
+			return key, t.algorithms, nil
 		}
 	}
-	return nil, fmt.Errorf("host key of type %s is not supported", key.Type())
+	return nil, nil, fmt.Errorf("host key of type %s is not supported", key.Type())
 }
 
-// ResticArgs returns the options that make restic use our ssh_config, and ssh
-// write its messages to LogPath.
-func (f Files) ResticArgs() []string {
+// ResticArgs returns the options that make restic connect to t through program, which
+// is Rootcellar itself, with up to so many connections.
+func (f Files) ResticArgs(program string, t config.Target, connections int) ([]string, error) {
+	command := []string{filepath.ToSlash(program), LinkCommand,
+		"--dir", filepath.ToSlash(f.path("")), "--log", filepath.ToSlash(f.LogPath()),
+		"--host", strings.ToLower(t.Host), "--port", strconv.Itoa(t.Port), "--user", t.User,
+		"--connections", strconv.Itoa(max(connections, 1))}
+	for i, arg := range command {
+		if unquotable(arg) || strings.HasSuffix(arg, `\`) {
+			return nil, fmt.Errorf("%q must not hold a double quote or control characters, or end with a backslash", arg)
+		}
+		command[i] = `"` + arg + `"`
+	}
 	// restic reads the value of -o as CSV, and then splits it like a shell does.
 	var b strings.Builder
 	w := csv.NewWriter(&b)
 	// Writing to a strings.Builder cannot fail.
-	w.Write([]string{`sftp.args=-F "` + filepath.ToSlash(f.path(f.configName())) + `" -E "` + filepath.ToSlash(f.LogPath()) + `"`})
+	w.Write([]string{"sftp.command=" + strings.Join(command, " ")})
 	w.Flush()
-	return []string{"-o", strings.TrimSuffix(b.String(), "\n")}
+	return []string{"-o", strings.TrimSuffix(b.String(), "\n")}, nil
 }
 
-// LogPath returns the file that ssh writes its messages to, for restic.Runner.
+// LogPath returns the file that connections write their messages to, for restic.Runner.
 func (f Files) LogPath() string {
 	if f.Tag != "" {
 		return f.path("ssh-" + f.Tag + ".log")
@@ -331,18 +337,10 @@ func (f Files) LogPath() string {
 	return f.path(logFile)
 }
 
-func (f Files) configName() string {
-	if f.Tag != "" {
-		return configFile + "-" + f.Tag
-	}
-	return configFile
-}
-
 // RemoveTagged removes the files that only this Tag uses.
 func (f Files) RemoveTagged() {
 	if f.Tag != "" {
 		os.Remove(f.LogPath())
-		os.Remove(f.path(f.configName()))
 	}
 }
 
@@ -355,7 +353,7 @@ func RepoURL(t config.Target) string {
 	return "sftp:" + hostAlias + ":" + t.Path
 }
 
-// path returns the absolute path of the file name in Dir, as ssh gets it.
+// path returns the absolute path of the file name in Dir, with Dir itself if name is empty.
 func (f Files) path(name string) string {
 	path := filepath.Join(f.Dir, name)
 	if abs, err := filepath.Abs(path); err == nil {
@@ -376,19 +374,4 @@ func knownHost(host string, port int) string {
 
 func publicLine(key ssh.PublicKey) string {
 	return string(bytes.TrimSpace(ssh.MarshalAuthorizedKey(key)))
-}
-
-// configPath quotes a file name for IdentityFile and UserKnownHostsFile.
-func configPath(path string) string {
-	// Windows ssh takes forward slashes, and then no backslash needs escaping.
-	path = filepath.ToSlash(path)
-	path = strings.ReplaceAll(path, `\`, `\\`)
-	path = escapePercent(path)
-	path = strings.ReplaceAll(path, "${", "${"+dollarVar+"}{")
-	return `"` + path + `"`
-}
-
-// escapePercent keeps ssh from reading "%" as the start of a token.
-func escapePercent(s string) string {
-	return strings.ReplaceAll(s, "%", "%%")
 }

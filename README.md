@@ -27,7 +27,6 @@ Download the newest development version. Use folders that you can do without.
 
 Every pull request also has program files, under "Artifacts" on the page of its CI run. To build it yourself, you need [Go](https://go.dev) 1.27: `go build ./cmd/rootcellar`.
 
-Rootcellar needs an `ssh` program, which macOS and Windows have.
 
 ```sh
 ./rootcellar setup      # the first time, writes an example configuration and says where

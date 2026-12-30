@@ -98,7 +98,7 @@ var textKinds = []struct {
 	{HostKeyChanged, []string{"host key verification failed", "no matching host key type found"}},
 	{AuthRejected, []string{"permission denied ("}},
 	{TargetFull, []string{"no space left on device", "quota exceeded", "not enough space on the disk"}},
-	{Offline, []string{"connection refused", "could not resolve hostname", "timed out", "no route to host",
+	{Offline, []string{"could not connect to", "connection refused", "could not resolve hostname", "timed out", "no route to host",
 		"network is unreachable", "connection lost", "connection reset"}},
 	{SourceMissing, []string{"all source directories/files do not exist"}},
 	{Damaged, []string{"repository contains errors", wrongText, "invalid data returned",

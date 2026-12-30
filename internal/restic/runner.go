@@ -37,11 +37,14 @@ type Runner struct {
 	Password string
 	CacheDir string   // empty means restic's default
 	SFTPArgs []string // options that come before the command; empty for local targets
-	SSHLog   string   // file that SFTPArgs make ssh log to; read when restic fails; empty if there is none
-	// Threads is how many files restic reads, transfers it makes and processor cores it
-	// uses at a time; 0 means restic's defaults. The transfers share one connection.
+	SSHLog   string   // file that SFTPArgs make our SSH client log to; read when restic fails; empty if there is none
+	// Threads is how many files restic reads and processor cores it uses at a time; 0
+	// means restic's defaults.
 	Threads int
-	NoLock  bool // read also while another restic cleans up, which may remove what is being read
+	// Connections is how many connections SFTPArgs allow. There are at least so many
+	// transfers at a time, and at least as many as Threads.
+	Connections int
+	NoLock      bool // read also while another restic cleans up, which may remove what is being read
 }
 
 // Run runs restic and calls onLine, which may be nil, with each complete line of
@@ -61,11 +64,11 @@ func (r *Runner) run(ctx context.Context, stdin string, onLine func([]byte), arg
 	oldLog := r.clearSSHLog()
 	options := slices.Clone(r.SFTPArgs)
 	if r.Threads > 0 {
-		backend := "local"
+		backend, transfers := "local", r.Threads
 		if strings.HasPrefix(r.Repo, "sftp:") {
-			backend = "sftp"
+			backend, transfers = "sftp", max(r.Threads, r.Connections)
 		}
-		options = append(options, "-o", fmt.Sprintf("%s.connections=%d", backend, r.Threads))
+		options = append(options, "-o", fmt.Sprintf("%s.connections=%d", backend, transfers))
 	}
 	if r.NoLock {
 		options = append(options, "--no-lock")
@@ -177,6 +180,9 @@ func (r *Runner) clearSSHLog() (left int64) {
 	return left
 }
 
+// NotePrefix starts a line in SSHLog that is not about why restic failed.
+const NotePrefix = "note: "
+
 // readSSHLog returns the end of what ssh logged after the first skip bytes. The
 // lines look like those that restic relays when ssh writes to stderr. restic may
 // exit before it has relayed them, but ssh logs before it lets go of restic.
@@ -196,7 +202,9 @@ func (r *Runner) readSSHLog(skip int64) string {
 	io.Copy(log, f)
 	var b strings.Builder
 	for line := range strings.Lines(log.String()) {
-		b.WriteString(sshPrefix + line)
+		if !strings.HasPrefix(line, NotePrefix) {
+			b.WriteString(sshPrefix + line)
+		}
 	}
 	return b.String()
 }
