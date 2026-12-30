@@ -54,7 +54,6 @@ jobs:
           fi
           echo "RESTIC_BIN=$bin" >> "$GITHUB_ENV"
       - run: go vet ./...
-      - run: go test -v -run SeveralConnections ./internal/sftplink
       - run: go test ./...
 
   # Program files to download from every run. They are not signed.
