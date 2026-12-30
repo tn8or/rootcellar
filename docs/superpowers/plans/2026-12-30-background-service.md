@@ -107,11 +107,11 @@ var ErrNeedAdministrator, ErrNotInstalled error
 - Service: account LocalSystem, automatic with delayed start, restart 1 minute after a failure, command `"C:\Program Files\Rootcellar\rootcellar.exe" run`, plus `--data-dir` if given. The program is written beside the old one and renamed after the service has stopped.
 - `Host` cancels the context on Stop and Shutdown, and reports StopPending until `run` returns. `run` logs to `Dir.Log()` when hosted, at most 5 MB.
 - Hosted on Windows, `bundle.Ensure` uses `C:\Program Files\Rootcellar\restic` instead of the data folder.
-- `install` in order: is it an administrator; is the setup finished; does another copy hold the lock; show the folders and the note about access; copy, register, start; wait up to 60 seconds for the service to hold the lock with this configuration. If it does not, it shows the end of the log and fails.
+- `install` in order: is it an administrator; is the setup finished; show the folders and the note about access; stop the service if it runs; take the lock, which only another copy can now hold, and then start the service again if it ran, and refuse; copy, register, let go of the lock, start; wait up to 60 seconds for the service to hold the lock with this configuration. If it does not, it shows the end of the log and fails.
 - A folder or target on a mapped drive letter is refused by `install`, with `\\server\share` as the way to write it. A share is allowed, as in the design, but SYSTEM reaches it as the computer and not as the user, which many home servers refuse. So `install` warns about that, and when the service has started it reports if a share could not be opened. A login to a share for the service needs its own design.
 - `status` says `Rootcellar runs in the background.`, or that it is installed but stopped, with `rootcellar start`. Texts that say "stop it and restart it" name `rootcellar stop` and `rootcellar start` when it is installed.
 
-- [ ] Failing tests of the command with a fake service: the order above, each refusal changes nothing, and exit codes. A mapped drive letter is refused, and a share gives the warning and, if the service cannot open it, the error.
+- [ ] Failing tests of the command with a fake service: the order above, each refusal changes nothing, and exit codes. An update stops a running service first. With another copy in a window, nothing is replaced, and a service that ran is started again. A mapped drive letter is refused, and a share gives the warning and, if the service cannot open it, the error.
 - [ ] Implement and commit.
 
 ### Task 4: Proof on a real Windows machine
