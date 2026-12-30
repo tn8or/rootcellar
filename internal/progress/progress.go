@@ -37,15 +37,19 @@ type Report struct {
 	// SpeedKnown is set.
 	Speed      int64
 	SpeedKnown bool
+
+	// Worked is how long this attempt has run, without the time asleep.
+	Worked time.Duration
 }
 
-// Left returns how long the rest takes at the present speed, or false if that is not
-// known.
+// Left returns how long the rest takes at the average speed of this attempt, or false if
+// that is not known. The speed of the last minute says little, as small files take far
+// longer for their size than large ones. For the same reason, a tenth must be done.
 func (r Report) Left() (time.Duration, bool) {
-	if !r.Counted || !r.SpeedKnown || r.Speed <= 0 {
+	if !r.Counted || r.BytesDone <= 0 || r.BytesDone < r.TotalBytes/10 {
 		return 0, false
 	}
-	return time.Duration(float64(max(r.TotalBytes-r.BytesDone, 0)) / float64(r.Speed) * float64(time.Second)), true
+	return time.Duration(float64(max(r.TotalBytes-r.BytesDone, 0)) / float64(r.BytesDone) * float64(r.Worked)), true
 }
 
 type sample struct {
@@ -81,7 +85,14 @@ func (w *Writer) Update(folder string, p restic.Progress) {
 	// restic only tells the time left when it has counted everything, and stops telling
 	// it when it hardly moves.
 	counted := p.SecondsLeft > 0 || w.last.Counted && !restarted
-	w.last = Report{Folder: folder, At: now, Progress: p, Counted: counted}
+	var worked time.Duration
+	if !restarted {
+		worked = w.last.Worked
+		if gap > 0 && gap <= longestGap {
+			worked += gap
+		}
+	}
+	w.last = Report{Folder: folder, At: now, Progress: p, Counted: counted, Worked: worked}
 	if over := now.Sub(w.samples[0].at); over >= leastSpeedOver {
 		w.last.Speed = int64(float64(p.BytesDone-w.samples[0].bytes) / over.Seconds())
 		w.last.SpeedKnown = true

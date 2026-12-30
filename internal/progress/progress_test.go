@@ -67,15 +67,26 @@ func TestSpeed(t *testing.T) {
 	if r.Speed < 4950 || r.Speed > 5050 || !r.Counted {
 		t.Errorf("faster: %+v", r)
 	}
-	if left, ok := r.Left(); !ok || left.Round(time.Hour) != (time.Duration(1e9/5000)*time.Second).Round(time.Hour) {
-		t.Errorf("left %v, %v", left, ok)
-	}
 	// restic stops telling the time left when it hardly moves.
 	b.steady(70*time.Second, 0, 0)
 	if r := b.read(); r.Speed != 0 || !r.SpeedKnown || !r.Counted {
 		t.Errorf("stalled: %+v", r)
-	} else if _, ok := r.Left(); ok {
-		t.Error("the time left is known without any speed")
+	}
+}
+
+func TestLeft(t *testing.T) {
+	b := newBench(t)
+	// Small files first: 9% in 9 minutes.
+	b.steady(9*time.Minute, 160_000, 60)
+	if left, ok := b.read().Left(); ok {
+		t.Errorf("%v left, before a tenth is done", left)
+	}
+	b.after(time.Hour, b.last.Progress) // asleep, which does not count
+	// 41% in the next minute, so half is done in 10 minutes.
+	b.steady(time.Minute, 6_900_000, 60)
+	b.after(5*time.Second, b.last.Progress)
+	if left, ok := b.read().Left(); !ok || left < 9*time.Minute || left > 11*time.Minute {
+		t.Errorf("%v left, %v, want about 10 minutes", left, ok)
 	}
 }
 
