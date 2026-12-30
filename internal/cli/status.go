@@ -129,7 +129,7 @@ func progressText(r progress.Report) string {
 	} else if r.Speed == 0 {
 		return text + "\n  Speed: nothing was done in the last minute"
 	}
-	text += fmt.Sprintf("\n  Speed: %s a second", size(r.Speed))
+	text += fmt.Sprintf("\n  Speed: %s/s", size(r.Speed))
 	if left, ok := r.Left(); ok {
 		text += ", which leaves about " + duration(left)
 	}
