@@ -6,6 +6,7 @@ import (
 	"context"
 	"slices"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/tn8or/rootcellar/internal/restic"
@@ -99,19 +100,51 @@ func TestReindexFails(t *testing.T) {
 // An attempt that got somewhere shows that the target works, so what failed before it must
 // not make the next one wait for longer.
 func TestLongAttemptStartsWaitsOver(t *testing.T) {
-	for kind, want := range map[restic.Kind]time.Duration{
-		restic.Offline:     5 * time.Minute,
-		restic.Interrupted: 5 * time.Minute,
-		restic.Unknown:     time.Hour, // it may fail like this each time
+	const minute = time.Minute
+	for name, tc := range map[string]struct {
+		kind       restic.Kind
+		runs, naps time.Duration
+		want       time.Duration
+	}{
+		"offline":     {restic.Offline, 10 * minute, 0, 5 * minute},
+		"interrupted": {restic.Interrupted, 10 * minute, 0, 5 * minute},
+		"slept":       {restic.Interrupted, 5 * minute, 44 * minute, 15 * minute}, // sleep is not work
+		"unknown":     {restic.Unknown, 10 * minute, 0, time.Hour},                // it may fail like this each time
 	} {
-		b := newBench(t, every4h("/a"))
-		b.repo.errs["backup /a"] = failure(kind)
-		b.attempt(0)
-		b.attempt(5 * time.Minute)
-		b.repo.during = func(string) { b.now = b.now.Add(10 * time.Minute) }
-		b.attempt(20 * time.Minute)
-		b.repo.during = nil
-		b.wantAttempt(30*time.Minute+want-time.Second, 0, false)
-		b.wantAttempt(30*time.Minute+want, 1, true)
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				b := newBench(t, every4h("/a"))
+				slept := time.Duration(0)
+				b.Now = func() time.Time { return time.Now().Add(slept) }
+				b.repo.errs["backup /a"] = failure(tc.kind)
+				attempts := func() int {
+					b.repo.calls = nil
+					if err := b.Tick(t.Context()); err != nil {
+						t.Fatal(err)
+					}
+					return len(b.repo.calls)
+				}
+				for _, wait := range []time.Duration{5 * minute, 15 * minute} {
+					attempts()
+					time.Sleep(wait)
+				}
+				b.repo.during = func(string) {
+					time.Sleep(tc.runs)
+					slept = tc.naps
+				}
+				if attempts() != 1 {
+					t.Fatal("the third attempt is missing")
+				}
+				b.repo.during = nil
+				time.Sleep(tc.want - time.Second)
+				if attempts() != 0 {
+					t.Error("tried again too early")
+				}
+				time.Sleep(time.Second)
+				if attempts() != 1 {
+					t.Error("not tried again in time")
+				}
+			})
+		})
 	}
 }

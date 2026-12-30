@@ -55,7 +55,7 @@ alert: { no_success_for: 3d, mail_to: me@example.com, smtp_host: mail.example.co
 - **Cleanup:** old snapshots are removed daily. Space is freed weekly, followed by a check that reads a random 5 percent of the data.
 - **Unfinished backups:** freeing space would also remove what a backup that was cut off has uploaded. So it waits while a folder has never been backed up, or its latest attempt did not succeed, but at most 30 days after the last time, or after the first successful backup if there was none. It does not wait when the target is full. The wait gives no mail about cleanup.
 - **Going on after a backup that was cut off:** restic can only reuse what is in an index, which it saves about every 10 minutes. So before the next backup, the engine lets restic index what was sent (`repair index`). A laptop that is only online for minutes at a time then still gets through a large first backup. Only the files on their way at that moment, normally at most 16 MB each, are sent again. If the indexing fails, the backup runs anyway, unless there is no connection. If it finds that files are gone or damaged, that is reported as damage.
-- **After a long sleep,** restic stops itself. That is retried like a lost connection: after 5 minutes, and then at most 15 minutes apart. After either, the waits start over if the backup had run for 10 minutes.
+- **After a long sleep,** restic stops itself. That is retried like a lost connection: after 5 minutes, and then at most 15 minutes apart. After either, the waits start over if the backup had run for 10 minutes, not counting sleep.
 
 ## Recovery code and restore
 

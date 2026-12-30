@@ -56,8 +56,8 @@ var retryAfter = []time.Duration{5 * time.Minute, 15 * time.Minute, time.Hour}
 // back online or awake should not wait for long.
 const offlineRetryAfter = 15 * time.Minute
 
-// longAttempt is how long a backup must have run before it was cut off to start the waits
-// over, as the target then worked.
+// longAttempt is how long a backup must have run, without sleep, before it was cut off to
+// start the waits over, as the target then worked.
 const longAttempt = 10 * time.Minute
 
 // The values of Event.Problem that are not about one folder.
@@ -475,6 +475,8 @@ func (p *pass) backup(ctx context.Context, f config.Folder) bool {
 
 	var result restic.BackupResult
 	began := false // the backup itself
+	p.countRunning()
+	running := p.State.Running
 	repo, excludes := p.Repo, p.Cfg.ExcludesFor(f)
 	err := p.wait(ctx, func() (err error) {
 		if notIndexed {
@@ -495,6 +497,7 @@ func (p *pass) backup(ctx context.Context, f config.Folder) bool {
 		return err
 	})
 	p.State.BackingUp = ""
+	p.countRunning()
 	if stopped(ctx, err) {
 		return false
 	}
@@ -504,7 +507,7 @@ func (p *pass) backup(ctx context.Context, f config.Folder) bool {
 		p.State.NotIndexed = notIndexed
 	}
 	if err != nil {
-		if cutOff(restic.KindOf(err)) && s.LastAttempt.Sub(started) >= longAttempt {
+		if began && cutOff(restic.KindOf(err)) && p.State.Running-running >= longAttempt {
 			s.Failures.Count, s.Failures.Offline = 0, 0
 		}
 		p.failed(&s.Failures, job, err)
