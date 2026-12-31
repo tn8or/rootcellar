@@ -1,0 +1,75 @@
+// SPDX-License-Identifier: MPL-2.0
+
+// Package logfile is a log that does not grow without end.
+package logfile
+
+import (
+	"io"
+	"os"
+	"sync"
+)
+
+type file struct {
+	path      string
+	max, size int64
+
+	mu sync.Mutex
+	f  *os.File // nil after it could not be opened again
+}
+
+// Open opens the log at path to write at its end. At max bytes, it becomes
+// path+".old", in place of an earlier one, and a new one is begun, so there are never
+// more than two files of at most max bytes. A single write is never split, and one
+// that is longer than max is cut.
+func Open(path string, max int64) (io.WriteCloser, error) {
+	l := &file{path: path, max: max}
+	if err := l.open(); err != nil {
+		return nil, err
+	}
+	return l, nil
+}
+
+func (l *file) open() error {
+	f, err := os.OpenFile(l.path, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600)
+	if err != nil {
+		return err
+	}
+	info, err := f.Stat()
+	if err != nil {
+		f.Close()
+		return err
+	}
+	l.f, l.size = f, info.Size()
+	return nil
+}
+
+func (l *file) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.f != nil && l.size > 0 && l.size+int64(len(p)) > l.max {
+		l.f.Close()
+		l.f = nil
+		// If that fails, the same file goes on, and the next write tries again.
+		_ = os.Rename(l.path, l.path+".old")
+	}
+	if l.f == nil {
+		if err := l.open(); err != nil {
+			return 0, err
+		}
+	}
+	n, err := l.f.Write(p[:min(int64(len(p)), l.max)])
+	l.size += int64(n)
+	if err != nil {
+		return n, err
+	}
+	return len(p), nil
+}
+
+func (l *file) Close() error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.f == nil {
+		return nil
+	}
+	return l.f.Close()
+}

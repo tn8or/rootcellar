@@ -1,0 +1,476 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package cli
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/tn8or/rootcellar/internal/alert"
+	"github.com/tn8or/rootcellar/internal/config"
+	"github.com/tn8or/rootcellar/internal/datadir"
+	"github.com/tn8or/rootcellar/internal/secrets"
+	"github.com/tn8or/rootcellar/internal/service"
+	"github.com/tn8or/rootcellar/internal/state"
+)
+
+// fakeManager is a background job that notes what is done with it. A started job takes
+// the lock as "run" does, unless it is broken.
+type fakeManager struct {
+	t       *testing.T
+	dir     datadir.Dir
+	status  service.Status
+	broken  bool
+	fails   map[string]error // by the name of the method, in lower case
+	did     []string
+	job     service.Job
+	running *datadir.Lock
+}
+
+func (m *fakeManager) note(what string) error {
+	holder, held := m.dir.Holder()
+	if held {
+		what += " while " + holder.Command + " has the lock"
+	}
+	m.did = append(m.did, what)
+	name, _, _ := strings.Cut(what, " ")
+	return m.fails[name]
+}
+
+func (m *fakeManager) Check() error { return m.note("check") }
+
+func (m *fakeManager) Install(_ context.Context, j service.Job) (string, error) {
+	m.job = j
+	err := m.note("install")
+	m.status.Installed = m.status.Installed || err == nil
+	return "/opt/rootcellar/rootcellar", err
+}
+
+func (m *fakeManager) Uninstall(context.Context) error {
+	err := m.note("uninstall")
+	if err == nil {
+		m.status = service.Status{}
+	}
+	return err
+}
+
+func (m *fakeManager) Start(ctx context.Context) error {
+	if err := errors.Join(m.note("start"), ctx.Err()); err != nil {
+		return err
+	}
+	m.status.Running = true
+	if !m.broken {
+		m.takeLock("run", true)
+	}
+	return nil
+}
+
+func (m *fakeManager) Stop(context.Context) error {
+	if err := m.note("stop"); err != nil {
+		return err
+	}
+	m.status.Running = false
+	m.release()
+	return nil
+}
+
+func (m *fakeManager) Query() (service.Status, error) { return m.status, m.fails["query"] }
+
+// takeLock makes a copy that runs command, with the configuration as it is now or an
+// older one.
+func (m *fakeManager) takeLock(command string, current bool) {
+	m.t.Helper()
+	lock, err := m.dir.Lock(command)
+	if err != nil {
+		m.t.Fatal(err)
+	}
+	version := "older"
+	if current {
+		cfg, err := config.Load(m.dir.Config())
+		if err != nil {
+			m.t.Fatal(err)
+		}
+		version = cfg.Fingerprint()
+	}
+	if err := lock.UseConfig(version); err != nil {
+		m.t.Fatal(err)
+	}
+	m.running = lock
+	m.t.Cleanup(m.release)
+}
+
+func (m *fakeManager) release() {
+	if m.running != nil {
+		m.running.Unlock()
+		m.running = nil
+	}
+}
+
+// machine is a computer with a finished setup and a fake background job.
+type machine struct {
+	t           *testing.T
+	dir         datadir.Dir
+	folder      string
+	job         *fakeManager
+	out, errOut bytes.Buffer
+	waited      time.Duration
+	program     Program
+}
+
+func newMachine(t *testing.T) *machine {
+	root := t.TempDir()
+	m := &machine{t: t, dir: datadir.Dir(filepath.Join(root, "data")), folder: filepath.Join(root, "docs")}
+	if err := errors.Join(m.dir.Create(), os.Mkdir(m.folder, 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	m.configure("target: '" + filepath.Join(root, "backup") + "'\nfolders: [{path: '" + m.folder + "'}]\n")
+	if err := (&state.State{MachineID: "m", RecoveryConfirmed: true}).Save(m.dir.State()); err != nil {
+		t.Fatal(err)
+	}
+	store := secrets.InFolder(filepath.Join(root, "secrets"))
+	if err := store.Set(secrets.RepoKey, "key"); err != nil {
+		t.Fatal(err)
+	}
+	m.job = &fakeManager{t: t, dir: m.dir}
+	m.program = Program{In: strings.NewReader(""), Out: &m.out, Err: &m.errOut, Version: "1", Service: m.job,
+		Secrets: func(string, bool) secrets.Store { return store },
+		Restic:  func(context.Context, string) (string, error) { return filepath.Join(root, "restic"), nil },
+		Mail:    func(config.Alert, func() (string, error)) alert.Mailer { return nil },
+		after: func(d time.Duration) <-chan time.Time {
+			m.waited += d
+			passed := make(chan time.Time, 1)
+			passed <- time.Time{}
+			return passed
+		},
+	}
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	return m
+}
+
+func (m *machine) configure(text string) {
+	m.t.Helper()
+	if err := os.WriteFile(m.dir.Config(), []byte(text), 0o600); err != nil {
+		m.t.Fatal(err)
+	}
+}
+
+func (m *machine) run(ctx context.Context, command string) int {
+	m.out.Reset()
+	m.errOut.Reset()
+	m.job.did = nil
+	return m.program.Main(ctx, []string{"--data-dir", string(m.dir), command})
+}
+
+// want runs a command and checks the exit code, parts of what it says and what it did
+// with the background job.
+func (m *machine) want(code int, command string, did []string, texts ...string) {
+	m.t.Helper()
+	got := m.run(m.t.Context(), command)
+	said := m.out.String() + m.errOut.String()
+	if got != code {
+		m.t.Errorf("%s: exit code %d, want %d", command, got, code)
+	}
+	if !slices.Equal(m.job.did, did) {
+		m.t.Errorf("%s did %q, want %q", command, m.job.did, did)
+	}
+	for _, text := range texts {
+		if !strings.Contains(said, text) {
+			m.t.Errorf("%s does not say %q", command, text)
+		}
+	}
+	if m.t.Failed() {
+		m.t.Fatalf("%s said:\n%s", command, said)
+	}
+}
+
+var replaced = []string{"check", "stop", "install while install has the lock", "start"}
+
+func TestInstall(t *testing.T) {
+	m := newMachine(t)
+	m.want(0, "install", []string{"check", "install while install has the lock", "start"},
+		"  "+m.folder+"\n", "Rootcellar now runs in the background, also after a restart.",
+		"/opt/rootcellar/rootcellar", "rootcellar status --data-dir ")
+	if m.job.job != (service.Job{DataDir: string(m.dir)}) {
+		t.Errorf("installed %+v", m.job.job)
+	}
+	if m.waited != 0 {
+		t.Errorf("waited %v for a job that runs", m.waited)
+	}
+	// Again, as an update.
+	m.want(0, "install", []string{"check while run has the lock", "stop while run has the lock", "install while install has the lock", "start"})
+}
+
+func TestInstallRefuses(t *testing.T) {
+	t.Run("the check", func(t *testing.T) {
+		m := newMachine(t)
+		m.job.fails = map[string]error{"check": errors.New("not the right program")}
+		m.want(1, "install", []string{"check"}, "not the right program")
+	})
+	t.Run("no setup", func(t *testing.T) {
+		m := newMachine(t)
+		if err := os.Remove(m.dir.State()); err != nil {
+			t.Fatal(err)
+		}
+		m.want(1, "install", []string{"check"}, "not set up")
+	})
+	t.Run("a window", func(t *testing.T) {
+		m := newMachine(t)
+		m.job.takeLock("run", true)
+		m.want(1, "install", []string{"check while run has the lock"}, "window", "Nothing was changed")
+		// The same with a job that says it runs: it is started again.
+		m.job.status = service.Status{Installed: true, Running: true}
+		window := m.job.running
+		m.job.running = nil // Stop does not end the window
+		m.job.broken = true // so a started job does not take the lock
+		defer window.Unlock()
+		m.want(1, "install", []string{"check while run has the lock", "stop while run has the lock", "start while run has the lock"}, "window")
+	})
+	t.Run("another command", func(t *testing.T) {
+		m := newMachine(t)
+		m.job.takeLock("check", true)
+		m.want(1, "install", []string{"check while check has the lock"}, "Wait until it is done", `"rootcellar check"`)
+	})
+	t.Run("stop fails", func(t *testing.T) {
+		m := newMachine(t)
+		m.job.status = service.Status{Installed: true, Running: true}
+		m.job.fails = map[string]error{"stop": errors.New("it does not stop")}
+		m.want(1, "install", []string{"check", "stop"}, "it does not stop")
+	})
+}
+
+func TestInstallFails(t *testing.T) {
+	m := newMachine(t)
+	m.job.status = service.Status{Installed: true, Running: true}
+	m.job.fails = map[string]error{"install": errors.New("the disk is full")}
+	m.want(1, "install", replaced, "the disk is full")
+	// The job that ran is started again, after the lock is free.
+	if !m.job.status.Running {
+		t.Error("the job was left stopped")
+	}
+}
+
+func TestInstallOfAJobThatDoesNotStart(t *testing.T) {
+	m := newMachine(t)
+	m.job.broken = true
+	var lines strings.Builder
+	for i := range 25 {
+		fmt.Fprintf(&lines, "line %02d\n", i+1)
+	}
+	if err := os.WriteFile(m.dir.Log(), []byte(lines.String()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m.want(1, "install", []string{"check", "install while install has the lock", "start"},
+		"line 06\n", "line 25\n", "did not start", m.dir.Log())
+	if said := m.out.String(); strings.Contains(said, "line 05") || strings.Contains(said, "now runs") {
+		t.Errorf("said:\n%s", said)
+	}
+	if m.waited != time.Minute {
+		t.Errorf("waited %v", m.waited)
+	}
+}
+
+// A job with an older configuration is not the one that was installed.
+func TestInstallWaitsForThisConfiguration(t *testing.T) {
+	m := newMachine(t)
+	m.job.broken = true
+	wait := m.program.after
+	m.program.after = func(d time.Duration) <-chan time.Time {
+		if m.job.running == nil {
+			m.job.takeLock("run", false)
+		}
+		return wait(d)
+	}
+	m.want(1, "install", []string{"check", "install while install has the lock", "start"}, "did not start", "no log")
+}
+
+func TestUninstallStartStop(t *testing.T) {
+	m := newMachine(t)
+	for _, command := range []string{"start", "stop"} {
+		m.want(1, command, nil, `"rootcellar install"`)
+	}
+	m.job.status = service.Status{Installed: true}
+	m.want(0, "start", []string{"start"}, "started")
+	m.want(0, "stop", []string{"stop while run has the lock"}, "after the next restart or login", `"rootcellar start"`)
+	m.want(0, "uninstall", []string{"uninstall"}, string(m.dir), "still at the target")
+	if _, err := os.Stat(m.dir.Config()); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestNotSupported(t *testing.T) {
+	m := newMachine(t)
+	m.program.Service = service.New()
+	for _, command := range []string{"install", "uninstall"} {
+		m.want(1, command, nil, "not available on this system yet")
+	}
+	m.want(1, "start", nil, `"rootcellar install"`)
+	m.want(0, "status", nil, `Start it with "rootcellar run".`)
+}
+
+func TestStatusAndTheBackgroundJob(t *testing.T) {
+	const (
+		background = "Rootcellar runs in the background."
+		stopped    = `Rootcellar is installed, but stopped, so nothing is backed up by itself. Start it with "rootcellar start".`
+		window     = "Rootcellar is running.\n"
+		none       = `Start it with "rootcellar run".`
+		oldWindow  = "Stop it and restart it, or the changes are not used."
+		oldJob     = `Run "rootcellar stop" and then "rootcellar start", or the changes are not used.`
+	)
+	texts := []string{background, stopped, window, none, oldWindow, oldJob}
+	on, off := service.Status{Installed: true, Running: true}, service.Status{Installed: true}
+	for name, tc := range map[string]struct {
+		status  service.Status
+		holder  string // the command that has the lock
+		old     bool   // its configuration
+		failing bool
+		want    []string
+	}{
+		"nothing":            {want: []string{none}},
+		"window":             {holder: "run", want: []string{window}},
+		"old window":         {holder: "run", old: true, want: []string{oldWindow}},
+		"job":                {status: on, holder: "run", want: []string{background}},
+		"job starting":       {status: on, want: []string{background}},
+		"old job":            {status: on, holder: "run", old: true, want: []string{oldJob}},
+		"stopped":            {status: off, want: []string{stopped}},
+		"stopped, window":    {status: off, holder: "run", want: []string{window}},
+		"stopped, busy":      {status: off, holder: "check", want: []string{stopped}},
+		"query fails":        {status: on, holder: "run", failing: true, want: []string{window}},
+		"query fails, alone": {failing: true, want: []string{none}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := newMachine(t)
+			m.job.status = tc.status
+			if tc.failing {
+				m.job.fails = map[string]error{"query": errors.New("cannot tell")}
+			}
+			if tc.holder != "" {
+				m.job.takeLock(tc.holder, !tc.old)
+			}
+			m.want(0, "status", nil, append(tc.want, "Last backup")...)
+			for _, text := range texts {
+				if !slices.Contains(tc.want, text) && strings.Contains(m.out.String(), text) {
+					t.Errorf("says %q:\n%s", text, &m.out)
+				}
+			}
+		})
+	}
+}
+
+func TestStopAndStartInTexts(t *testing.T) {
+	m := newMachine(t)
+	m.job.takeLock("run", false)
+	m.want(1, "check", nil, "It must be stopped before this can be done")
+	m.want(1, "backup", nil, "Stop it and restart it, and try again")
+	m.job.status = service.Status{Installed: true, Running: true}
+	m.want(1, "check", nil, `Run "rootcellar stop" first, and "rootcellar start" when it is done`)
+	m.want(1, "backup", nil, `Run "rootcellar stop" and then "rootcellar start", and try again`)
+
+	var out bytes.Buffer
+	s := &session{call: &call{Program: m.program, ctx: t.Context(), dir: m.dir}, version: "new"}
+	s.Out = &out
+	s.mailWorks()
+	if want := `Run "rootcellar stop" and then "rootcellar start" to use this one.`; !strings.Contains(out.String(), want) {
+		t.Errorf("said %q", &out)
+	}
+}
+
+func TestHostedRun(t *testing.T) {
+	stopping := func(m *machine) context.Context {
+		ctx, cancel := context.WithCancel(m.t.Context())
+		restic := m.program.Restic
+		m.program.Restic = func(c context.Context, dir string) (string, error) {
+			defer cancel() // stop as soon as everything is ready
+			return restic(c, dir)
+		}
+		return ctx
+	}
+	logged := func(m *machine) string {
+		b, err := os.ReadFile(m.dir.Log())
+		if err != nil {
+			m.t.Fatal(err)
+		}
+		return string(b)
+	}
+	t.Run("writes the log", func(t *testing.T) {
+		m := newMachine(t)
+		m.program.Hosted = true
+		if code := m.run(stopping(m), "run"); code != 0 {
+			t.Fatal(code, &m.errOut)
+		}
+		for _, text := range []string{"started, with 1 folder", "stopped"} {
+			if !strings.Contains(logged(m), text) {
+				t.Errorf("no %q in\n%s", text, logged(m))
+			}
+		}
+		if m.out.Len()+m.errOut.Len() > 0 {
+			t.Errorf("said %q and %q", &m.out, &m.errOut)
+		}
+	})
+	t.Run("a broken configuration", func(t *testing.T) {
+		m := newMachine(t)
+		m.program.Hosted = true
+		m.configure("folders: nonsense\n")
+		m.want(1, "run", nil)
+		if got := logged(m); !strings.Contains(got, "rootcellar: ") || !strings.Contains(got, "nonsense") {
+			t.Errorf("logged:\n%s", got)
+		}
+	})
+	t.Run("the advice", func(t *testing.T) {
+		m := newMachine(t)
+		m.program.Hosted = true
+		newer := `{"Version": 2, "MachineID": "a", "RecoveryConfirmed": true}`
+		if err := os.WriteFile(m.dir.State(), []byte(newer), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		m.want(1, "run", nil)
+		if got := logged(m); !strings.Contains(got, "Install the newest version") {
+			t.Errorf("logged:\n%s", got)
+		}
+	})
+	t.Run("a person", func(t *testing.T) {
+		m := newMachine(t)
+		if code := m.run(stopping(m), "run"); code != 0 {
+			t.Fatal(code, &m.errOut)
+		}
+		if _, err := os.Stat(m.dir.Log()); !os.IsNotExist(err) || !strings.Contains(m.errOut.String(), "stopped") {
+			t.Errorf("a log: %v; said %q", err, &m.errOut)
+		}
+	})
+	t.Run("the log is a folder", func(t *testing.T) {
+		m := newMachine(t)
+		m.program.Hosted = true
+		if err := os.Mkdir(m.dir.Log(), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if code := m.run(stopping(m), "run"); code != 0 {
+			t.Fatal(code, &m.errOut)
+		}
+		for _, text := range []string{"the log cannot be written", "started, with 1 folder"} {
+			if !strings.Contains(m.errOut.String(), text) {
+				t.Errorf("no %q in %q", text, &m.errOut)
+			}
+		}
+	})
+	t.Run("the log cannot be written", func(t *testing.T) {
+		if _, err := os.Stat("/dev/full"); err != nil {
+			t.Skip("needs a file that is always full")
+		}
+		m := newMachine(t)
+		m.program.Hosted = true
+		if err := os.Symlink("/dev/full", m.dir.Log()); err != nil {
+			t.Fatal(err)
+		}
+		if code := m.run(stopping(m), "run"); code != 0 {
+			t.Fatal(code, &m.errOut)
+		}
+	})
+}

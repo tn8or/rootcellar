@@ -10,6 +10,7 @@ import (
 	"github.com/tn8or/rootcellar/internal/paths"
 	"github.com/tn8or/rootcellar/internal/progress"
 	"github.com/tn8or/rootcellar/internal/restic"
+	"github.com/tn8or/rootcellar/internal/service"
 	"github.com/tn8or/rootcellar/internal/state"
 )
 
@@ -39,15 +40,27 @@ func (c *call) status() error {
 	now := time.Now()
 	holder, held := c.dir.Holder()
 	running := held && holder.Command == "run"
+	job, err := c.Service.Query()
+	if err != nil {
+		job = service.Status{} // the rest can still be told
+	}
+	const stopped = `Rootcellar is installed, but stopped, so nothing is backed up by itself. Start it with "rootcellar start".`
 	switch {
 	case running && holder.Config != "" && holder.Config != s.version:
-		c.say("Rootcellar is running, but with an older configuration than the one in\n%s. Stop it and restart it, or the changes are not used.", c.dir.Config())
+		c.say("Rootcellar is running, but with an older configuration than the one in\n%s. %s, or the changes are not used.", c.dir.Config(), c.restart())
+	case job.Running && (running || !held):
+		c.say("Rootcellar runs in the background.")
 	case running:
 		c.say("Rootcellar is running.")
+	case !held && job.Installed:
+		c.say(stopped)
 	case !held:
 		c.say(`Rootcellar is not running, so nothing is backed up by itself. Start it with "rootcellar run".`)
 	default:
 		c.say(`Rootcellar is busy with another command ("%s").`, holder.Command)
+		if job.Installed && !job.Running {
+			c.say(stopped)
+		}
 	}
 
 	alerter := s.alerter()

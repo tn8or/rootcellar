@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: MPL-2.0
+
+// Package service is the background job of the system, which runs Rootcellar with
+// nobody starting it.
+package service
+
+import "context"
+
+// Manager installs and controls the background job of this system.
+type Manager interface {
+	Check() error                                                   // nil if Install can work: the right program, the right user
+	Install(ctx context.Context, j Job) (program string, err error) // also replaces; does not start it
+	Uninstall(ctx context.Context) error
+	Start(ctx context.Context) error
+	Stop(ctx context.Context) error // returns when it has stopped; no error if it did not run
+	Query() (Status, error)
+}
+
+// Status is how the job is.
+type Status struct{ Installed, Running bool }
+
+// Job is what to install.
+type Job struct {
+	DataDir string // "" for the default
+	User    string // only on Windows
+}

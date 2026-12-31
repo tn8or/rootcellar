@@ -163,3 +163,10 @@ func TestRequests(t *testing.T) {
 		t.Errorf("left: %q", left)
 	}
 }
+
+func TestLog(t *testing.T) {
+	d := Dir("data")
+	if got, want := d.Log(), filepath.Join("data", "service.log"); got != want {
+		t.Errorf("%s, want %s", got, want)
+	}
+}

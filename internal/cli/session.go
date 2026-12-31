@@ -50,6 +50,10 @@ func (c *call) lock(command string) (*datadir.Lock, error) {
 	var held *datadir.HeldError
 	if errors.As(err, &held) {
 		if held.Command == "run" {
+			// The system's own copy does not tell anybody to stop the job.
+			if !c.Hosted && c.installed() {
+				return nil, fmt.Errorf(`%w. It must be stopped before this can be done. Run "rootcellar stop" first, and "rootcellar start" when it is done`, err)
+			}
 			return nil, fmt.Errorf("%w. It must be stopped before this can be done", err)
 		}
 		return nil, fmt.Errorf("%w. Wait until it is done, or stop it", err)

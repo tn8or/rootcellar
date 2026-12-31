@@ -35,6 +35,9 @@ func (d Dir) path(name string) string { return filepath.Join(string(d), name) }
 func (d Dir) Config() string { return d.path("config.yaml") }
 func (d Dir) State() string  { return d.path("state.json") }
 
+// Log is for a copy that the system has started.
+func (d Dir) Log() string { return d.path("service.log") }
+
 // Progress is about the backup that runs. Only a running copy keeps it up to date.
 func (d Dir) Progress() string { return d.path("progress.json") }
 
