@@ -76,6 +76,7 @@ type FolderState struct {
 	// one, when the first could have begun. LastSuccess is when it began.
 	NoSuccessSince time.Time
 	FailingFiles   map[string]time.Time
+	NoSnapshot     string // why the newest backup was made without a shadow copy, if it should have had one
 	Failures       Failures
 }
 

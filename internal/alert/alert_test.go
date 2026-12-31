@@ -698,6 +698,20 @@ func TestNoMailAboutFilesOfPrograms(t *testing.T) {
 	b.failingFiles(folderA, map[string]time.Time{cookies: start}).want(solved + aFiles)
 }
 
+// With shadow copies, a file that is only locked is backed up, so one that cannot be read
+// has another problem.
+func TestMailAboutFilesOfProgramsWithShadowCopies(t *testing.T) {
+	b := newBench(t)
+	b.ReadsOpenFiles = true
+	cookies := `C:\Users\anna\AppData\Local\App\Cookies`
+	b.failingFiles(folderA, map[string]time.Time{cookies: start}).at(3*day - 1).want()
+	b.at(3 * day).want(aFiles)
+	b.wantText(cookies)
+	if issues := b.Issues(); len(issues) != 1 || !strings.Contains(issues[0].Message, cookies) || strings.Contains(issues[0].Todo, "no mail") {
+		t.Errorf("issues %+v", issues)
+	}
+}
+
 func TestManyUnreadableFiles(t *testing.T) {
 	for count, more := range map[int]string{20: "", 21: "and 1 more", 45: "and 25 more"} {
 		b := newBench(t)

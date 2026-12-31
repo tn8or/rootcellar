@@ -16,6 +16,8 @@ import (
 	"github.com/tn8or/rootcellar/internal/state"
 )
 
+const noShadowCopy = "Windows could not make a shadow copy, so files that were in use may be missing."
+
 const timeFormat = "2 January 2006 at 15:04"
 
 // cloudNote tells what happens to files that are only in the cloud, or is "" where
@@ -89,6 +91,7 @@ func (c *call) status() error {
 	alerter := s.alerter()
 	alerter.AllFiles = c.files
 	alerter.MacJob = onMac && job.Installed
+	alerter.ReadsOpenFiles = alerter.ReadsOpenFiles || job.Installed // which has the rights
 	if unknown == nil && !job.Installed {
 		for _, problem := range jobProblems {
 			delete(s.state.Problems, problem) // which is not saved
@@ -119,6 +122,9 @@ func (c *call) status() error {
 			}
 		}
 		c.sayIssues(issues, f.Path, runs)
+		if st.NoSnapshot != "" {
+			c.say("  %s\n  Details:\n%s", noShadowCopy, alert.Indent(st.NoSnapshot))
+		}
 	}
 
 	if note := s.cloudNote(); note != "" {

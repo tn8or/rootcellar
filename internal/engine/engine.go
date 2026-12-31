@@ -558,6 +558,7 @@ func (p *pass) backup(ctx context.Context, f config.Folder) bool {
 		// days in the middle, the next backup is due at once.
 		s.LastSuccess, s.NoSuccessSince = started, s.LastAttempt
 		s.FailingFiles = failingFiles(s.FailingFiles, result.Unreadable, s.LastAttempt)
+		s.NoSnapshot = result.NoSnapshot
 		s.Failures = state.Failures{}
 		p.succeeded(job)
 		if p.State.PruneWaitFrom.IsZero() && p.State.LastPrune.IsZero() {

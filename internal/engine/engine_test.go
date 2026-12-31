@@ -39,6 +39,7 @@ type fakeRepo struct {
 	calls      []string
 	errs       map[string]error
 	unreadable []restic.FileError
+	noSnapshot string
 	during     func(call string) // called while the call runs
 	excludes   []string
 	reindexed  int // not in calls, as it is a part of the next backup
@@ -61,7 +62,7 @@ func (f *fakeRepo) Backup(_ context.Context, folder string, excludes []string) (
 	if err := f.call("backup " + folder); err != nil {
 		return restic.BackupResult{}, err
 	}
-	return restic.BackupResult{SnapshotID: "1", Unreadable: f.unreadable}, nil
+	return restic.BackupResult{SnapshotID: "1", Unreadable: f.unreadable, NoSnapshot: f.noSnapshot}, nil
 }
 
 func (f *fakeRepo) Reindex(context.Context) error {
@@ -929,6 +930,26 @@ func TestCancelled(t *testing.T) {
 	b.repo.errs["backup /a"] = failure(restic.Interrupted)
 	b.wantEvents(0, Event{Problem: "folder:/a", Kind: restic.Interrupted, Folder: "/a"})
 	b.wantCalls(time.Minute)
+}
+
+func TestNoSnapshot(t *testing.T) {
+	b := newBench(t, every4h("/a")).maintained()
+	want := func(reason string) {
+		t.Helper()
+		if got := b.saved().Folders["/a"]; got.NoSnapshot != reason || got.LastSuccess.IsZero() {
+			t.Errorf("saved %+v, want %q", got, reason)
+		}
+	}
+	b.repo.noSnapshot = "no room"
+	b.wantEvents(0)
+	want("no room")
+	b.repo.errs["backup /a"] = failure(restic.SourceMissing)
+	b.tick(4 * time.Hour) // the newest backup is still the first
+	want("no room")
+	delete(b.repo.errs, "backup /a")
+	b.repo.noSnapshot = ""
+	b.tick(8 * time.Hour)
+	want("")
 }
 
 func TestFailingFiles(t *testing.T) {

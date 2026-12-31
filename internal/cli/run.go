@@ -269,6 +269,9 @@ func (c *call) backup() error {
 			return
 		}
 		c.say("%s was backed up: %s", f.Path, summary(result))
+		if result.NoSnapshot != "" {
+			c.say("  %s\n  Details:\n%s", noShadowCopy, alert.Indent(result.NoSnapshot))
+		}
 		for i, file := range result.Unreadable {
 			if i == 10 {
 				c.say("  and %d more", len(result.Unreadable)-i)

@@ -195,7 +195,7 @@ func (s *session) repo(password string) *restic.Repo {
 	if s.cfg.Target.Host != "" {
 		r.SFTPArgs, r.SSHLog = s.sftp, s.ssh.LogPath()
 	}
-	return &restic.Repo{R: r, Machine: s.state.MachineID, CloudFiles: s.cfg.CloudFiles}
+	return &restic.Repo{R: r, Machine: s.state.MachineID, CloudFiles: s.cfg.CloudFiles, Snapshot: restic.CanSnapshot()}
 }
 
 // open returns the repository, opened with the key of this computer.
@@ -280,7 +280,7 @@ func hostName() string {
 }
 
 func (s *session) alerter() *alert.Alerter {
-	return &alert.Alerter{MacJob: onMac && s.Hosted, State: s.state, Cfg: s.cfg.Alert, Folders: s.cfg.Folders, Mail: s.mailer(), Now: time.Now, Host: hostName()}
+	return &alert.Alerter{MacJob: onMac && s.Hosted, ReadsOpenFiles: restic.CanSnapshot(), State: s.state, Cfg: s.cfg.Alert, Folders: s.cfg.Folders, Mail: s.mailer(), Now: time.Now, Host: hostName()}
 }
 
 // engine returns an engine that also sends the mails.

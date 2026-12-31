@@ -25,6 +25,7 @@ import (
 	"github.com/tn8or/rootcellar/internal/cli"
 	"github.com/tn8or/rootcellar/internal/config"
 	"github.com/tn8or/rootcellar/internal/datadir"
+	"github.com/tn8or/rootcellar/internal/restic"
 	"github.com/tn8or/rootcellar/internal/secrets"
 	"github.com/tn8or/rootcellar/internal/service"
 	"github.com/tn8or/rootcellar/internal/sshconf"
@@ -40,7 +41,12 @@ const programEnv = "ROOTCELLAR_TEST_SECRETS"
 // up, so that nothing may lock it. It names the real one.
 const lockedEnv = "ROOTCELLAR_TEST_LOCKED"
 
+// canSnapshot is the real one. The other tests do without shadow copies, as Windows makes
+// only one at a time, and that takes many seconds.
+var canSnapshot = restic.CanSnapshot
+
 func TestMain(m *testing.M) {
+	restic.CanSnapshot = func() bool { return false }
 	if len(os.Args) > 1 && os.Args[1] == sshconf.LinkCommand {
 		os.Exit(start(newProgram(), os.Args[1:]))
 	}

@@ -67,6 +67,9 @@ type Alerter struct {
 	Host     string // the name of this computer in the mails
 	MacJob   bool   // whether the problems are those of the background job on a Mac
 	AllFiles bool   // whether Issues lists every file that cannot be read
+	// ReadsOpenFiles means that the backups are made from shadow copies, which have the
+	// files that programs keep locked.
+	ReadsOpenFiles bool
 
 	failures    int       // to send, in a row
 	lastFailure time.Time // when that Flush began
@@ -229,7 +232,7 @@ func (a *Alerter) dueAtOnce(now time.Time) []notice {
 		due = append(due, notice{
 			problem: key, order: order, title: e.title,
 			text: fmt.Sprintf("%s.\n\nWhat happened: %s\n\nSince: %s\nLast successful backup: %s\n\nWhat to do: %s\n\nTechnical message:\n%s\n",
-				sentence(e.title), e.happened, date(p.Since, now), a.lastBackup(folderOf(key), now), e.todo, indent(p.Text)),
+				sentence(e.title), e.happened, date(p.Since, now), a.lastBackup(folderOf(key), now), e.todo, Indent(p.Text)),
 			sent: func() {
 				p.MailedAt = now
 				p.Mailed = append(slices.Clone(p.Mailed), p.Kind)
@@ -313,10 +316,12 @@ const filesTodo = "Close the programs that use the files, and check that Rootcel
 
 var appData = regexp.MustCompile(`(?i)^[a-z]:\\Users\\[^\\]+\\AppData\\`)
 
-// ofPrograms tells whether path is where programs on Windows keep their own files. They
-// keep some locked all the time, and until Rootcellar can read those (ROOT-5), a person
-// can do nothing about it, so there is no mail about them.
-func ofPrograms(path string) bool { return appData.MatchString(path) }
+// lockedByProgram tells whether path is where programs on Windows keep their own files. They
+// keep some locked all the time, and a person can do nothing about it, so there is no mail
+// about them. With shadow copies, that is not why a file cannot be read.
+func (a *Alerter) lockedByProgram(path string) bool {
+	return !a.ReadsOpenFiles && appData.MatchString(path)
+}
 
 // dueFiles returns the notices about files that could not be read for days, one
 // for each folder.
@@ -332,7 +337,7 @@ func (a *Alerter) dueFiles(now time.Time) []notice {
 		var old, added []string // in the last mail or not
 		for _, path := range slices.Sorted(maps.Keys(failing)) {
 			switch {
-			case ofPrograms(path): // Issues tells about these
+			case a.lockedByProgram(path): // Issues tells about these
 				continue
 			case slices.Contains(p.Mailed, path):
 				old = append(old, path)
@@ -426,8 +431,8 @@ func clean(s string) string {
 	}, s)
 }
 
-// indent sets a message apart, so that no line in it looks like one of ours.
-func indent(text string) string {
+// Indent sets a message apart, so that no line in it looks like one of ours.
+func Indent(text string) string {
 	var lines []string
 	for line := range strings.Lines(text) {
 		lines = append(lines, "  "+clean(strings.TrimRight(line, "\r\n")))

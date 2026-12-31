@@ -40,6 +40,10 @@ type Repo struct {
 
 	// CloudFiles makes Backup also read files that are only in the cloud.
 	CloudFiles bool
+
+	// Snapshot makes Backup read from a shadow copy, which also has the files that other
+	// programs keep locked. restic refuses it where CanSnapshot is false.
+	Snapshot bool
 }
 
 func (r *Repo) skipsCloudFiles() bool { return KnowsCloudFiles && !r.CloudFiles }
@@ -61,6 +65,9 @@ type BackupResult struct {
 	FilesNew, FilesChanged int
 	BytesAdded             int64 // to the repository, after compression
 	Unreadable             []FileError
+	// NoSnapshot is restic's reason if Repo.Snapshot is set, but no shadow copy was made.
+	// Files that were locked are then in Unreadable.
+	NoSnapshot string
 }
 
 // Snapshot is a saved snapshot.
@@ -181,7 +188,7 @@ func (r *Repo) Backup(ctx context.Context, folder string, excludes []string) (Ba
 		return BackupResult{}, notReported(SourceUnreadable, "%v", err)
 	}
 
-	args := []string{"backup", "--json", "--host=" + r.Machine}
+	var args []string
 	if r.skipsCloudFiles() {
 		args = append(args, "--exclude-cloud-files")
 	}
@@ -194,22 +201,41 @@ func (r *Repo) Backup(ctx context.Context, folder string, excludes []string) (Ba
 	for _, pattern := range excludes {
 		args = append(args, exclude+pattern)
 	}
+	args = append(args, "--", folder)
 
 	var res BackupResult
 	files := 0
-	err = r.runUnlocked(ctx, func(m message) {
-		switch {
-		case m.Type == "status" && r.OnProgress != nil:
-			r.OnProgress(given, Progress{m.FilesDone, m.TotalFiles, m.BytesDone, m.TotalBytes, m.SecondsLeft})
-		case m.Type == "summary":
-			res.SnapshotID, res.BytesAdded = m.SnapshotID, m.BytesAdded
-			res.FilesNew, res.FilesChanged = m.FilesNew, m.FilesChanged
-			files = m.FilesProcessed
-		// The same errors also come during "scan".
-		case m.Type == "error" && m.During == "archival":
-			res.Unreadable = append(res.Unreadable, FileError{m.Item, m.Error.Message})
+	save := func(options ...string) error {
+		res, files = BackupResult{}, 0
+		return r.runUnlocked(ctx, func(m message) {
+			switch {
+			case m.Type == "status" && r.OnProgress != nil:
+				r.OnProgress(given, Progress{m.FilesDone, m.TotalFiles, m.BytesDone, m.TotalBytes, m.SecondsLeft})
+			case m.Type == "summary":
+				res.SnapshotID, res.BytesAdded = m.SnapshotID, m.BytesAdded
+				res.FilesNew, res.FilesChanged = m.FilesNew, m.FilesChanged
+				files = m.FilesProcessed
+			// The same errors also come during "scan".
+			case m.Type == "error" && m.During == "archival":
+				reason, about := aboutSnapshot(m.Error.Message)
+				switch {
+				case !about:
+					res.Unreadable = append(res.Unreadable, FileError{m.Item, m.Error.Message})
+				case res.NoSnapshot == "":
+					res.NoSnapshot = reason
+				}
+			}
+		}, slices.Concat([]string{"backup", "--json", "--host=" + r.Machine}, options, args)...)
+	}
+	if r.Snapshot {
+		err = save("--use-fs-snapshot")
+		if reason := refusesSnapshot(err); reason != "" {
+			err = save()
+			res.NoSnapshot = reason
 		}
-	}, append(args, "--", folder)...)
+	} else {
+		err = save()
+	}
 
 	var e *Error
 	if errors.As(err, &e) && (e.ExitCode != 3 || e.Kind == Interrupted) {
@@ -242,6 +268,42 @@ func (r *Repo) Backup(ctx context.Context, folder string, excludes []string) (Ba
 		cause.Message += fmt.Sprintf("; the empty snapshot %s could not be removed: %v", res.SnapshotID, err)
 	}
 	return BackupResult{Unreadable: res.Unreadable}, cause
+}
+
+// What restic reports as an error for a file, but is about a shadow copy. After the first,
+// it goes on without one. The second is about a disk that is mounted in a folder, whose
+// files are then read as they are. The third comes when all is saved, and does no harm, as
+// Windows removes the shadow copy when restic has ended.
+var (
+	noSnapshot      = regexp.MustCompile(`^failed to create snapshot for \[[^\]]*\]: `)
+	noMountSnapshot = regexp.MustCompile(`^VSS error: GetSnapshotProperties\(\) for mount point `)
+	snapshotIsLeft  = regexp.MustCompile(`^failed to delete VSS snapshot: `)
+)
+
+// aboutSnapshot tells whether an error for a file is about a shadow copy instead. reason is
+// why there is none, or "" if there was one.
+func aboutSnapshot(message string) (reason string, about bool) {
+	if at := noSnapshot.FindStringIndex(message); at != nil {
+		return message[at[1]:], true
+	}
+	if noMountSnapshot.MatchString(message) {
+		return message, true
+	}
+	return "", snapshotIsLeft.MatchString(message)
+}
+
+// refusesSnapshot returns the reason if err means that restic did not begin, as it looks
+// first whether it may use shadow copies at all, and "" otherwise.
+func refusesSnapshot(err error) string {
+	var e *Error
+	if !errors.As(err, &e) || e.ExitCode != 1 || e.Kind == Interrupted {
+		return ""
+	}
+	first, _, _ := strings.Cut(e.Message, "\n")
+	if strings.HasPrefix(first, "VSS error: ") || strings.HasPrefix(first, "Failed to ") && strings.Contains(first, "VssApi.dll") {
+		return first
+	}
+	return ""
 }
 
 // readFolder returns what is in folder.

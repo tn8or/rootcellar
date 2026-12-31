@@ -208,7 +208,7 @@ func (a *Alerter) overdueNotice(reason string, jobs []job, now time.Time) notice
 	return notice{
 		problem: reason, order: orderOther, title: title,
 		text: fmt.Sprintf("%s.\n\n%s\nWhat happened: %s\n\nWhat to do: %s\n\nTechnical message:\n%s\n",
-			sentence(title), &list, happened, why.todo, indent(shorten(message))),
+			sentence(title), &list, happened, why.todo, Indent(shorten(message))),
 		sent: func() {
 			for _, key := range keys {
 				p := a.State.Problems[key]
