@@ -30,7 +30,7 @@ type installation struct {
 }
 
 // largeBackup is long enough to be stopped halfway.
-const largeBackup = 3 << 30
+const largeBackup = 2 << 30
 
 // newComputer refuses if the computer has a Rootcellar, as there can only be one. After the
 // test, it has none.
