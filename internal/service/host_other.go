@@ -7,6 +7,8 @@ package service
 import (
 	"context"
 	"os"
+
+	"github.com/tn8or/rootcellar/internal/datadir"
 )
 
 // Hosted tells whether the system has started this program as the background job.
@@ -18,6 +20,9 @@ func Host(func(context.Context) int) (code int, hosted bool) { return 0, false }
 
 // ToolsDir returns the folder for restic and what it writes, or "" for the data folder.
 func ToolsDir() string { return "" }
+
+// Approval is for Windows.
+func Approval() func() (datadir.Approval, error) { return nil }
 
 // Unshared tells whether path is on a drive that only its user can see, and how to write it
 // for the background job, if that is known. It is for Windows.

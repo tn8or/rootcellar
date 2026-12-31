@@ -50,6 +50,7 @@ func newProgram() cli.Program {
 		Service:  service.New(),
 		Hosted:   service.Hosted(),
 		ToolsDir: service.ToolsDir(),
+		Approved: service.Approval(),
 	}
 }
 

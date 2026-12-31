@@ -45,7 +45,13 @@ type session struct {
 
 // lock makes this copy of the program the only one that changes anything.
 func (c *call) lock(command string) (*datadir.Lock, error) {
-	lock, err := c.dir.Lock(command)
+	var lock *datadir.Lock
+	var err error
+	if c.folder != nil {
+		lock, err = c.approval.Lock(c.folder, command)
+	} else {
+		lock, err = c.dir.Lock(command)
+	}
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, errNotSetUp
 	}
@@ -104,8 +110,12 @@ func (c *call) newSession(cfg *config.Config, home string) (*session, error) {
 	if err := leaveOut(cfg, string(c.dir)); err != nil {
 		return nil, err
 	}
+	logs := ""
+	if c.ToolsDir != "" {
+		logs = c.tools().SSH()
+	}
 	return &session{call: c, cfg: cfg, home: home, version: version, state: &state.State{},
-		secrets: c.Secrets(c.dir.Secrets(), c.dataDir != ""), ssh: sshconf.Files{Dir: c.dir.SSH(), LogDir: c.ToolsDir, Traffic: c.dir.Traffic()}}, nil
+		secrets: c.Secrets(c.dir.Secrets(), c.dataDir != ""), ssh: sshconf.Files{Dir: c.dir.SSH(), LogDir: logs, Traffic: c.dir.Traffic()}}, nil
 }
 
 // load reads the configuration and the state. A command that changes the state must
@@ -180,6 +190,11 @@ func leaveOut(cfg *config.Config, own string) error {
 func (s *session) prepare() (err error) {
 	if s.cfg.Target.Host != "" {
 		t := s.cfg.Target
+		if s.ToolsDir != "" { // where all can read the other files, but not the log
+			if err := datadir.Dir(s.tools().SSH()).Create(); err != nil {
+				return err
+			}
+		}
 		if key, err := s.ssh.PinnedKey(t.Host, t.Port); err != nil {
 			return err
 		} else if key == nil {
@@ -205,6 +220,8 @@ func (s *session) repo(password string) *restic.Repo {
 	r := &restic.Runner{Bin: s.bin, Repo: sshconf.RepoURL(s.cfg.Target), Password: password, CacheDir: s.tools().Cache(), Threads: s.cfg.Threads, Connections: s.cfg.Connections}
 	if s.cfg.Target.Host != "" {
 		r.SFTPArgs, r.SSHLog = s.sftp, s.ssh.LogPath()
+	} else if s.ToolsDir != "" {
+		r.Check = s.targetIsSafe
 	}
 	return &restic.Repo{R: r, Machine: s.state.MachineID, CloudFiles: s.cfg.CloudFiles, Snapshot: restic.CanSnapshot()}
 }
@@ -216,6 +233,11 @@ func (s *session) open() (*restic.Repo, error) {
 		return nil, errNoKey
 	} else if err != nil {
 		return nil, fmt.Errorf("the key to the backups: %w", err)
+	}
+	if s.cfg.Target.Host == "" && s.ToolsDir != "" {
+		if err := s.targetIsSafe(s.ctx); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return nil, err
+		}
 	}
 	if err := s.prepare(); err != nil {
 		return nil, err

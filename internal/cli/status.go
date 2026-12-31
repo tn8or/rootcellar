@@ -69,7 +69,7 @@ func (c *call) status() error {
 	case running:
 		c.say("Rootcellar is running.")
 	case !held && job.Running:
-		c.say(starting, c.dir.Log())
+		c.say(starting, c.jobLog())
 	case !held && job.Installed:
 		c.say(stopped)
 	case !held && unknown != nil: // which is told below
@@ -78,7 +78,7 @@ func (c *call) status() error {
 	default:
 		c.say(`Rootcellar is busy with another command ("%s").`, holder.Command)
 		if job.Running {
-			c.say(starting, c.dir.Log())
+			c.say(starting, c.jobLog())
 		} else if job.Installed {
 			c.say(stopped)
 		}

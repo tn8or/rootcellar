@@ -14,7 +14,7 @@ func New() Manager {
 	return launchAgent{
 		uid: os.Getuid(), shared: "/Applications",
 		homeDir: os.UserHomeDir, executable: os.Executable,
-		launchctl: launchctl, replace: mover{exchange, os.Rename}.replaceApp, pause: pause,
+		launchctl: launchctl, replace: mover{exchange: exchange, rename: os.Rename}.replaceApp, pause: pause,
 	}
 }
 

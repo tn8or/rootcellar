@@ -6,7 +6,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log"
+	"path/filepath"
 	"time"
 
 	"github.com/tn8or/rootcellar/internal/access"
@@ -14,6 +16,7 @@ import (
 	"github.com/tn8or/rootcellar/internal/config"
 	"github.com/tn8or/rootcellar/internal/datadir"
 	"github.com/tn8or/rootcellar/internal/engine"
+	"github.com/tn8or/rootcellar/internal/logfile"
 	"github.com/tn8or/rootcellar/internal/paths"
 	"github.com/tn8or/rootcellar/internal/restic"
 	"github.com/tn8or/rootcellar/internal/state"
@@ -22,10 +25,33 @@ import (
 const mailTimeout = 30 * time.Second
 
 func (c *call) runEngine() error {
-	if c.Hosted {
-		return c.hosted(c.runAllTheTime)
+	if !c.Hosted {
+		return c.runAllTheTime()
 	}
-	return c.runAllTheTime()
+	if c.Approved == nil {
+		return c.hosted(func() (io.WriteCloser, error) { return logfile.Open(c.dir.Log(), logSize) }, c.runAllTheTime)
+	}
+	// The person can change the data folder, and this copy has more rights. So nothing is
+	// made there before it is known to be the one that an administrator has approved.
+	if err := c.openApproved(); err != nil {
+		return c.hosted(func() (io.WriteCloser, error) { return logfile.Open(c.tools().Log(), logSize) }, func() error { return err })
+	}
+	defer c.folder.Close()
+	return c.hosted(func() (io.WriteCloser, error) {
+		return logfile.OpenIn(c.folder, filepath.Base(c.dir.Log()), logSize)
+	}, c.runAllTheTime)
+}
+
+// openApproved opens the approved data folder, and makes it the one of this call.
+func (c *call) openApproved() (err error) {
+	if c.approval, err = c.Approved(); err != nil {
+		return err
+	}
+	if c.folder, err = c.approval.Open(); err != nil {
+		return err
+	}
+	c.dir = datadir.Dir(c.approval.Folder)
+	return nil
 }
 
 func (c *call) runAllTheTime() error {

@@ -8,6 +8,8 @@ import (
 	"context"
 	"errors"
 	"time"
+
+	"github.com/tn8or/rootcellar/internal/datadir"
 )
 
 // HostedEnv is set to 1 for the program that the job runs, where the system can do that.
@@ -19,9 +21,9 @@ var ErrNotSupported = errors.New("running in the background is not available on 
 // ErrNotAdministrator is why Check fails for a person who only needs another window.
 var ErrNotAdministrator = errors.New("this needs an administrator")
 
-// ErrNoApp is why Install failed if the app that was there is gone, and no other is in
-// its place. The job cannot start then.
-var ErrNoApp = errors.New("no app is installed")
+// ErrNoApp is why Install failed if the app or program that was there is gone, and no other
+// is in its place. The job cannot start then.
+var ErrNoApp = errors.New("nothing is installed")
 
 // Manager installs and controls the background job of this system.
 type Manager interface {
@@ -47,12 +49,15 @@ type Installed struct {
 	Version string // as in 0.1.42; "" if it is not known, as is the next one
 	Before  string // the version that was there and is replaced; "" also if there was none
 	Other   string // another copy of the app, which the job does not use; "" if there is none
+	NoPath  error  // why the shell does not find the command rootcellar; only on Windows
 }
 
 // Job is what to install.
 type Job struct {
 	DataDir string // "" for the default
-	User    string // the SID of the person who may start and stop it, or ""; only on Windows
+	// Approved is only for Windows: the only data folder that the job uses, and the person
+	// who may start and stop it.
+	Approved datadir.Approval
 }
 
 // pause waits for d, or until ctx ends.

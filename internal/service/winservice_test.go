@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/tn8or/rootcellar/internal/datadir"
 )
 
 // windowsPC is a computer with Windows' service manager, and a downloaded program.
@@ -25,6 +27,7 @@ type windowsPC struct {
 	slow     int    // how many looks a start or stop takes
 	left     int    // of slow
 	fails    map[string]error
+	inPath   []string
 	did      []string
 	later    []string // what is removed at the next restart
 	inUse    []string // what cannot be removed now
@@ -54,6 +57,7 @@ func newWindowsPC(t *testing.T) *windowsPC {
 			return pc.fails["later"]
 		},
 		services: pc,
+		path:     pathOf{pc},
 		rename: func(from, to string) error {
 			if strings.HasSuffix(to, programExe) && !strings.HasPrefix(filepath.Base(filepath.Dir(to)), workPrefix) {
 				if err := pc.note("replace"); err != nil {
@@ -71,6 +75,26 @@ func newWindowsPC(t *testing.T) *windowsPC {
 		},
 	}
 	return pc
+}
+
+// pathOf is the PATH of a windowsPC.
+type pathOf struct{ pc *windowsPC }
+
+func (p pathOf) add(folder string) error {
+	if err := p.pc.fails["path"]; err != nil {
+		return err
+	}
+	p.pc.inPath = append(p.remaining(folder), folder)
+	return nil
+}
+
+func (p pathOf) remove(folder string) error {
+	p.pc.inPath = p.remaining(folder)
+	return p.pc.fails["path"]
+}
+
+func (p pathOf) remaining(folder string) []string {
+	return slices.DeleteFunc(p.pc.inPath, func(f string) bool { return f == folder })
 }
 
 func (pc *windowsPC) write(path, content string) {
@@ -185,13 +209,20 @@ func TestWindowsInstall(t *testing.T) {
 		t.Errorf("before: %+v, %v", status, err)
 	}
 	const user = "S-1-5-21-1-2-3-1001"
-	installed, err := pc.Install(t.Context(), Job{DataDir: `D:\my data`, User: user})
+	approved := datadir.Approval{Folder: `D:\my data`, Person: user}
+	installed, err := pc.Install(t.Context(), Job{DataDir: `D:\my data`, Approved: approved})
 	if err != nil || installed != (Installed{Program: pc.program()}) {
 		t.Fatalf("%+v, %v", installed, err)
 	}
 	pc.wantProgram("new")
 	pc.wantDid("folder", "replace", "check", "save")
-	wantOnly(t, pc.folder, "rootcellar.exe")
+	wantOnly(t, pc.folder, "approved.json", "rootcellar.exe")
+	if got, err := readApproval(pc.folder); err != nil || got != approved {
+		t.Errorf("approved %+v, %v", got, err)
+	}
+	if !slices.Equal(pc.inPath, []string{pc.folder}) {
+		t.Errorf("PATH has %q", pc.inPath)
+	}
 	if want := []string{pc.program(), "run", "--data-dir", `D:\my data`}; !slices.Equal(pc.service.command, want) || pc.owner != user {
 		t.Errorf("the service is %q for %s, want %q", pc.service.command, pc.owner, want)
 	}
@@ -217,7 +248,10 @@ func TestWindowsInstall(t *testing.T) {
 	}
 	pc.wantProgram("newer")
 	pc.wantDid("folder", "stop", "replace", "check", "save")
-	wantOnly(t, pc.folder, "rootcellar.exe")
+	wantOnly(t, pc.folder, "approved.json", "rootcellar.exe")
+	if got, err := readApproval(pc.folder); err != nil || got != (datadir.Approval{}) {
+		t.Errorf("approved %+v, %v", got, err)
+	}
 	if got, err := pc.Query(); got != (Status{Installed: true, Folder: pc.folder}) || err != nil {
 		t.Errorf("again: %+v, %v", got, err)
 	}
@@ -236,7 +270,7 @@ func TestWindowsNeedsAnAdministrator(t *testing.T) {
 	pc.user = true
 	_, install := pc.Install(t.Context(), Job{})
 	for _, err := range []error{pc.Check(), install, pc.Uninstall(t.Context())} {
-		if !errors.Is(err, ErrNotAdministrator) || !strings.Contains(err.Error(), "Run as administrator") || !strings.Contains(err.Error(), "Nothing was changed") {
+		if !errors.Is(err, ErrNotAdministrator) || !strings.Contains(err.Error(), "Nothing was changed") {
 			t.Errorf("got %v", err)
 		}
 	}
@@ -305,7 +339,7 @@ func TestWindowsReplacesAProgramThatRuns(t *testing.T) {
 	if _, err := pc.Install(t.Context(), Job{}); err != nil {
 		t.Fatal(err)
 	}
-	wantOnly(t, pc.folder, "rootcellar.exe")
+	wantOnly(t, pc.folder, "approved.json", "rootcellar.exe")
 }
 
 func TestWindowsUninstall(t *testing.T) {
@@ -323,6 +357,9 @@ func TestWindowsUninstall(t *testing.T) {
 	for range 2 { // a second time does no harm
 		if err := pc.Uninstall(t.Context()); err != nil {
 			t.Fatal(err)
+		}
+		if len(pc.inPath) > 0 {
+			t.Errorf("PATH has %q", pc.inPath)
 		}
 		if exists(pc.folder) || len(pc.later) > 0 {
 			t.Errorf("the folder is left, and %q for later", pc.later)
@@ -368,6 +405,48 @@ func TestWindowsUninstallFromTheInstalledProgram(t *testing.T) {
 	}
 	if pc.service.installed {
 		t.Error("the service is left")
+	}
+}
+
+// The program works without it.
+func TestWindowsPathCannotBeChanged(t *testing.T) {
+	pc := newWindowsPC(t)
+	broken := errors.New("broken")
+	pc.fails["path"] = broken
+	if installed, err := pc.Install(t.Context(), Job{}); err != nil || !errors.Is(installed.NoPath, broken) || !pc.service.installed {
+		t.Errorf("%+v, %v", installed, err)
+	}
+	if err := pc.Uninstall(t.Context()); !errors.Is(err, broken) || !strings.Contains(err.Error(), "no longer runs") || !strings.Contains(err.Error(), pc.folder) {
+		t.Errorf("got %v", err)
+	}
+	if exists(pc.folder) || pc.service.installed {
+		t.Error("it is still there")
+	}
+}
+
+// The old program could not be put back.
+func TestWindowsLeavesNoProgram(t *testing.T) {
+	pc := newWindowsPC(t)
+	if err := os.MkdirAll(pc.folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	pc.write(pc.program(), "old")
+	pc.fails["replace"] = errors.New("broken")
+	if _, err := pc.Install(t.Context(), Job{}); !errors.Is(err, ErrNoApp) || !strings.Contains(err.Error(), "The program that was there") {
+		t.Errorf("got %v", err)
+	}
+}
+
+func TestApprovalIsRead(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := readApproval(dir); err == nil || !strings.Contains(err.Error(), "rootcellar install") {
+		t.Errorf("without one: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, approvalFile), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readApproval(dir); err == nil || !strings.Contains(err.Error(), "damaged") {
+		t.Errorf("a damaged one: %v", err)
 	}
 }
 

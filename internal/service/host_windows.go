@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"golang.org/x/sys/windows/svc"
+
+	"github.com/tn8or/rootcellar/internal/datadir"
 )
 
 // Hosted tells whether the system has started this program as the background job.
@@ -30,6 +32,16 @@ func ToolsDir() string {
 		panic(err) // there is no other safe folder
 	}
 	return filepath.Dir(program)
+}
+
+// Approval returns how the service reads which data folder an administrator has approved for
+// it, or nil if this program is not the service.
+func Approval() func() (datadir.Approval, error) {
+	folder := ToolsDir()
+	if folder == "" {
+		return nil
+	}
+	return func() (datadir.Approval, error) { return readApproval(folder) }
 }
 
 // Host runs run as the system wants it, if the system needs that. hosted is false if it

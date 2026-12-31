@@ -39,7 +39,14 @@ type winService struct {
 	rename        func(from, to string) error
 	remove        func(path string) error // a file or a whole folder
 	removeLater   func(path string) error // at the next restart
+	path          winPath
 	pause         func(context.Context, time.Duration) error
+}
+
+// winPath is the PATH of the computer, where the shells look for commands.
+type winPath interface {
+	add(folder string) error
+	remove(folder string) error // no error if it is not there
 }
 
 // winServices is what winService needs from the service manager of Windows, for the one
@@ -72,7 +79,7 @@ func (w winService) program() string { return filepath.Join(w.folder, programExe
 
 func (w winService) Check() error {
 	if !w.administrator() {
-		return fmt.Errorf(`%w. Search for PowerShell in the Start menu, choose "Run as administrator", and run this again there. Nothing was changed`, ErrNotAdministrator)
+		return fmt.Errorf("%w. Nothing was changed", ErrNotAdministrator)
 	}
 	return nil
 }
@@ -91,6 +98,9 @@ func (w winService) Install(ctx context.Context, j Job) (Installed, error) {
 	if err != nil {
 		return Installed{}, fmt.Errorf("the program was not installed: %w", err)
 	}
+	if err := writeApproval(w.folder, j.Approved); err != nil {
+		return Installed{}, fmt.Errorf("the approval of the setup was not saved: %w", err)
+	}
 	if err := w.check(w.folder); err != nil {
 		return Installed{}, fmt.Errorf("the program is not safe to run in the background: %w", err)
 	}
@@ -98,9 +108,10 @@ func (w winService) Install(ctx context.Context, j Job) (Installed, error) {
 	if j.DataDir != "" {
 		command = append(command, "--data-dir", j.DataDir)
 	}
-	if err := w.services.save(command, j.User); err != nil {
+	if err := w.services.save(command, j.Approved.Person); err != nil {
 		return Installed{}, fmt.Errorf("the service was not written: %w", err)
 	}
+	installed.NoPath = w.path.add(w.folder) // it works without
 	return installed, nil
 }
 
@@ -123,7 +134,7 @@ func (w winService) installProgram() (Installed, error) {
 	copied := filepath.Join(work, "new.exe")
 	if err = copyProgram(program, copied); err == nil {
 		// Windows can move a program that runs, but not replace it.
-		err = mover{func(string, string) error { return errors.ErrUnsupported }, w.rename}.swap(copied, w.program(), filepath.Join(work, programExe))
+		err = mover{exchange: func(string, string) error { return errors.ErrUnsupported }, rename: w.rename, program: true}.swap(copied, w.program(), filepath.Join(work, programExe))
 	}
 	if err != nil {
 		if !errors.As(err, new(strandedError)) {
@@ -176,8 +187,12 @@ func (w winService) Uninstall(ctx context.Context) error {
 			return err
 		}
 	}
+	pathErr := w.path.remove(w.folder)
 	if err := w.removeFolder(); err != nil {
-		return fmt.Errorf("Rootcellar no longer runs in the background, but its program was not removed. Delete the folder %s yourself: %w", w.folder, err)
+		return fmt.Errorf("Rootcellar no longer runs in the background, but its program was not removed. Delete the folder %s yourself: %w", w.folder, errors.Join(err, pathErr))
+	}
+	if pathErr != nil {
+		return fmt.Errorf("Rootcellar no longer runs in the background, and its program is removed. But its folder %s is still in the PATH of this computer, which does no harm: %w", w.folder, pathErr)
 	}
 	return nil
 }

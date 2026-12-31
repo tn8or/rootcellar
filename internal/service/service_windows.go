@@ -30,7 +30,7 @@ func New() Manager {
 	return winService{
 		folder: filepath.Join(programs, "Rootcellar"), administrator: account.IsAdministrator, executable: os.Executable,
 		makeFolder: makeProgramFolder, check: datadir.OnlyAdministrators, services: serviceManager(serviceName),
-		rename: os.Rename, remove: os.RemoveAll, removeLater: removeLater, pause: pause,
+		rename: os.Rename, remove: os.RemoveAll, removeLater: removeLater, path: newComputerPath(), pause: pause,
 	}
 }
 
@@ -238,7 +238,7 @@ func (m serviceManager) stop() error {
 // Unshared tells whether path is on a drive letter that Windows only shows to its user, as
 // for a network drive, and how to write it for the service, if that is known. user is the
 // SID of the person whose folders are backed up, or "", as an administrator has other
-// drives.
+// drives. A drive that this window does not see counts too, as it may be one of those.
 func Unshared(path, user string) (better string, unshared bool) {
 	drive := filepath.VolumeName(path)
 	if len(drive) != 2 || drive[1] != ':' {
@@ -268,7 +268,7 @@ func Unshared(path, user string) (better string, unshared bool) {
 	}
 	share := savedShare(drive[:1], user)
 	if share == "" {
-		return "", kind == windows.DRIVE_REMOTE // or there is no such drive now
+		return "", true
 	}
 	return share + path[2:], true
 }

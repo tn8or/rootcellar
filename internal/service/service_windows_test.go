@@ -175,7 +175,7 @@ func TestUnshared(t *testing.T) {
 	dir, drive := t.TempDir(), freeLetter(t)
 	want(dir, "", "", false)
 	want(`\\server\share\photos`, "", "", false)
-	want(drive+`\photos`, "", "", false) // no such drive
+	want(drive+`\photos`, "", "", true) // no such drive
 
 	if out, err := exec.Command("subst", drive, dir).CombinedOutput(); err != nil {
 		t.Fatalf("%v: %s", err, out)
@@ -203,4 +203,63 @@ func TestUnshared(t *testing.T) {
 	want(drive+`\photos`, "", `\\server\share\photos`, true)
 	want(drive+`\photos`, me.ID, `\\server\share\photos`, true)
 	want(dir, me.ID, "", false)
+}
+
+func TestComputerPath(t *testing.T) {
+	const test, ours = `Software\Rootcellar test`, `C:\Program Files\Rootcellar`
+	key, _, err := registry.CreateKey(registry.CURRENT_USER, test, registry.ALL_ACCESS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer registry.DeleteKey(registry.CURRENT_USER, test)
+	defer key.Close()
+	told := 0
+	p := computerPath{registry.CURRENT_USER, test, func() { told++ }}
+	want := func(kind uint32, value string) {
+		t.Helper()
+		if got, gotKind, err := key.GetStringValue("Path"); err != nil || got != value || gotKind != kind {
+			t.Errorf("got %q of type %d, %v, want %q of type %d", got, gotKind, err, value, kind)
+		}
+	}
+	const before = `%SystemRoot%\system32;C:\Gründe;`
+	for kind, set := range map[uint32]func(string, string) error{registry.SZ: key.SetStringValue, registry.EXPAND_SZ: key.SetExpandStringValue} {
+		if err := set("Path", before); err != nil {
+			t.Fatal(err)
+		}
+		told = 0
+		for range 2 {
+			if err := p.add(ours); err != nil {
+				t.Fatal(err)
+			}
+			want(kind, before+";"+ours)
+		}
+		for range 2 {
+			if err := p.remove(ours); err != nil {
+				t.Fatal(err)
+			}
+			want(kind, before)
+		}
+		if told != 2 {
+			t.Errorf("told %d times", told)
+		}
+	}
+
+	// One that is not read as it is stays.
+	bad := []byte{'a', 0, 0, 0, 'b', 0, 0, 0}
+	if err := key.SetBinaryValue("Path", bad); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.add(ours); err == nil {
+		t.Error("changed what is not a text")
+	}
+	if got, _, err := key.GetBinaryValue("Path"); err != nil || string(got) != string(bad) {
+		t.Errorf("it is %q, %v", got, err)
+	}
+	if err := key.DeleteValue("Path"); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.add(ours); err == nil {
+		t.Error("made a PATH where there was none")
+	}
+	tellEnvironment() // returns
 }

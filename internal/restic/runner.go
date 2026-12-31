@@ -44,7 +44,11 @@ type Runner struct {
 	// Connections is how many connections SFTPArgs allow. There are at least so many
 	// transfers at a time, and at least as many as Threads.
 	Connections int
-	NoLock      bool // read also while another restic cleans up, which may remove what is being read
+	// Check, if not nil, is asked before each run. If it returns an error, restic does not
+	// start.
+	Check func(context.Context) error
+
+	NoLock bool // read also while another restic cleans up, which may remove what is being read
 }
 
 // Run runs restic and calls onLine, which may be nil, with each complete line of
@@ -61,6 +65,15 @@ func (r *Runner) Run(ctx context.Context, onLine func([]byte), args ...string) e
 // run is Run with text for stdin. It also returns the end of stderr, as restic
 // reports some failures only there and exits with 0.
 func (r *Runner) run(ctx context.Context, stdin string, onLine func([]byte), args ...string) (stderrText string, err error) {
+	if r.Check != nil {
+		if err := r.Check(ctx); err != nil {
+			e := &Error{Kind: CannotStart, ExitCode: -1, Message: err.Error()}
+			if ctx.Err() != nil {
+				e.Kind = Interrupted
+			}
+			return "", e
+		}
+	}
 	oldLog := r.clearSSHLog()
 	options := slices.Clone(r.SFTPArgs)
 	if r.Threads > 0 {

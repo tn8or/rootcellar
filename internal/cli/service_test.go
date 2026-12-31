@@ -24,6 +24,7 @@ import (
 	"github.com/tn8or/rootcellar/internal/alert"
 	"github.com/tn8or/rootcellar/internal/config"
 	"github.com/tn8or/rootcellar/internal/datadir"
+	"github.com/tn8or/rootcellar/internal/paths"
 	"github.com/tn8or/rootcellar/internal/restic"
 	"github.com/tn8or/rootcellar/internal/secrets"
 	"github.com/tn8or/rootcellar/internal/service"
@@ -44,6 +45,7 @@ type fakeManager struct {
 	onNote  func(string)     // called for each thing that is done
 	before  string           // the version that Install replaces
 	other   string           // another copy of the app, which Install finds
+	noPath  error            // why the command rootcellar is not known
 	fails   map[string]error // by the name of the method, in lower case
 	did     []string
 	job     service.Job
@@ -69,7 +71,7 @@ func (m *fakeManager) Install(_ context.Context, j service.Job) (service.Install
 	m.job = j
 	err := m.note("install")
 	m.status.Installed = m.status.Installed || err == nil
-	return service.Installed{Program: "/opt/rootcellar/rootcellar", Version: "0.1.42", Before: m.before, Other: m.other}, err
+	return service.Installed{Program: "/opt/rootcellar/rootcellar", Version: "0.1.42", Before: m.before, Other: m.other, NoPath: m.noPath}, err
 }
 
 func (m *fakeManager) Uninstall(context.Context) error {
@@ -194,6 +196,7 @@ func newMachine(t *testing.T) *machine {
 			return passed
 		},
 		openAccessSettings: func(context.Context) error { m.settings++; return nil },
+		checkTarget:        func(string) error { return nil }, // or Windows refuses the folder of a test
 	}
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
 	return m
@@ -242,9 +245,16 @@ func TestInstall(t *testing.T) {
 	m.want(0, "install", []string{"check", "install while install has the lock", "start"},
 		"  "+m.folder+"\n", "Rootcellar now runs in the background, "+afterRestart+".",
 		"/opt/rootcellar/rootcellar", "rootcellar status --data-dir ")
-	person, err := m.dir.Person() // who is only known on Windows
-	if want := (service.Job{DataDir: string(m.dir), User: person.ID}); err != nil || m.job.job != want || (person.ID == "") != (runtime.GOOS != "windows") {
-		t.Errorf("installed %+v, want %+v, %v", m.job.job, want, err)
+	want := service.Job{DataDir: string(m.dir)}
+	if onWindows {
+		person, err := m.dir.Person()
+		if err != nil || person.ID == "" {
+			t.Errorf("made by %+v, %v", person, err)
+		}
+		want.Approved = datadir.Approval{Folder: paths.Resolve(string(m.dir)), Person: person.ID}
+	}
+	if m.job.job != want {
+		t.Errorf("installed %+v, want %+v", m.job.job, want)
 	}
 	if m.waited != 0 {
 		t.Errorf("waited %v for a job that runs", m.waited)
@@ -1201,8 +1211,12 @@ func TestInstallLeavesNoApp(t *testing.T) {
 	m := newMachine(t)
 	m.job.status = service.Status{Installed: true, Running: true}
 	m.job.fails = map[string]error{"install": fmt.Errorf("the old app is in the way: %w", service.ErrNoApp)}
-	m.want(1, "install", []string{"check", "stop", "install while install has the lock"},
-		"the old app is in the way", "No backups are made until this is solved")
+	for on, what := range map[bool]string{true: "downloaded program", false: "downloaded app"} {
+		setOnWindows(t, on)
+		m.job.status.Running = true
+		m.want(1, "install", []string{"check", "stop", "install while install has the lock"},
+			"the old app is in the way", "No backups are made until this is solved", what)
+	}
 }
 
 func TestStartCommand(t *testing.T) {

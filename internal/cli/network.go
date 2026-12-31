@@ -10,13 +10,14 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tn8or/rootcellar/internal/datadir"
 	"github.com/tn8or/rootcellar/internal/service"
 )
 
 // shareLimit is how long the background job waits for a share to open when it starts.
 const shareLimit = 20 * time.Second
 
-const shareAdvice = "What to do: The background job opens a share as this computer, and not as you. Let the server allow that, or use a disk in this computer or a server with SFTP instead."
+const shareAdvice = "What to do: The background job opens a share as this computer, and not as you. Let the server allow that, or use a server with SFTP instead."
 
 // isShare tells whether path is on a network share, as Windows writes it. Tests replace it.
 var isShare = func(path string) bool {
@@ -46,12 +47,18 @@ func (s *session) shares() []string {
 	return shares
 }
 
-// checkDrives refuses a folder or target on a drive letter that only the person with the
-// ID user sees, as the background job would not find it.
+// checkDrives refuses a folder, a target or a data folder on a drive letter that only the
+// person with the ID user sees, as the background job would not find it.
 func (s *session) checkDrives(user string) error {
 	unshared := s.unshared
 	if unshared == nil {
 		unshared = service.Unshared
+	}
+	if better, found := unshared(string(s.dir), user); found {
+		if better == "" {
+			better = "a folder on a disk in this computer"
+		}
+		return fmt.Errorf("the background job cannot open the data folder %s, as that drive is not there or only you see it. Use --data-dir with %s instead. Nothing was changed", s.dir, better)
 	}
 	places := folderPaths(s.cfg.Folders)
 	if s.cfg.Target.Host == "" {
@@ -63,11 +70,32 @@ func (s *session) checkDrives(user string) error {
 			continue
 		}
 		if better == "" {
-			better = `its full name, as in \\server\share\folder,`
+			return fmt.Errorf(`the background job cannot open %s, as that drive is not there or only you see it. If it is a disk, connect it. If it is on the network, write its full name, as in \\server\share\folder, instead in %s. Run this again after that. Nothing was changed`, path, s.dir.Config())
 		}
 		return fmt.Errorf("the background job cannot open %s, as only you see that drive. Write %s instead in %s, and run this again. Nothing was changed", path, better, s.dir.Config())
 	}
 	return nil
+}
+
+// checkSafety refuses a target where the background job could be made to do harm.
+func (c *call) checkSafety(target string) error {
+	if c.checkTarget != nil {
+		return c.checkTarget(target)
+	}
+	return datadir.CheckTarget(target)
+}
+
+// targetIsSafe is checkSafety before restic runs in the background job. The error is
+// fs.ErrNotExist if the target is not there. A share may take long to answer.
+func (s *session) targetIsSafe(ctx context.Context) error {
+	checked := make(chan error, 1)
+	go func() { checked <- s.checkSafety(s.cfg.Target.Path) }()
+	select {
+	case err := <-checked:
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 func openFolder(path string) error {

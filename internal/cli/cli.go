@@ -10,6 +10,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -51,12 +52,17 @@ type Program struct {
 	// ToolsDir is the folder for restic and what it writes, if that is not the data folder.
 	// On Windows, the service has more rights than the person who can change that one.
 	ToolsDir string
+	// Approved returns the only data folder that the background job may use, and is nil if
+	// it may use any. It is set together with ToolsDir.
+	Approved func() (datadir.Approval, error)
 
 	after func(time.Duration) <-chan time.Time // time.After if nil; tests do not wait
 	// openAccessSettings is access.OpenSettings if nil; tests do not open anything.
 	openAccessSettings func(context.Context) error
 	// unshared is service.Unshared if nil.
 	unshared func(path, user string) (better string, unshared bool)
+	// checkTarget is datadir.CheckTarget if nil.
+	checkTarget func(path string) error
 }
 
 // options are the flags of all commands.
@@ -84,6 +90,9 @@ type call struct {
 	dir    datadir.Dir
 	args   []string
 	person *prompter
+
+	approval datadir.Approval // with folder
+	folder   *os.Root         // the data folder of the background job, if it was approved
 }
 
 type command struct {

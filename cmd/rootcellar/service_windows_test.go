@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 	"golang.org/x/sys/windows/svc/mgr"
 
 	"github.com/tn8or/rootcellar/internal/datadir"
@@ -27,6 +29,7 @@ type installation struct {
 	download string // the program to install from, in ROOTCELLAR_APP
 	folder   string // where it is installed
 	program  string
+	disk     string // the folder with the backups, in newInstallation
 }
 
 // largeBackup is long enough to be stopped halfway.
@@ -66,9 +69,72 @@ func newComputer(t *testing.T) *installation {
 	return i
 }
 
+// onlyForAdministrators makes a folder that only administrators can change, also by moving
+// one that it is in.
+func onlyForAdministrators(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp(os.Getenv("SystemDrive")+`\`, "rootcellar service test ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.RemoveAll(dir); err != nil {
+			t.Error(err)
+		}
+	})
+	for _, args := range [][]string{
+		{"/setowner", "*S-1-5-32-544"}, {"/inheritance:r", "/grant", "*S-1-5-18:(OI)(CI)F", "/grant", "*S-1-5-32-544:(OI)(CI)F"},
+	} {
+		if out, err := exec.Command("icacls", append([]string{dir}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+	}
+	return dir
+}
+
+// exFAT returns the top of a new disk with exFAT, which every person can use.
+func exFAT(t *testing.T) string {
+	t.Helper()
+	letter := ""
+	for l := 'Z'; l > 'D' && letter == ""; l-- {
+		if _, err := os.Stat(string(l) + `:\`); err != nil {
+			letter = string(l)
+		}
+	}
+	dir := t.TempDir()
+	disk := filepath.Join(dir, "disk.vhdx")
+	diskpart := func(lines ...string) error {
+		script := filepath.Join(dir, "script.txt")
+		if err := os.WriteFile(script, []byte(strings.Join(lines, "\r\n")+"\r\n"), 0o600); err != nil {
+			return err
+		}
+		out, err := exec.Command("diskpart", "/s", script).CombinedOutput()
+		if err != nil {
+			return fmt.Errorf("%w: %s", err, out)
+		}
+		return nil
+	}
+	t.Cleanup(func() {
+		if err := diskpart(`select vdisk file="`+disk+`"`, "detach vdisk"); err != nil {
+			t.Error(err)
+		}
+	})
+	if err := diskpart(`create vdisk file="`+disk+`" maximum=2048 type=expandable`, `select vdisk file="`+disk+`"`, "attach vdisk",
+		"create partition primary", "format fs=exfat quick", "assign letter="+letter); err != nil {
+		t.Fatal(err)
+	}
+	return letter + `:\`
+}
+
 // newInstallation makes a setup in the home folder of the one who runs the test, with the
 // program in this test.
 func newInstallation(t *testing.T) *installation {
+	return newInstallationTo(t, onlyForAdministrators(t))
+}
+
+// newInstallationTo is newInstallation with the backups in the folder disk, or in the home
+// folder if that is "".
+func newInstallationTo(t *testing.T, disk string) *installation {
 	i := newComputer(t)
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -87,14 +153,15 @@ func newInstallation(t *testing.T) *installation {
 		}
 	})
 	i.world = &world{t: t, dir: dir, data: datadir.Dir(filepath.Join(dir, "data & more")), docs: filepath.Join(dir, "My docs")}
-	for _, d := range []string{i.docs, filepath.Join(dir, "disk")} {
-		if err := os.Mkdir(d, 0o700); err != nil {
-			t.Fatal(err)
-		}
+	if err := os.Mkdir(i.docs, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if i.disk = disk; disk == "" {
+		i.disk = dir
 	}
 	// ~ is right only if SYSTEM reads it as the home folder of this person.
 	below := "~/" + filepath.Base(dir)
-	i.configure("target: '" + below + "/disk/backup'\nfolders: [{path: '" + below + "/My docs'}]\nthreads: 1\n")
+	i.configure("target: '" + filepath.Join(i.disk, "backup") + "'\nfolders: [{path: '" + below + "/My docs'}]\nthreads: 1\n")
 	i.write(filepath.Join(i.docs, "note.txt"), "a note")
 
 	screen := &terminal{w: i.world}
@@ -102,6 +169,11 @@ func newInstallation(t *testing.T) *installation {
 	p.In, p.Out, p.Err = screen, screen, screen
 	if code := p.Main(t.Context(), []string{"setup", "--data-dir", string(i.data)}); code != 0 {
 		t.Fatalf("setup: exit code %d:\n%s", code, recoveryCode.ReplaceAllString(screen.String(), "***"))
+	}
+	if disk != "" { // what this test has made in it may belong to the one who runs it
+		if err := datadir.OnlyAdministrators(disk); err != nil {
+			t.Fatal(err)
+		}
 	}
 	return i
 }
@@ -184,6 +256,7 @@ func (i *installation) wantRunning() {
 // The service makes a backup from a shadow copy that nobody asked for, and does what the
 // person asks for.
 func TestServiceInstall(t *testing.T) {
+	pathBefore, kindBefore := computerPath(t)
 	i := newInstallation(t)
 	output := i.install(i.download)
 	i.waitUntil("a backup", 3*time.Minute, func() bool { return i.done() == 1 })
@@ -196,10 +269,23 @@ func TestServiceInstall(t *testing.T) {
 	}
 	i.programs() // restic is there
 
-	// The command that install shows works in PowerShell.
+	// The command that install shows works in a new window with PowerShell.
+	path, kind := computerPath(t)
+	if path != pathBefore+";"+i.folder || kind != kindBefore {
+		t.Errorf("the PATH of type %d became %q of type %d, from %q", kindBefore, path, kind, pathBefore)
+	}
+	path, err := registry.ExpandString(path)
+	if err != nil {
+		t.Fatal(err)
+	}
 	_, shown, _ := strings.Cut(output, "See how it goes with\n\n  ")
 	shown, _, _ = strings.Cut(shown, "\n")
-	if b, err := exec.Command("powershell", "-NoProfile", "-Command", shown).CombinedOutput(); err != nil || !strings.Contains(string(b), "Rootcellar runs in the background.") {
+	if !strings.HasPrefix(shown, "rootcellar status") {
+		t.Errorf("install shows %q", shown)
+	}
+	window := exec.Command("powershell", "-NoProfile", "-Command", shown+"; exit $LASTEXITCODE")
+	window.Env = append(os.Environ(), "Path="+path)
+	if b, err := window.CombinedOutput(); err != nil || !strings.Contains(string(b), "Rootcellar runs in the background.") {
 		t.Errorf("PowerShell does not know %q: %v\n%s", shown, err, b)
 	}
 
@@ -217,7 +303,84 @@ func TestServiceInstall(t *testing.T) {
 	if _, err := os.Stat(i.folder); !os.IsNotExist(err) {
 		t.Errorf("the program is left: %v", err)
 	}
+	if path, kind := computerPath(t); path != pathBefore || kind != kindBefore {
+		t.Errorf("the PATH is %q of type %d after uninstall, want %q of type %d", path, kind, pathBefore, kindBefore)
+	}
 	i.say(i.download, 0, words("status"), `Start it with "rootcellar run"`)
+}
+
+// computerPath returns the PATH of all users as it is written, and its type.
+func computerPath(t *testing.T) (value string, kind uint32) {
+	t.Helper()
+	key, err := registry.OpenKey(registry.LOCAL_MACHINE, `SYSTEM\CurrentControlSet\Control\Session Manager\Environment`, registry.QUERY_VALUE)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer key.Close()
+	if value, kind, err = key.GetStringValue("Path"); err != nil {
+		t.Fatal(err)
+	}
+	return value, kind
+}
+
+// A person could make the service delete other files with a link in a folder of their own.
+func TestServiceRefusesATargetOfThePerson(t *testing.T) {
+	i := newInstallationTo(t, "")
+	i.say(i.download, 1, words("install"), filepath.Join(i.disk, "backup"), "SFTP", "rootcellar run", "Nothing was changed")
+	if status, err := service.New().Query(); err != nil || status != (service.Status{}) {
+		t.Errorf("after install: %+v, %v", status, err)
+	}
+	if _, err := os.Stat(i.folder); !os.IsNotExist(err) {
+		t.Errorf("the folder for the program was made: %v", err)
+	}
+	i.say(i.download, 0, words("backup"), "was backed up") // with only the rights of the person
+}
+
+// The person can stop the service, put a link in place of the data folder, and start it.
+func TestServiceRefusesALinkAsDataFolder(t *testing.T) {
+	i := newInstallation(t)
+	i.install(i.download)
+	i.waitUntil("a backup", 3*time.Minute, func() bool { return i.done() == 1 })
+	i.say(i.program, 0, words("stop"), "is stopped")
+	data, moved, other := string(i.data), string(i.data)+" moved", filepath.Join(i.dir, "other")
+	if err := os.Rename(data, moved); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.CopyFS(other, os.DirFS(moved)); err != nil {
+		t.Fatal(err)
+	}
+	theirs := datadir.Dir(other)
+	for _, path := range []string{theirs.Log(), filepath.Join(other, "lock")} {
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if out, err := exec.Command("cmd", "/c", "mklink", "/J", data, other).CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	i.say(i.program, 0, words("start"), "is started")
+	log := datadir.Dir(i.folder).Log()
+	i.waitUntil("it refuses the folder", time.Minute, func() bool {
+		b, _ := os.ReadFile(log)
+		return strings.Contains(string(b), "does not use the data folder")
+	})
+	i.say(i.program, 0, words("status"), "does not back up yet", log)
+	for _, path := range []string{theirs.Log(), filepath.Join(other, "lock")} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Errorf("%s was made: %v", path, err)
+		}
+	}
+	i.say(i.program, 0, words("stop"), "is stopped")
+
+	if err := os.Remove(data); err != nil { // the link
+		t.Fatal(err)
+	}
+	if err := os.Rename(moved, data); err != nil {
+		t.Fatal(err)
+	}
+	i.say(i.program, 0, words("start"), "is started")
+	i.waitUntil("the start", time.Minute, i.running)
+	i.wantRunning()
 }
 
 func TestServiceControl(t *testing.T) {
@@ -307,7 +470,7 @@ func TestServiceBacksUpOpenFiles(t *testing.T) {
 	p := newPerson(t, i.download)
 	i.docs = p.home
 	p.types(1, `.\rootcellar.exe setup`, "an example was written to", i.data.Config())
-	target := filepath.Join(p.folder, "backup")
+	target := exFAT(t) + "backup" // which has no links, and lets the person restore
 	said := p.act(0, "setup", "target: '"+target+"'\nfolders: [{path: '~'}]\n")
 	if !strings.Contains(said, `& "`+p.tests+`" install`) || !strings.Contains(said, `"Run as administrator"`) {
 		t.Errorf("setup does not tell how to go on:\n%s", said)
@@ -329,7 +492,7 @@ func TestServiceBacksUpOpenFiles(t *testing.T) {
 	}
 
 	installed := `& "` + i.program + `" `
-	status := p.types(0, installed+"status", "Rootcellar runs in the background.", "\n"+p.home+"\n  Last backup: ")
+	status := p.types(0, "rootcellar status", "Rootcellar runs in the background.", "\n"+p.home+"\n  Last backup: ")
 	if strings.Contains(status, p.home+"\n  Last backup: never") || strings.Contains(status, "letter.txt") {
 		t.Errorf("status said:\n%s", status)
 	}
@@ -388,13 +551,13 @@ func (i *installation) running() bool {
 // sent counts the files with data at the target. restic makes the first of them after it
 // has made the shadow copy.
 func (i *installation) sent() int {
-	found, _ := filepath.Glob(filepath.Join(i.dir, "disk", "backup", "data", "*", "*"))
+	found, _ := filepath.Glob(filepath.Join(i.disk, "backup", "data", "*", "*"))
 	return len(found)
 }
 
 // locks counts the files at the target that say that a restic works there.
 func (i *installation) locks() int {
-	found, _ := filepath.Glob(filepath.Join(i.dir, "disk", "backup", "locks", "*"))
+	found, _ := filepath.Glob(filepath.Join(i.disk, "backup", "locks", "*"))
 	return len(found)
 }
 
