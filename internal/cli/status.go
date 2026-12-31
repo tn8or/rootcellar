@@ -45,20 +45,25 @@ func (c *call) status() error {
 		job = service.Status{} // the rest can still be told
 	}
 	const stopped = `Rootcellar is installed, but stopped, so nothing is backed up by itself. Start it with "rootcellar start".`
+	const starting = "Rootcellar has started in the background, but does not back up yet. If this does not change within a minute, the log tells why:\n\n  %s"
 	switch {
 	case running && holder.Config != "" && holder.Config != s.version:
 		c.say("Rootcellar is running, but with an older configuration than the one in\n%s. %s, or the changes are not used.", c.dir.Config(), c.restart())
-	case job.Running && (running || !held):
+	case job.Running && running:
 		c.say("Rootcellar runs in the background.")
 	case running:
 		c.say("Rootcellar is running.")
+	case !held && job.Running:
+		c.say(starting, c.dir.Log())
 	case !held && job.Installed:
 		c.say(stopped)
 	case !held:
 		c.say(`Rootcellar is not running, so nothing is backed up by itself. Start it with "rootcellar run".`)
 	default:
 		c.say(`Rootcellar is busy with another command ("%s").`, holder.Command)
-		if job.Installed && !job.Running {
+		if job.Running {
+			c.say(starting, c.dir.Log())
+		} else if job.Installed {
 			c.say(stopped)
 		}
 	}

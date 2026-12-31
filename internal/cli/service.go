@@ -13,6 +13,7 @@ import (
 
 	"github.com/tn8or/rootcellar/internal/datadir"
 	"github.com/tn8or/rootcellar/internal/logfile"
+	"github.com/tn8or/rootcellar/internal/restic"
 	"github.com/tn8or/rootcellar/internal/service"
 )
 
@@ -41,6 +42,9 @@ func (c *call) install() error {
 	}
 	if job.Running {
 		if err := c.Service.Stop(c.ctx); err != nil {
+			if c.ctx.Err() != nil { // it may have stopped all the same
+				return c.startAgain(true, err)
+			}
 			return err
 		}
 	}
@@ -48,19 +52,31 @@ func (c *call) install() error {
 	if err != nil {
 		return c.startAgain(job.Running, err)
 	}
-	if err := c.Service.Start(c.ctx); err != nil {
+	start := c.ctx
+	if job.Running { // it must not be left stopped, also after Ctrl-C
+		start = context.WithoutCancel(start)
+	}
+	if err := c.Service.Start(start); err != nil {
 		return err
 	}
-	if !c.started(s.version) {
-		if c.ctx.Err() != nil {
-			return c.ctx.Err()
-		}
+	repository, runs := c.started(s.version)
+	const installed = "The installed program is\n\n  %s\n\nSee how it goes with\n\n  %s"
+	switch {
+	case repository == datadir.RepositoryOpened:
+		c.say("\nRootcellar now runs in the background, also after a restart. "+installed, program, c.command("status"))
+		return nil
+	case c.ctx.Err() != nil:
+		return c.ctx.Err()
+	case !runs:
 		c.sayLog()
 		return fmt.Errorf("Rootcellar was installed, but did not start within %s. The log %s may tell why", duration(startTimeout), c.dir.Log())
 	}
-	c.say("\nRootcellar now runs in the background, also after a restart. The installed program is\n\n  %s\n\nSee how it goes with\n\n  %s",
-		program, c.command("status"))
-	return nil
+	c.say("\nRootcellar is installed and runs in the background, also after a restart, but has not\nopened the backups yet. It keeps trying. "+installed, program, c.command("status"))
+	c.sayLog()
+	if repository == restic.Offline.String() {
+		return nil // the connection may be back later
+	}
+	return fmt.Errorf("Rootcellar cannot open the backups. The log %s may tell why", c.dir.Log())
 }
 
 // replace installs the job while no copy runs, which the lock makes sure of.
@@ -92,23 +108,27 @@ func (c *call) startAgain(ran bool, err error) error {
 	return err
 }
 
-// started waits until a copy runs all the time with this configuration, and tells
-// whether one does.
-func (c *call) started(version string) bool {
+// started waits until the job, which runs with this configuration, has opened the
+// backups. It returns what the job last said about that, and whether it runs.
+func (c *call) started(version string) (repository string, runs bool) {
 	after := c.after
 	if after == nil {
 		after = time.After
 	}
 	for waited := time.Duration(0); ; waited += startPoll {
-		if holder, held := c.dir.Holder(); held && holder.Command == "run" && holder.Config == version {
-			return true
+		holder, held := c.dir.Holder()
+		runs = held && holder.Command == "run" && holder.Config == version
+		if runs {
+			repository = holder.Repository
+		} else {
+			repository = ""
 		}
-		if waited >= startTimeout {
-			return false
+		if repository == datadir.RepositoryOpened || waited >= startTimeout {
+			return repository, runs
 		}
 		select {
 		case <-c.ctx.Done():
-			return false
+			return repository, runs
 		case <-after(startPoll):
 		}
 	}
@@ -165,16 +185,16 @@ func (c *call) stopJob() error {
 	return nil
 }
 
-// installed tells whether there is a background job. One that cannot be asked about
-// counts as none.
-func (c *call) installed() bool {
+// jobRuns tells whether the background job runs. If it does not, a copy that runs is
+// in a window. One that cannot be asked about counts as not running.
+func (c *call) jobRuns() bool {
 	job, err := c.Service.Query()
-	return err == nil && job.Installed
+	return err == nil && job.Running
 }
 
 // restart says how to make the copy that runs read the configuration again.
 func (c *call) restart() string {
-	if c.installed() {
+	if c.jobRuns() {
 		return `Run "rootcellar stop" and then "rootcellar start"`
 	}
 	return "Stop it and restart it"

@@ -78,11 +78,42 @@ func (c *call) runAllTheTime() error {
 	if warning := s.noMail(); warning != "" {
 		log.Print(warning)
 	}
+	if err := c.openBackups(lock, repo, s.cfg.Target); err != nil {
+		return err
+	}
 	if err := e.Run(c.ctx); err != nil {
 		return err
 	}
 	log.Print("stopped")
 	return nil
+}
+
+// openLimit is how long the first look at the backups may take. A server that does
+// not answer is given up on before that.
+var openLimit = 40 * time.Second
+
+// openBackups looks whether the backups can be opened, and tells others through the
+// lock, as install waits for that. The engine runs also if they cannot, and keeps
+// trying.
+func (c *call) openBackups(lock *datadir.Lock, repo *restic.Repo, target config.Target) error {
+	ctx, cancel := context.WithTimeout(c.ctx, openLimit)
+	defer cancel()
+	err := repo.Open(ctx)
+	if c.ctx.Err() != nil {
+		return nil
+	}
+	result := datadir.RepositoryOpened
+	// A locked repository has been reached.
+	if err != nil && (ctx.Err() != nil || restic.KindOf(err) != restic.Locked) {
+		err = engine.BlameTarget(target, err)
+		kind := restic.KindOf(err)
+		if ctx.Err() != nil {
+			kind = restic.Offline // no answer
+		}
+		log.Printf("the backups cannot be opened yet: %v", err)
+		result = kind.String()
+	}
+	return lock.ReportRepository(result)
 }
 
 // doRequests does what other copies of the program have asked this one for.

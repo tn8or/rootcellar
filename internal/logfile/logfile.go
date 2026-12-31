@@ -20,7 +20,9 @@ type file struct {
 // Open opens the log at path to write at its end. At max bytes, it becomes
 // path+".old", in place of an earlier one, and a new one is begun, so there are never
 // more than two files of at most max bytes. A single write is never split, and one
-// that is longer than max is cut.
+// that is longer than max is cut. If the file cannot be renamed, as when another
+// program holds it open on Windows, writing goes on in it, past max, and the next
+// write tries again.
 func Open(path string, max int64) (io.WriteCloser, error) {
 	l := &file{path: path, max: max}
 	if err := l.open(); err != nil {

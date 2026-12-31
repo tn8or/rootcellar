@@ -87,7 +87,7 @@ func TestLock(t *testing.T) {
 	if err := lock.UseConfig(config); err != nil {
 		t.Fatal(err)
 	}
-	if h, ok := d.Holder(); !ok || h != (HeldError{"setup", config}) {
+	if h, ok := d.Holder(); !ok || h != (HeldError{"setup", config, ""}) {
 		t.Errorf("held by %+v", h)
 	}
 	if _, err := d.Lock("run"); !errors.As(err, &held) || held.Config != config {
@@ -168,5 +168,29 @@ func TestLog(t *testing.T) {
 	d := Dir("data")
 	if got, want := d.Log(), filepath.Join("data", "service.log"); got != want {
 		t.Errorf("%s, want %s", got, want)
+	}
+}
+
+func TestHolderTellsAboutTheRepository(t *testing.T) {
+	d := Dir(t.TempDir())
+	lock, err := d.Lock("run")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Unlock()
+	for _, step := range []struct {
+		do   func() error
+		want HeldError
+	}{
+		{func() error { return lock.UseConfig("abc") }, HeldError{Command: "run", Config: "abc"}},
+		{func() error { return lock.ReportRepository("offline") }, HeldError{"run", "abc", "offline"}},
+		{func() error { return lock.ReportRepository(RepositoryOpened) }, HeldError{"run", "abc", "opened"}},
+	} {
+		if err := step.do(); err != nil {
+			t.Fatal(err)
+		}
+		if got, held := d.Holder(); !held || got != step.want {
+			t.Errorf("got %+v, want %+v", got, step.want)
+		}
 	}
 }

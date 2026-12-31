@@ -47,6 +47,39 @@ func TestLogIsReplacedWhenFull(t *testing.T) {
 	}
 }
 
+// A file that cannot be renamed goes on, and is replaced when it can be.
+func TestLogThatCannotBeRenamed(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "service.log")
+	inTheWay := filepath.Join(path+".old", "file")
+	if err := os.MkdirAll(inTheWay, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	w, err := Open(path, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	write := func(line string) {
+		t.Helper()
+		if n, err := w.Write([]byte(line)); n != len(line) || err != nil {
+			t.Fatalf("wrote %d, %v", n, err)
+		}
+	}
+	for _, line := range []string{"first\n", "second\n", "third\n"} {
+		write(line)
+	}
+	if got := read(t, path); got != "first\nsecond\nthird\n" {
+		t.Errorf("holds %q", got)
+	}
+	if err := os.RemoveAll(path + ".old"); err != nil {
+		t.Fatal(err)
+	}
+	write("fourth\n")
+	if old, now := read(t, path+".old"), read(t, path); old != "first\nsecond\nthird\n" || now != "fourth\n" {
+		t.Errorf("holds %q and %q", old, now)
+	}
+}
+
 func TestLongLineIsCut(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "service.log")
 	w, err := Open(path, 10)

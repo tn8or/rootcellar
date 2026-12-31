@@ -70,6 +70,8 @@ func (d Dir) Create() error {
 type HeldError struct {
 	Command string // the one that it runs; may be empty
 	Config  string // from Lock.UseConfig; empty if it has not read its configuration
+	// Repository is from Lock.ReportRepository; empty if it has not looked.
+	Repository string
 }
 
 func (e *HeldError) Error() string {
@@ -86,8 +88,10 @@ const lockName = "lock"
 // Lock is held by the only copy of the program that may change the state, until
 // Unlock or the end of the process.
 type Lock struct {
-	f       *os.File
-	command string
+	f          *os.File
+	command    string
+	config     string
+	repository string
 }
 
 // Lock takes the lock. command is what others are told. The error is a *HeldError if
@@ -116,13 +120,35 @@ func (d Dir) Lock(command string) (*Lock, error) {
 		f.Close()
 		return nil, err
 	}
-	return &Lock{f, command}, nil
+	return &Lock{f: f, command: command}, nil
 }
 
 // UseConfig tells others which configuration this copy uses, by its fingerprint.
 func (l *Lock) UseConfig(fingerprint string) error {
-	_, err := l.f.WriteAt([]byte(l.command+"\n"+fingerprint), 0)
-	return err
+	l.config = fingerprint
+	return l.write()
+}
+
+// RepositoryOpened says that the copy could open the backups.
+const RepositoryOpened = "opened"
+
+// ReportRepository tells others whether this copy could open the backups:
+// RepositoryOpened, or in a word why not. It comes after UseConfig.
+func (l *Lock) ReportRepository(result string) error {
+	l.repository = result
+	return l.write()
+}
+
+// write replaces what others are told, one line for each.
+func (l *Lock) write() error {
+	text := l.command + "\n" + l.config
+	if l.repository != "" {
+		text += "\n" + l.repository
+	}
+	if _, err := l.f.WriteAt([]byte(text), 0); err != nil {
+		return err
+	}
+	return l.f.Truncate(int64(len(text)))
 }
 
 // Unlock lets another copy take the lock.
@@ -144,6 +170,7 @@ func (d Dir) Holder() (holder HeldError, held bool) {
 func readHolder(f *os.File) HeldError {
 	b := make([]byte, 200)
 	n, _ := f.ReadAt(b, 0) // io.EOF, as it is shorter
-	command, config, _ := strings.Cut(string(b[:n]), "\n")
-	return HeldError{command, config}
+	command, rest, _ := strings.Cut(string(b[:n]), "\n")
+	config, repository, _ := strings.Cut(rest, "\n")
+	return HeldError{command, config, repository}
 }
