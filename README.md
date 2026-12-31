@@ -39,6 +39,14 @@ Every pull request also has program files, under "Artifacts" on the page of its 
 
 On Windows, write `.\rootcellar` instead. `rootcellar help` lists all commands. With `--data-dir <folder>`, everything stays in that folder, including the keys, which are otherwise in the Keychain on macOS.
 
+### The Mac app
+
+For macOS 13 or newer, there is also an app, signed and notarized, for both kinds of Mac: [Rootcellar-mac.zip](https://github.com/tn8or/rootcellar/releases/download/dev/Rootcellar-mac.zip). Unpack it. The app has no window, so nothing happens if you open it. The program is inside it, and you run it in Terminal:
+
+```sh
+~/Downloads/Rootcellar.app/Contents/MacOS/rootcellar help
+```
+
 ### Faster backups on Windows
 
 Windows Defender scans every file that restic opens, which slows down a backup of many small files. You can leave restic out of that. Rootcellar never does it by itself. In PowerShell as administrator:

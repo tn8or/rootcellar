@@ -113,6 +113,37 @@ jobs:
           archive: false
           if-no-files-found: error
 
+  # Rootcellar.app, signed without a certificate, to check how it is made. The
+  # signed and notarized one is made by mac-app.yml.
+  mac-app:
+    runs-on: macos-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Build
+        run: packaging/macos/build.sh "0.1.$GITHUB_RUN_NUMBER" - "$RUNNER_TEMP/app"
+      - name: Check the signature, and that the program starts and knows its commit
+        run: |
+          app=$RUNNER_TEMP/app/Rootcellar.app
+          codesign --verify --strict "$app"
+          version=$("$app/Contents/MacOS/rootcellar" version)
+          echo "$version"
+          [[ $version == *"$(git rev-parse --short=12 HEAD)"* && $version != *dirty* ]]
+      - name: Make the zip file
+        run: ditto -c -k --keepParent "$RUNNER_TEMP/app/Rootcellar.app" "$RUNNER_TEMP/Rootcellar.app.zip"
+      - uses: actions/upload-artifact@v7
+        with:
+          path: ${{ runner.temp }}/Rootcellar.app.zip
+          archive: false
+          if-no-files-found: error
+
   # Puts the newest tested version of main on the pre-release "dev", where the
   # links stay the same.
   publish:
