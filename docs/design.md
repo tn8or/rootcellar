@@ -30,6 +30,7 @@ A Go service runs everything and calls restic.
 - **The service on Windows** has the name `Rootcellar`, runs as SYSTEM and starts a little after Windows does. `install` and `uninstall` need an administrator. The person who made the data folder can start and stop the service without one.
   - **What that person can do:** who can change the configuration can have any file on the computer backed up, and can restore it. `install` says so.
   - **Its program folder,** `C:\Program Files\Rootcellar`, can only be changed by administrators, which `install` checks. The service has its own restic there, with the cache and `ssh.log`, and never runs the restic in the data folder. In the data folder it does not follow links for its log, and while it runs, nobody can move that folder or make it a link.
+  - **When it stops during a backup,** it interrupts restic, which removes its shadow copy and its lock at the target, and the next start goes on. Windows keeps the shadow copy of a restic that is killed, for at least a minute.
   - **After a failure** it tries again every minute. Windows starts it again a minute after a crash.
   - **Network drives:** `install` refuses a drive letter that only the person sees. It warns about a share, as the service opens that as the computer and not as the person, and fails if the service then cannot open it.
   - **Whose folders:** if the file `home` is missing, `install` shows the home folder of the person who made the data folder, and asks.
@@ -149,6 +150,11 @@ Mail goes through ordinary SMTP with a separate account. If it cannot be sent, o
 - [x] How many connections does a backup use? One at first and up to `connections`, for each restic process. The engine runs one restic process at a time.
 - [ ] Can the separate check read every machine's folder without the main account?
 - [x] Does restic work over SFTP with an SSH key from a Windows service? Yes, with our own SSH client.
+- [x] Can a person who is not an administrator use the service on Windows? Yes: setup, `status`, `backup`, `restore`, `start` and `stop`, after an administrator has run `install`. That person can change neither the program nor the service.
+- [x] Does a stop during a backup on Windows leave a shadow copy? No, as restic is interrupted and not killed. See [the trial](restic-behaviour.md#in-the-background).
+- [ ] What does a restart or shutdown of Windows during a backup leave behind? Windows gives a service little time then. `stop` is tested, but not this.
+- [ ] Can the service on Windows open a share on another computer, and what does `install` say when it cannot?
+- [ ] Does Windows remove the program at the next restart when `uninstall` was run with the installed one?
 - [x] Can restic read protected folders on macOS when the service has Full Disk Access? Yes, but a program that is not signed loses the access when it is updated. See [the trial](restic-behaviour.md#in-the-background).
 - [ ] Does `install` get Full Disk Access turned on as described, on a real Mac? The Macs at GitHub have System Integrity Protection off, so they refuse nothing. The tests use a folder without read permission instead.
 - [ ] Does a program that is signed with a Developer ID keep Full Disk Access when it is updated?
