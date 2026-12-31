@@ -104,7 +104,9 @@ func (i *installation) say(app string, code int, args []string, texts ...string)
 	begin := time.Now()
 	cmd := exec.CommandContext(ctx, i.program(app), append([]string{"--data-dir", string(i.data)}, args...)...)
 	b, err := cmd.CombinedOutput()
-	i.t.Logf("%q took %s", args, time.Since(begin).Round(100*time.Millisecond))
+	if args[0] != "status" { // which is quick, and asked often
+		i.t.Logf("%q took %s", args, time.Since(begin).Round(100*time.Millisecond))
+	}
 	if got := cmd.ProcessState.ExitCode(); got != code {
 		i.fatalf("%q: exit code %d, want %d: %v\n%s", args, got, code, err, b)
 	}
@@ -206,6 +208,8 @@ func TestServiceInstall(t *testing.T) {
 		t.Errorf("%d snapshots", n)
 	}
 	t.Logf("launchd says:\n%s", i.launchd())
+	env, err := exec.Command("/bin/ps", "eww", "-o", "command=", "-p", strconv.Itoa(i.pid())).CombinedOutput()
+	t.Logf("TRIAL environment: %v\n%s", err, env)
 	if out, err := exec.Command("/usr/bin/codesign", "--verify", "--strict", "--deep", i.installed).CombinedOutput(); err != nil {
 		t.Errorf("the signature of the copy: %v\n%s", err, out)
 	}
@@ -269,20 +273,16 @@ func TestServiceControl(t *testing.T) {
 
 func TestServiceInstallAgain(t *testing.T) {
 	i := newInstallation(t)
-	i.install(i.app)
-	i.waitUntil("a backup", 2*time.Minute, func() bool { return i.done() > 0 })
-	before, old, done := i.installedApp(), i.pid(), i.done()
-
 	i.writeRandom(filepath.Join(i.docs, "large"), largeBackup)
-	i.say(i.installed, 0, words("backup"), "has been asked to do it")
+	i.install(i.app)
+	before, old := i.installedApp(), i.pid()
 	i.waitUntil("the large backup", 2*time.Minute, func() bool {
 		return strings.Contains(i.say(i.installed, 0, words("status")), "A backup is running since")
 	})
-	stopped := strings.Count(i.log(), " stopped\n")
 	i.install(i.app)
-	log := i.log()
-	if strings.Count(log, " stopped\n") != stopped+1 || i.done() != done {
-		i.fatalf("the backup was not running when it was stopped")
+	stopped := strings.Index(i.log(), " stopped\n")
+	if finished := strings.Index(i.log(), " was backed up: "); stopped < 0 || finished >= 0 && finished < stopped {
+		i.fatalf("the backup did not run when it was stopped")
 	}
 	if os.SameFile(before, i.installedApp()) {
 		t.Error("the app was not replaced")
@@ -290,7 +290,7 @@ func TestServiceInstallAgain(t *testing.T) {
 	if i.wantRunning() == old {
 		t.Error("the old program still runs")
 	}
-	i.waitUntil("the large backup is done", 5*time.Minute, func() bool { return i.done() > done })
+	i.waitUntil("the large backup is done", 5*time.Minute, func() bool { return i.done() > 0 })
 
 	// From the installed copy, the job starts again, and the app stays.
 	before, old = i.installedApp(), i.pid()
