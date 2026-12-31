@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/tn8or/rootcellar/internal/alert"
@@ -20,6 +21,7 @@ import (
 	"github.com/tn8or/rootcellar/internal/config"
 	"github.com/tn8or/rootcellar/internal/datadir"
 	"github.com/tn8or/rootcellar/internal/secrets"
+	"github.com/tn8or/rootcellar/internal/service"
 )
 
 // The exit codes.
@@ -29,7 +31,8 @@ const (
 	misuse  = 2
 )
 
-// Program is the program with what it needs from the outside. All fields must be set.
+// Program is the program with what it needs from the outside. All exported fields must
+// be set.
 type Program struct {
 	In       io.Reader
 	Out, Err io.Writer
@@ -43,6 +46,12 @@ type Program struct {
 	// KeepAwake returns engine.Engine.KeepAwake. It may be nil. failed is called if the
 	// system refuses.
 	KeepAwake func(failed func(error)) func(want bool)
+	Service   service.Manager
+	Hosted    bool // started by the system, not a person
+
+	after func(time.Duration) <-chan time.Time // time.After if nil; tests do not wait
+	// openAccessSettings is access.OpenSettings if nil; tests do not open anything.
+	openAccessSettings func(context.Context) error
 }
 
 // options are the flags of all commands.
@@ -105,6 +114,10 @@ var commands = []command{
 			"--files lists every file that could not be read.",
 		flags: func(f *flag.FlagSet, o *options) { f.BoolVar(&o.files, "files", false, "") },
 		run:   (*call).status},
+	{name: "install", help: "Run in the background, " + afterRestart + ".\nRun it again after an update.", run: (*call).install},
+	{name: "uninstall", help: "Stop running in the background. The setup and the backups\nare kept.", run: (*call).uninstall},
+	{name: "start", help: "Start what runs in the background.", run: (*call).startJob},
+	{name: "stop", help: "Stop it, until the next restart or login.", run: (*call).stopJob},
 	{name: "snapshots", params: "<folder>", help: "List the backups of a folder.", least: 1, most: 1, run: (*call).snapshots},
 	{name: "restore", params: "<snapshot> <path> --to <folder>",
 		help:  "Restore a file or folder to a new folder. The snapshot\nis an ID from snapshots, or latest.",
@@ -155,6 +168,12 @@ func (p Program) Main(ctx context.Context, args []string) int {
 		fmt.Fprintf(p.Err, "rootcellar: %v\n\n%s", err, shortUsage())
 		return misuse
 	}
+	p.explain(ctx, err)
+	return failure
+}
+
+// explain writes what went wrong, and what to do about it.
+func (p Program) explain(ctx context.Context, err error) {
 	note := ""
 	if advice := alert.Advice(err); advice != "" {
 		note = "What to do: " + advice
@@ -169,7 +188,6 @@ func (p Program) Main(ctx context.Context, args []string) int {
 	if note != "" {
 		fmt.Fprintf(p.Err, "\n%s\n", note)
 	}
-	return failure
 }
 
 func (p Program) main(ctx context.Context, args []string) error {

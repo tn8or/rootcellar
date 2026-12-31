@@ -26,6 +26,7 @@ import (
 	"github.com/tn8or/rootcellar/internal/config"
 	"github.com/tn8or/rootcellar/internal/datadir"
 	"github.com/tn8or/rootcellar/internal/secrets"
+	"github.com/tn8or/rootcellar/internal/service"
 	"github.com/tn8or/rootcellar/internal/sshconf"
 	"github.com/tn8or/rootcellar/internal/sshtest"
 	"github.com/tn8or/rootcellar/internal/state"
@@ -208,7 +209,8 @@ func (w *world) run(ctx context.Context, args ...string) (code int, output strin
 	screen := &terminal{w: w}
 	p := cli.Program{In: screen, Out: screen, Err: screen, Version: "test",
 		Secrets: func(string, bool) secrets.Store { return w.secrets }, Restic: w.restic,
-		Mail: func(config.Alert, func() (string, error)) alert.Mailer { return w.mail }}
+		Mail:    func(config.Alert, func() (string, error)) alert.Mailer { return w.mail },
+		Service: service.New()}
 	code = p.Main(ctx, append([]string{"--data-dir", string(w.data)}, args...))
 	return code, screen.String()
 }

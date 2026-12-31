@@ -1,0 +1,220 @@
+name: Mac app
+
+# The signed and notarized Rootcellar.app. It is apart from CI, as Apple can take
+# long to answer, and it needs the secrets of the environment "signing", which
+# only main can use after ROOT-5.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# One at a time and never stopped halfway, so that an older build cannot replace a
+# newer one.
+concurrency:
+  group: mac-app-${{ github.ref }}
+  cancel-in-progress: false
+
+# This repository is public, and so are its logs. Nothing here may print a secret,
+# the name on the certificate or the Team ID. Both of the last two are part of
+# what codesign -dvv, spctl -vv and security find-identity write.
+jobs:
+  app:
+    runs-on: macos-latest
+    environment: signing
+    timeout-minutes: 75
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Put the certificate in a temporary keychain
+        env:
+          CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+        run: |
+          keychain=$RUNNER_TEMP/signing.keychain-db
+          p12=$RUNNER_TEMP/certificate.p12
+          trap 'rm -f "$p12"' EXIT
+          (umask 077; printf %s "$CERTIFICATE" | base64 -D > "$p12")
+          password=$(uuidgen)
+          echo "::add-mask::$password"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$p12" -k "$keychain" -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" login.keychain
+          found=$(security find-identity -v -p codesigning "$keychain" | awk '/"Developer ID Application: / && !n++')
+          if [[ -z $found ]]; then
+            echo "::error::The certificate is not a valid Developer ID Application certificate"
+            exit 1
+          fi
+          # Hide the name and the Team ID, should any later step print them.
+          name=${found#*\"}
+          name=${name%\"*}
+          holder=${name#Developer ID Application: }
+          team=${holder##*\(}
+          for hidden in "$name" "$holder" "${holder% (*}" "${team%\)}"; do
+            echo "::add-mask::$hidden"
+          done
+          echo "IDENTITY=$(awk '{print $2}' <<< "$found")" >> "$GITHUB_ENV"
+          echo "Found a valid Developer ID Application certificate"
+
+      # The second build has another version, to see that macOS takes the two for
+      # the same program. It then keeps its permissions when it is updated.
+      - name: Build and sign
+        run: |
+          packaging/macos/build.sh "0.1.$GITHUB_RUN_NUMBER" "$IDENTITY" "$RUNNER_TEMP/app"
+          packaging/macos/build.sh 0.1.0 "$IDENTITY" "$RUNNER_TEMP/other"
+
+      - name: Delete the keychain
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/certificate.p12"
+          if [[ -e $RUNNER_TEMP/signing.keychain-db ]]; then
+            security delete-keychain "$RUNNER_TEMP/signing.keychain-db"
+          fi
+
+      - name: Check the signature
+        run: |
+          fail() { echo "::error::$1"; exit 1; }
+          app=$RUNNER_TEMP/app/Rootcellar.app
+          other=$RUNNER_TEMP/other/Rootcellar.app
+          codesign --verify --strict --deep "$app"
+          codesign --verify --strict --deep "$other"
+
+          details=$(codesign -dv --verbose=4 "$app" 2>&1)
+          team=$(sed -n 's/^TeamIdentifier=//p' <<< "$details")
+          [[ -n $team && $team != "not set" ]] || fail "The signature has no Team ID"
+          echo "::add-mask::$team"
+          grep -q '^CodeDirectory .*flags=.*runtime' <<< "$details" || fail "The hardened runtime is not on"
+          grep -q '^Timestamp=' <<< "$details" || fail "The signature has no timestamp"
+          echo "Signed with a Team ID, the hardened runtime and a timestamp"
+
+          requirement() { codesign -d -r- "$1" 2> /dev/null | sed -n 's/^designated => //p'; }
+          first=$(requirement "$app")
+          second=$(requirement "$other")
+          [[ -n $first && $first == "$second" ]] || fail "The two builds have different designated requirements"
+          [[ $first == *'identifier "dk.rootcellar.app"'* ]] || fail "The designated requirement does not name dk.rootcellar.app"
+          [[ $first == *'certificate leaf[subject.OU] = '*"$team"* ]] || fail "The designated requirement does not name the Team ID"
+          echo "The two builds have the same designated requirement, with dk.rootcellar.app and the Team ID"
+
+          program=$app/Contents/MacOS/rootcellar
+          lipo "$program" -verify_arch arm64 x86_64
+          version=$("$program" version)
+          echo "$version"
+          [[ $version == *"$(git rev-parse --short=12 HEAD)"* && $version != *dirty* ]] || fail "The program does not know its commit"
+
+      # Apple usually answers in minutes, but it can take an hour. Without an
+      # answer the app is still offered: macOS then asks Apple when it is opened.
+      - name: Notarize
+        id: notarize
+        env:
+          NOTARY_KEY: ${{ secrets.NOTARY_KEY }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+        run: |
+          fail() { echo "::error::$1"; exit 1; }
+          cd "$RUNNER_TEMP"
+          trap 'rm -f notary.p8' EXIT
+          (umask 077; printf '%s\n' "$NOTARY_KEY" > notary.p8)
+          key=(--key notary.p8 --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER_ID")
+          app=app/Rootcellar.app
+
+          ditto -c -k --keepParent "$app" submit.zip
+          # This fails when Apple has not answered in time, so the status is asked
+          # for afterwards.
+          xcrun notarytool submit submit.zip "${key[@]}" --wait --timeout 45m 2>&1 | tee notary.txt || true
+          id=$(sed -nE 's/^ *id: ([0-9a-fA-F-]{36}).*/\1/p' notary.txt | head -n 1)
+          [[ -n $id ]] || fail "The app could not be sent to Apple"
+          status=
+          for _ in 1 2 3; do
+            if info=$(xcrun notarytool info "$id" "${key[@]}" --output-format json); then
+              status=$(plutil -extract status raw -o - - <<< "$info")
+              break
+            fi
+            sleep 20
+          done
+
+          case $status in
+            Accepted)
+              # The ticket can be a moment behind the answer.
+              for try in 1 2 3 4 5; do
+                xcrun stapler staple "$app" && break
+                [[ $try == 5 ]] || sleep 30
+              done
+              xcrun stapler validate "$app" || echo "::warning::Apple accepted the app, but its ticket is not there yet, so the app is offered without it. Submission ID: $id"
+              # The line with "origin=" has the name and the Team ID.
+              accepted=0
+              assessment=$(spctl -a -t exec -vv "$app" 2>&1) || accepted=$?
+              grep -v '^origin=' <<< "$assessment" || true
+              ! grep -q 'security disabled' <<< "$assessment" || fail "Gatekeeper is turned off here, so its answer proves nothing"
+              [[ $accepted == 0 ]] || fail "Gatekeeper does not accept the app"
+              grep -qx 'source=Notarized Developer ID' <<< "$assessment" || fail "Gatekeeper does not see the app as notarized"
+              echo "accepted=true" >> "$GITHUB_OUTPUT"
+              ;;
+            "In Progress" | "") # or Apple could not be asked
+              echo "::warning::Apple has not answered yet, so the app is offered without a ticket. Submission ID: $id"
+              ;;
+            Invalid | Rejected)
+              xcrun notarytool log "$id" "${key[@]}" || true
+              fail "Apple refused the app. Submission ID: $id"
+              ;;
+            *)
+              fail "Apple's answer is not known: '$status'. Submission ID: $id"
+              ;;
+          esac
+
+      - name: Make the zip file
+        run: ditto -c -k --keepParent "$RUNNER_TEMP/app/Rootcellar.app" "$RUNNER_TEMP/Rootcellar-mac.zip"
+      - uses: actions/upload-artifact@v7
+        with:
+          path: ${{ runner.temp }}/Rootcellar-mac.zip
+          archive: false
+          if-no-files-found: error
+
+      # As a person gets it: from the zip file, which a browser marks as downloaded.
+      # Without Apple's answer, macOS would refuse it.
+      - name: Install the downloaded app, and see that it runs in the background
+        if: steps.notarize.outputs.accepted == 'true'
+        env:
+          ROOTCELLAR_SERVICE_TEST: 1
+          ROOTCELLAR_APP: ${{ runner.temp }}/downloaded/Rootcellar.app
+        run: |
+          zip=$RUNNER_TEMP/Rootcellar-mac.zip
+          xattr -w com.apple.quarantine "0083;$(printf %x "$(date +%s)");Safari;$(uuidgen)" "$zip"
+          mkdir "$RUNNER_TEMP/downloaded"
+          ditto -x -k "$zip" "$RUNNER_TEMP/downloaded"
+          # The mark must have followed the program, or this proves nothing.
+          xattr -p com.apple.quarantine "$ROOTCELLAR_APP/Contents/MacOS/rootcellar"
+          go test -count=1 -v -timeout 10m -run '^TestServiceInstall$' ./cmd/rootcellar
+
+  # Adds the app to the pre-release "dev", which CI keeps at the newest main.
+  publish:
+    needs: app
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: Rootcellar-mac.zip
+          path: dist
+          skip-decompress: true
+      - name: Update the pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if gh release view dev > /dev/null 2>&1; then
+            gh release upload dev dist/Rootcellar-mac.zip --clobber
+          else
+            gh release create dev dist/Rootcellar-mac.zip --prerelease --target "$GITHUB_SHA" --title "Development version" \
+              --notes "The newest version from main, for testing. It is not yet for real data."
+          fi

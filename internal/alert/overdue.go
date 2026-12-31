@@ -193,7 +193,7 @@ func (a *Alerter) overdueNotice(reason string, jobs []job, now time.Time) notice
 
 	why := noCause
 	if p, ok := a.State.Problems[reason]; ok && !isOverdue(reason) {
-		why = explain(reason, p.Kind)
+		why = a.explain(reason, p.Kind)
 	} else if first := jobs[0]; folderOf(first.key) == "" && first.failures.Kind != "" && !a.outdated(first) {
 		why = explain(reason, jobs[0].failures.Kind)
 	}

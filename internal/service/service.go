@@ -1,0 +1,51 @@
+// SPDX-License-Identifier: MPL-2.0
+
+// Package service is the background job of the system, which runs Rootcellar with
+// nobody starting it.
+package service
+
+import (
+	"context"
+	"errors"
+)
+
+// HostedEnv is set to 1 for the program that the job runs, where the system can do that.
+const HostedEnv = "ROOTCELLAR_HOSTED"
+
+// ErrNotSupported is returned where Rootcellar cannot run in the background.
+var ErrNotSupported = errors.New("running in the background is not available on this system yet")
+
+// ErrNoApp is why Install failed if the app that was there is gone, and no other is in
+// its place. The job cannot start then.
+var ErrNoApp = errors.New("no app is installed")
+
+// Manager installs and controls the background job of this system.
+type Manager interface {
+	Check() error                                          // nil if Install can work: the right program, the right user
+	Install(ctx context.Context, j Job) (Installed, error) // also replaces; does not start it
+	Uninstall(ctx context.Context) error
+	Start(ctx context.Context) error
+	Stop(ctx context.Context) error // returns when it has stopped; no error if it did not run
+	Query() (Status, error)
+}
+
+// Status is how the job is. The rest is only known if it is installed.
+type Status struct {
+	Installed, Running bool
+	DataDir            string // as in Job
+	App                string // the app that uninstall leaves in place; "" if there is none
+}
+
+// Installed is what Install has put in place.
+type Installed struct {
+	Program string
+	Version string // as in 0.1.42; "" if it is not known, as is the next one
+	Before  string // the version that was there and is replaced; "" also if there was none
+	Other   string // another copy of the app, which the job does not use; "" if there is none
+}
+
+// Job is what to install.
+type Job struct {
+	DataDir string // "" for the default
+	User    string // only on Windows
+}

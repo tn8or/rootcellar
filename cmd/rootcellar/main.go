@@ -16,6 +16,7 @@ import (
 	"github.com/tn8or/rootcellar/internal/cli"
 	"github.com/tn8or/rootcellar/internal/config"
 	"github.com/tn8or/rootcellar/internal/secrets"
+	"github.com/tn8or/rootcellar/internal/service"
 	"github.com/tn8or/rootcellar/internal/sftplink"
 	"github.com/tn8or/rootcellar/internal/sshconf"
 )
@@ -39,6 +40,8 @@ func newProgram() cli.Program {
 			k.Failed = failed
 			return k.Set
 		},
+		Service: service.New(),
+		Hosted:  os.Getenv(service.HostedEnv) == "1",
 	}
 }
 

@@ -3,13 +3,16 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/tn8or/rootcellar/internal/alert"
 	"github.com/tn8or/rootcellar/internal/paths"
 	"github.com/tn8or/rootcellar/internal/progress"
 	"github.com/tn8or/rootcellar/internal/restic"
+	"github.com/tn8or/rootcellar/internal/service"
 	"github.com/tn8or/rootcellar/internal/state"
 )
 
@@ -32,6 +35,13 @@ Then they are fetched, and take up space on this computer.`
 }
 
 func (c *call) status() error {
+	if _, err := c.loadConfig(); err != nil && !errors.Is(err, errNotSetUp) {
+		// Nothing else tells this about the background job, as it knows nobody to mail.
+		if holder, held := c.dir.Holder(); held && holder.Command == "run" && holder.Config != "" {
+			return notedError{err, "Rootcellar is running, and goes on with the configuration as it was before. When you have\ncorrected this, " + lower(restart(holder)) + "."}
+		}
+		return notedError{err, "No backups are made until this is solved, and there is no mail about it."}
+	}
 	s, err := c.loadSetUp()
 	if err != nil {
 		return err
@@ -39,19 +49,53 @@ func (c *call) status() error {
 	now := time.Now()
 	holder, held := c.dir.Holder()
 	running := held && holder.Command == "run"
+	job, other, unknown := c.job()
+	if unknown != nil || other != "" {
+		job = service.Status{} // the rest can still be told
+	}
+	const stopped = `Rootcellar is installed, but stopped, so nothing is backed up by itself. Start it with "rootcellar start".`
+	const starting = "Rootcellar has started in the background, but does not back up yet. If this does not change within a minute, the log tells why:\n\n  %s"
 	switch {
 	case running && holder.Config != "" && holder.Config != s.version:
-		c.say("Rootcellar is running, but with an older configuration than the one in\n%s. Stop it and restart it, or the changes are not used.", c.dir.Config())
+		c.say("Rootcellar is running, but with an older configuration than the one in\n%s. %s, or the changes are not used.", c.dir.Config(), restart(holder))
+	case running && !holder.Hosted && job.Running:
+		c.say("Rootcellar is running in a window. The background job cannot start until you stop it there.")
+	case running && waitsToStart(holder):
+		c.say("Rootcellar runs in the background, but cannot start the backups. What is wrong is told below.")
+	case running && holder.Hosted && unknown == nil:
+		c.say("Rootcellar runs in the background.")
 	case running:
 		c.say("Rootcellar is running.")
+	case !held && job.Running:
+		c.say(starting, c.dir.Log())
+	case !held && job.Installed:
+		c.say(stopped)
+	case !held && unknown != nil: // which is told below
 	case !held:
 		c.say(`Rootcellar is not running, so nothing is backed up by itself. Start it with "rootcellar run".`)
 	default:
 		c.say(`Rootcellar is busy with another command ("%s").`, holder.Command)
+		if job.Running {
+			c.say(starting, c.dir.Log())
+		} else if job.Installed {
+			c.say(stopped)
+		}
+	}
+
+	if unknown != nil {
+		c.say("Rootcellar cannot tell whether it runs in the background: %v", unknown)
+	} else if other != "" {
+		c.say("The background job on this computer backs up another setup, with the data folder %s", other)
 	}
 
 	alerter := s.alerter()
 	alerter.AllFiles = c.files
+	alerter.MacJob = onMac && job.Installed
+	if unknown == nil && !job.Installed {
+		for _, problem := range jobProblems {
+			delete(s.state.Problems, problem) // which is not saved
+		}
+	}
 	issues := alerter.Issues()
 	anyRuns := false
 	for _, f := range s.cfg.Folders {
@@ -105,6 +149,8 @@ func (c *call) status() error {
 	}
 	return nil
 }
+
+func lower(s string) string { return strings.ToLower(s[:1]) + s[1:] }
 
 // unfinished tells whether the newest backup of a folder has neither succeeded nor
 // failed.

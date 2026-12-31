@@ -14,7 +14,7 @@ A Go service runs everything and calls restic.
 
 | Part | Job | macOS | Windows |
 | --- | --- | --- | --- |
-| Background service | Schedule, backup, cleanup, mail | LaunchAgent for the user, with Full Disk Access | Windows service with administrator rights, so VSS can read open files |
+| Background service | Schedule, backup, cleanup, mail | LaunchAgent for the user, with Full Disk Access if the person gives it | Windows service with administrator rights, so VSS can read open files |
 | Tray icon | Shows status, opens the window | Menu bar | Taskbar |
 | App window (Wails) | Folders, excludes, history, restore | System WebKit | System WebView2 |
 | Secrets | Repository key, mail password | Keychain | Encrypted for the service |
@@ -25,6 +25,9 @@ A Go service runs everything and calls restic.
 - Each machine has its own sub-account and its own repository. A compromised machine cannot touch the others' backups, but identical files on two machines take up space twice.
 - The server's host key is approved during setup and then pinned.
 - On Windows, network targets are written as `\\server\share`, as the service cannot see the user's drive letters.
+- **Full Disk Access on a Mac:** without it, macOS keeps some files from Rootcellar, such as those of Mail, Messages and Safari, and maybe other folders, such as Documents and Desktop. Everything that it can read is still backed up, and `status --files` lists what could not be read. The service finds out by opening the folders of Mail, Messages and Safari in `~/Library`, but only those that are to be backed up. Of the exclude rules, it understands one with the full path of such a folder or of a folder above it, and not wildcards. It looks when it starts and before each backup. Only the service looks, as a command in Terminal has the access of Terminal, and `uninstall` forgets the answer. The service tells `install`, which opens the page in System Settings, waits, and starts the service again, as macOS gives the access only to a program that starts. `install` succeeds also without the access, and says what is not backed up.
+- **When the service cannot start the backups,** for example because its key, the approved key of the server or restic is missing, it goes on trying every minute. Nobody sees why it ends, so there is a mail after 15 minutes. If the mail password cannot be read either, that is in the log. A configuration that cannot be read has no address for the mail, so only `status` and the log tell about it. The same goes for a state file that cannot be read, as that is where the service remembers which mails it has sent.
+- **The command on a Mac:** the program is inside the app, so `install` shows a line that adds the alias `rootcellar` to `~/.zshrc`. It does not change that file itself. `install` also says which version it installs and which one it replaces.
 - **Changed:** the SSH private key is a file only the user (macOS) or the service (Windows) can read. On macOS, a key file that others can read is made private again.
 
 ## Backup, excludes and retention
@@ -100,6 +103,10 @@ One mail per problem, and one when it is solved. A problem that comes back is a 
 | Event | Reaction |
 | --- | --- |
 | Login rejected, host key changed, target full, a folder is missing or cannot be read, wrong password, or no repository | Mail at once. `rootcellar trust-server` approves a new host key |
+| macOS keeps files from Rootcellar, as it does not have Full Disk Access | `status` tells it at once, and a mail after 15 minutes, with what to do. Everything that Rootcellar can read is still backed up. Solved when it can open the folders at its next start or backup |
+| The service cannot start the backups, for example without its key | Tries every minute. Mail after 15 minutes |
+| The configuration or the state file cannot be read | No mail. Only `status` and the log tell it |
+| The system refuses access to a target folder on this computer | Mail at once |
 | Data is damaged, found by any operation or the trial restore | Mail at once with the first few lines from restic, and cleanup is paused until the user resumes it |
 | No network, a connection that was lost, or any other failure | Retry, also after a backup that a person asked for before it was due. No mail about it |
 | No successful backup of a folder for `no_success_for`, or for `every` plus that time if `every` is longer | Mail with the reason |
@@ -133,5 +140,6 @@ Mail goes through ordinary SMTP with a separate account. If it cannot be sent, o
 - [ ] Can the separate check read every machine's folder without the main account?
 - [x] Does restic work over SFTP with an SSH key from a Windows service? Yes, with our own SSH client.
 - [x] Can restic read protected folders on macOS when the service has Full Disk Access? Yes, but a program that is not signed loses the access when it is updated. See [the trial](restic-behaviour.md#in-the-background).
+- [ ] Does `install` get Full Disk Access turned on as described, on a real Mac? The Macs at GitHub have System Integrity Protection off, so they refuse nothing. The tests use a folder without read permission instead.
 - [ ] Does a program that is signed with a Developer ID keep Full Disk Access when it is updated?
 - [ ] Is Wails 3 stable enough for tray icon, window and notifications on both systems?

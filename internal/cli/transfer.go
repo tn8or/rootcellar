@@ -272,7 +272,7 @@ func (c *call) importSetup() error {
 		c.say("There are already backups from another computer.\n")
 		c.sayRestoreFirst(others.Paths[0])
 	} else {
-		c.say("Start the backups with\n\n  %s", c.command("run"))
+		c.say("Start the backups with\n\n  %s", c.startCommand())
 	}
 	return nil
 }

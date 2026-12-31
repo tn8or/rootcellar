@@ -9,6 +9,7 @@ import (
 	"log"
 	"time"
 
+	"github.com/tn8or/rootcellar/internal/access"
 	"github.com/tn8or/rootcellar/internal/alert"
 	"github.com/tn8or/rootcellar/internal/config"
 	"github.com/tn8or/rootcellar/internal/datadir"
@@ -21,7 +22,18 @@ import (
 const mailTimeout = 30 * time.Second
 
 func (c *call) runEngine() error {
-	lock, err := c.lock("run")
+	if c.Hosted {
+		return c.hosted(c.runAllTheTime)
+	}
+	return c.runAllTheTime()
+}
+
+func (c *call) runAllTheTime() error {
+	command := "run"
+	if c.Hosted {
+		command += datadir.Hosted
+	}
+	lock, err := c.lock(command)
 	if err != nil {
 		return err
 	}
@@ -33,7 +45,11 @@ func (c *call) runEngine() error {
 	if err := lock.UseConfig(s.version); err != nil {
 		return err
 	}
-	repo, err := s.open()
+	open := s.open
+	if c.Hosted {
+		open = func() (*restic.Repo, error) { return s.openInTime(lock) }
+	}
+	repo, err := open()
 	if err != nil {
 		if c.ctx.Err() != nil {
 			return nil // a normal stop
@@ -41,7 +57,12 @@ func (c *call) runEngine() error {
 		return err
 	}
 
-	log.SetOutput(c.Err) // the engine logs too
+	log.SetOutput(c.Err)                                        // the engine logs too
+	if _, open := s.state.Problems[engine.StartProblem]; open { // also when a run by hand is what works again
+		log.Print("what kept the backups from starting is solved")
+		s.alerter().Report(engine.Event{Problem: engine.StartProblem, Solved: true})
+		s.saveState() // the engine sends the mail
+	}
 	e := s.engine(repo)
 	report, afterTick := e.Report, e.AfterTick
 	e.Report = func(ev engine.Event) {
@@ -71,11 +92,91 @@ func (c *call) runEngine() error {
 	if warning := s.noMail(); warning != "" {
 		log.Print(warning)
 	}
+	if c.Hosted {
+		if err := c.openBackups(lock, repo, s.cfg); err != nil {
+			return err
+		}
+	}
 	if err := e.Run(c.ctx); err != nil {
 		return err
 	}
 	log.Print("stopped")
 	return nil
+}
+
+const openAgain = time.Minute
+
+// openInTime is open for the background job. Nobody sees why it ends, so it tries until it
+// works, and tells about it in the lock, the log and a mail. The error is that of ctx.
+func (s *session) openInTime(lock *datadir.Lock) (*restic.Repo, error) {
+	alerter, told := s.alerter(), ""
+	for {
+		repo, err := s.open()
+		if err == nil {
+			return repo, nil
+		}
+		if s.ctx.Err() != nil {
+			return nil, s.ctx.Err()
+		}
+		alerter.Report(engine.Event{Problem: engine.StartProblem, Kind: restic.CannotStart, Text: err.Error()})
+		if first := told == ""; told != err.Error() {
+			told = err.Error()
+			log.Printf("the backups cannot start yet: %v", err)
+			if first {
+				if err := lock.ReportRepository(restic.CannotStart.String(), refused(s.cfg)); err != nil {
+					return nil, err
+				}
+				if warning := s.noMail(); warning != "" {
+					log.Print(warning)
+				}
+			}
+		}
+		s.sendMail(s.ctx, alerter)
+		select {
+		case <-s.ctx.Done():
+			return nil, s.ctx.Err()
+		case <-s.timer(openAgain):
+		}
+	}
+}
+
+// waitsToStart tells whether the background job waits in openInTime.
+func waitsToStart(holder datadir.HeldError) bool {
+	return holder.Repository == restic.CannotStart.String()
+}
+
+// refused tells whether macOS keeps this copy out of some folders.
+func refused(cfg *config.Config) bool {
+	_, refused := access.Refused(cfg)
+	return refused
+}
+
+// openLimit is how long the first look at the backups may take. A server that does
+// not answer is given up on before that.
+var openLimit = 40 * time.Second
+
+// openBackups looks whether the backups can be opened, and whether macOS lets the
+// background job read all files. It tells others through the lock, as install waits for that. The engine
+// runs also if the backups cannot be opened, and keeps trying.
+func (c *call) openBackups(lock *datadir.Lock, repo *restic.Repo, cfg *config.Config) error {
+	ctx, cancel := context.WithTimeout(c.ctx, openLimit)
+	defer cancel()
+	err := repo.Open(ctx)
+	if c.ctx.Err() != nil {
+		return nil
+	}
+	result := datadir.RepositoryOpened
+	// A locked repository has been reached.
+	if err != nil && (ctx.Err() != nil || restic.KindOf(err) != restic.Locked) {
+		err = engine.BlameTarget(cfg.Target, err)
+		kind := restic.KindOf(err)
+		if ctx.Err() != nil {
+			kind = restic.Offline // no answer
+		}
+		log.Printf("the backups cannot be opened yet: %v", err)
+		result = kind.String()
+	}
+	return lock.ReportRepository(result, refused(cfg))
 }
 
 // doRequests does what other copies of the program have asked this one for.
@@ -141,12 +242,16 @@ func (c *call) backup() error {
 		if running.Config == "" {
 			return errors.New("Rootcellar is just starting. Try again in a moment")
 		} else if running.Config != s.version {
-			return errors.New("the copy of Rootcellar that is running uses an older configuration. Stop it and restart it, and try again")
+			return fmt.Errorf("the copy of Rootcellar that is running uses an older configuration. %s, and try again", restart(*running))
 		}
 		for _, f := range folders {
 			if err := c.dir.RequestBackup(f.Path); err != nil {
 				return err
 			}
+		}
+		if waitsToStart(*running) {
+			c.say(`Rootcellar is running, but cannot start the backups yet. It makes this one when that is solved. "rootcellar status" tells what is wrong.`)
+			return nil
 		}
 		c.say(`Rootcellar is already running, and has been asked to do it. It sees that within a minute. "rootcellar status" shows how it goes.`)
 		return nil
@@ -346,7 +451,7 @@ func (s *session) mailWorks() {
 		if running.Config == s.version {
 			err = s.dir.RequestMailWorks()
 		} else {
-			s.say("Rootcellar is running with an older configuration. Stop it and restart it to use this one.")
+			s.say("Rootcellar is running with an older configuration. %s to use this one.", restart(*running))
 		}
 	} else if err == nil {
 		defer lock.Unlock()

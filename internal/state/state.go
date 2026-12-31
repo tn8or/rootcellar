@@ -51,6 +51,7 @@ type State struct {
 	TargetDown    bool     // it could not be reached or used since the last success
 	TargetFull    []string // the jobs that found it full and have not succeeded since
 	LocalDiskFull bool     // on this machine, since the last success
+	NoFullAccess  bool     // macOS kept the copy that looked last out of some folders
 
 	Problems map[string]Problem // that are open
 	Solved   map[string]Problem // that were mailed about, but not yet as solved

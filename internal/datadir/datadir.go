@@ -35,6 +35,9 @@ func (d Dir) path(name string) string { return filepath.Join(string(d), name) }
 func (d Dir) Config() string { return d.path("config.yaml") }
 func (d Dir) State() string  { return d.path("state.json") }
 
+// Log is for a copy that the system has started.
+func (d Dir) Log() string { return d.path("service.log") }
+
 // Progress is about the backup that runs. Only a running copy keeps it up to date.
 func (d Dir) Progress() string { return d.path("progress.json") }
 
@@ -66,7 +69,13 @@ func (d Dir) Create() error {
 // HeldError means that another copy of the program has the lock.
 type HeldError struct {
 	Command string // the one that it runs; may be empty
+	Hosted  bool   // whether the system has started it, and not a person
 	Config  string // from Lock.UseConfig; empty if it has not read its configuration
+	// Repository is from Lock.ReportRepository; empty if it has not looked.
+	Repository string
+	// NoFullAccess is from Lock.ReportRepository too: macOS keeps the copy out of some
+	// folders that it is to back up.
+	NoFullAccess bool
 }
 
 func (e *HeldError) Error() string {
@@ -80,11 +89,17 @@ var errLocked = errors.New("locked")
 
 const lockName = "lock"
 
+// Hosted is added to the command for Lock by a copy that the system has started.
+const Hosted = " (background)"
+
 // Lock is held by the only copy of the program that may change the state, until
 // Unlock or the end of the process.
 type Lock struct {
-	f       *os.File
-	command string
+	f          *os.File
+	command    string
+	config     string
+	repository string
+	noAccess   bool
 }
 
 // Lock takes the lock. command is what others are told. The error is a *HeldError if
@@ -113,13 +128,42 @@ func (d Dir) Lock(command string) (*Lock, error) {
 		f.Close()
 		return nil, err
 	}
-	return &Lock{f, command}, nil
+	return &Lock{f: f, command: command}, nil
 }
 
 // UseConfig tells others which configuration this copy uses, by its fingerprint.
 func (l *Lock) UseConfig(fingerprint string) error {
-	_, err := l.f.WriteAt([]byte(l.command+"\n"+fingerprint), 0)
-	return err
+	l.config = fingerprint
+	return l.write()
+}
+
+// RepositoryOpened says that the copy could open the backups.
+const RepositoryOpened = "opened"
+
+// noFullAccess is the line in the lock for HeldError.NoFullAccess.
+const noFullAccess = "no-full-access"
+
+// ReportRepository tells others whether this copy could open the backups:
+// RepositoryOpened, or in a word why not. It comes after UseConfig. refused, for
+// HeldError.NoFullAccess, is told at the same time, so that nobody sees one without the other.
+func (l *Lock) ReportRepository(result string, refused bool) error {
+	l.repository, l.noAccess = result, refused
+	return l.write()
+}
+
+// write replaces what others are told, one line for each.
+func (l *Lock) write() error {
+	text := l.command + "\n" + l.config
+	if l.repository != "" {
+		text += "\n" + l.repository
+		if l.noAccess {
+			text += "\n" + noFullAccess
+		}
+	}
+	if _, err := l.f.WriteAt([]byte(text), 0); err != nil {
+		return err
+	}
+	return l.f.Truncate(int64(len(text)))
 }
 
 // Unlock lets another copy take the lock.
@@ -141,6 +185,9 @@ func (d Dir) Holder() (holder HeldError, held bool) {
 func readHolder(f *os.File) HeldError {
 	b := make([]byte, 200)
 	n, _ := f.ReadAt(b, 0) // io.EOF, as it is shorter
-	command, config, _ := strings.Cut(string(b[:n]), "\n")
-	return HeldError{command, config}
+	command, rest, _ := strings.Cut(string(b[:n]), "\n")
+	command, hosted := strings.CutSuffix(command, Hosted)
+	config, rest, _ := strings.Cut(rest, "\n")
+	repository, access, _ := strings.Cut(rest, "\n")
+	return HeldError{Command: command, Hosted: hosted, Config: config, Repository: repository, NoFullAccess: access == noFullAccess}
 }

@@ -66,6 +66,8 @@ const (
 	LocalDiskProblem  = "local-disk" // no room on this machine
 	RepositoryProblem = "repository" // it is not there, or our password is wrong
 	DamageProblem     = "damage"     // only ResumeCleanup solves it
+	AccessProblem     = "access"     // macOS keeps us out of some folders; the rest is backed up
+	StartProblem      = "start"      // not even restic can start; the engine does not report it
 
 	FolderProblem = "folder:" // followed by the path
 )
@@ -98,9 +100,9 @@ type Event struct {
 	Solved  bool // Kind and Text are not set
 }
 
-// Engine runs everything for one machine. All fields but AfterTick, KeepAwake and Done must be set.
-// Only one of its methods may run at a time, but AfterTick and Done may call
-// BackUpSoon and ResumeCleanup.
+// Engine runs everything for one machine. All fields but AfterTick, KeepAwake, Access and
+// Done must be set. Only one of its methods may run at a time, but AfterTick and Done may
+// call BackUpSoon and ResumeCleanup.
 type Engine struct {
 	Cfg       *config.Config
 	State     *state.State
@@ -117,6 +119,10 @@ type Engine struct {
 	// while restic works, and for a while after a backup was cut off.
 	KeepAwake func(want bool)
 
+	// Access, if set, tells whether macOS keeps this program out of a folder that is to be
+	// backed up, and which. It is asked when Run starts and before each backup.
+	Access func() (path string, refused bool)
+
 	// Done is called after each backup, unless ctx ended it.
 	Done func(f config.Folder, result restic.BackupResult, err error)
 
@@ -124,6 +130,7 @@ type Engine struct {
 	reported map[string]bool // open problems with an event in this pass
 	soon     map[string]bool // folders that a person has asked to back up
 	hurry    bool            // whether Run should not wait for its next Tick
+	starting bool            // whether Run has not done its first pass yet
 	held     bool            // whether the prune is due but held back, as holdPrune found
 }
 
@@ -178,6 +185,7 @@ func (e *Engine) Due(now time.Time) []config.Folder {
 // Run does a Tick at once and then every minute, until ctx ends.
 func (e *Engine) Run(ctx context.Context) error {
 	defer e.keepAwake(false)
+	e.starting = true
 	for ctx.Err() == nil {
 		started := e.now()
 		e.hurry = false
@@ -311,6 +319,10 @@ func (e *Engine) newPass() (*pass, error) {
 	p.countRunning()
 	p.countFrom(p.now())
 	p.holdPrune(p.now())
+	if e.starting {
+		e.starting = false
+		p.lookAtAccess()
+	}
 	p.save()
 	p.reportSolved() // what was not reported before a restart, or is about a removed folder
 	return p, nil
@@ -439,7 +451,8 @@ func (p *pass) wait(ctx context.Context, run func() error) error {
 // call that damage. Data that was read before and was wrong still is.
 //
 // If only the backups are gone, and not the disk, err becomes NoRepository. An empty
-// target counts as Offline, as a disk may be connected there when it is on.
+// target counts as Offline, as a disk may be connected there when it is on. A folder that
+// we are not allowed to open gives TargetRefused.
 func BlameTarget(target config.Target, err error) error {
 	if err == nil || target.Host != "" || target.Path == "" {
 		return err
@@ -456,6 +469,8 @@ func BlameTarget(target config.Target, err error) error {
 		what = fmt.Sprintf("the target %s is empty, as when its disk is not connected", target.Path)
 	case isMissing(target.Path) && diskIsThere(filepath.Dir(target.Path)):
 		kind, what = restic.NoRepository, fmt.Sprintf("the target %s is gone, but the rest of its disk is there", target.Path)
+	case errors.Is(gone, fs.ErrPermission):
+		kind, what = restic.TargetRefused, fmt.Sprintf("the system refuses access to the target: %v", gone)
 	default:
 		what = fmt.Sprintf("the target cannot be read: %v", gone)
 	}
@@ -489,6 +504,7 @@ func (p *pass) backup(ctx context.Context, f config.Folder) bool {
 		return false
 	}
 	delete(p.soon, f.Path)
+	p.lookAtAccess()
 	job := FolderProblem + f.Path
 	started := p.now()
 	s := p.State.Folders[f.Path]
@@ -576,7 +592,7 @@ func sentNothing(kind restic.Kind) bool {
 func concernsAll(kind restic.Kind) bool {
 	switch kind {
 	case restic.Offline, restic.AuthRejected, restic.HostKeyChanged, restic.TargetFull,
-		restic.WrongPassword, restic.NoRepository, restic.LocalDiskFull:
+		restic.WrongPassword, restic.NoRepository, restic.LocalDiskFull, restic.TargetRefused:
 		return true
 	}
 	return false
@@ -756,7 +772,7 @@ func (p *pass) failed(f *state.Failures, job string, err error) {
 	}
 	problem := ""
 	switch kind {
-	case restic.Offline, restic.AuthRejected, restic.HostKeyChanged:
+	case restic.Offline, restic.AuthRejected, restic.HostKeyChanged, restic.TargetRefused:
 		problem = TargetProblem
 		p.State.TargetDown = true
 	case restic.TargetFull:
@@ -781,11 +797,31 @@ func (p *pass) failed(f *state.Failures, job string, err error) {
 	if problem == "" {
 		return
 	}
+	p.report(problem, kind, err.Error())
+}
+
+// report reports a problem that is open, once in a pass.
+func (p *pass) report(problem string, kind restic.Kind, text string) {
 	p.State.Reported = with(p.State.Reported, problem)
 	if !p.reported[problem] {
 		p.reported[problem] = true
-		p.Report(Event{Problem: problem, Kind: kind, Folder: folderOf(problem), Text: err.Error()})
+		p.Report(Event{Problem: problem, Kind: kind, Folder: folderOf(problem), Text: text})
 	}
+}
+
+// lookAtAccess reports whether macOS keeps this program out of some folders. What another
+// copy found does not count, as it may have been started in a way that gives it more or
+// less access.
+func (p *pass) lookAtAccess() {
+	if p.Access == nil {
+		return
+	}
+	path, refused := p.Access()
+	p.State.NoFullAccess = refused
+	if refused {
+		p.report(AccessProblem, restic.NoFullAccess, "macOS refused to open "+path)
+	}
+	p.reportSolved()
 }
 
 // with returns list with s, once.
@@ -839,6 +875,9 @@ func (p *pass) open() []string {
 	}
 	if p.State.LocalDiskFull {
 		open = append(open, LocalDiskProblem)
+	}
+	if p.State.NoFullAccess {
+		open = append(open, AccessProblem)
 	}
 	// The next check or trial looks at other data, so only the user can tell.
 	if p.State.CleanupPaused {
