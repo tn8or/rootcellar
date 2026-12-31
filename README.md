@@ -53,21 +53,26 @@ When you have made the setup with `setup`, as above, the app can run in the back
 ~/Downloads/Rootcellar.app/Contents/MacOS/rootcellar install
 ```
 
-This copies the app to `/Applications`, or to `Applications` in your home folder if you may not write there, and says where. You can then delete the downloaded one. Use the installed app from then on. The path in the first line is the one that `install` shows:
+This copies the app to `/Applications`, or to `Applications` in your home folder if you may not write there, and says where. You can then delete the downloaded one, and use the installed app from then on. Terminal does not know the command `rootcellar` yet. Paste this line once, which `install` shows with the right path:
 
 ```sh
-alias rootcellar=/Applications/Rootcellar.app/Contents/MacOS/rootcellar
+echo 'alias rootcellar=/Applications/Rootcellar.app/Contents/MacOS/rootcellar' >> ~/.zshrc
+```
+
+After that, open a new Terminal window:
+
+```sh
 rootcellar status      # when each folder was backed up, and what is wrong
 rootcellar stop        # until you log in again, or start it
 rootcellar start
 rootcellar uninstall   # no longer runs in the background
 ```
 
-macOS keeps some files from all programs, such as those of Mail, Messages and Safari, until you give a program Full Disk Access. If Rootcellar needs it for the folders you back up, `install` opens the page in System Settings: Privacy & Security, Full Disk Access. Turn on Rootcellar there, and press Enter in Terminal. If Rootcellar is not in the list, click + and choose the installed app. `install` then starts Rootcellar again, as macOS gives the access only to a program that starts, and tells if it worked.
+macOS keeps some files from all programs, such as those of Mail, Messages and Safari, until you give a program Full Disk Access. Other folders, such as Documents and Desktop, may be kept from it too. If Rootcellar needs the access for the folders you back up, `install` opens the page in System Settings: Privacy & Security, Full Disk Access. Turn on Rootcellar there, and press Enter in Terminal. If Rootcellar is not in the list, click + and choose the installed app. `install` then starts Rootcellar again, as macOS gives the access only to a program that starts, and tells if it worked.
 
-Without the access, all other files are still backed up, and `status` and a mail tell that some are not. To turn it on later, do the same in System Settings, and run `rootcellar stop` and `rootcellar start`.
+Without the access, everything that Rootcellar can read is still backed up. `status` tells about the problem at once, and a mail does after 15 minutes. After a backup, `rootcellar status --files` lists what could not be read. To turn the access on later, do the same in System Settings, and run `rootcellar stop` and `rootcellar start`. If you can do without the files of Mail, Messages and Safari, add `~/Library/Mail`, `~/Library/Messages` and `~/Library/Safari` to `exclude` in the configuration instead, and stop and start in the same way.
 
-To update, download the new app and run `install` from it. There is one background job for each user, so to change to a setup in another data folder, run `uninstall` first. `uninstall` keeps the app, the setup and the backups. When you no longer need the app, move it to the Trash. If you used `--data-dir` for the setup, add it to all these commands.
+To update, delete the old download first, or the new one gets another name, such as `Rootcellar 2.app`, and it is easy to install the old one again. Then download the new app and run `install` from it. It says which version it installs, and which one that replaces. There is one background job for each user, so to change to a setup in another data folder, run `uninstall` first. `uninstall` keeps the app, the setup and the backups. When you no longer need the app, move it to the Trash. If you used `--data-dir` for the setup, add it to all these commands.
 
 ### Faster backups on Windows
 

@@ -172,7 +172,7 @@ jobs:
           cat > notes.md <<END
           The newest version from main, for testing. It is replaced on every change, and it is not yet for real data.
 
-          Built from $GITHUB_SHA. `Rootcellar-mac.zip` is signed and comes a little later than the other files, which are not signed: see [how to start them]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY#try-it).
+          Built from $GITHUB_SHA. \`Rootcellar-mac.zip\` is signed and comes a little later than the other files, which are not signed: see [how to start them]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY#try-it).
           END
           if gh release view dev > /dev/null 2>&1; then
             gh release upload dev "${files[@]}" --clobber
