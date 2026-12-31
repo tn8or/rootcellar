@@ -7,6 +7,7 @@ package service
 import (
 	"context"
 	"errors"
+	"time"
 )
 
 // HostedEnv is set to 1 for the program that the job runs, where the system can do that.
@@ -14,6 +15,9 @@ const HostedEnv = "ROOTCELLAR_HOSTED"
 
 // ErrNotSupported is returned where Rootcellar cannot run in the background.
 var ErrNotSupported = errors.New("running in the background is not available on this system yet")
+
+// ErrNotAdministrator is why Check fails for a person who only needs another window.
+var ErrNotAdministrator = errors.New("this needs an administrator")
 
 // ErrNoApp is why Install failed if the app that was there is gone, and no other is in
 // its place. The job cannot start then.
@@ -34,6 +38,7 @@ type Status struct {
 	Installed, Running bool
 	DataDir            string // as in Job
 	App                string // the app that uninstall leaves in place; "" if there is none
+	Folder             string // the folder with the program that uninstall removes; "" if there is none
 }
 
 // Installed is what Install has put in place.
@@ -47,5 +52,15 @@ type Installed struct {
 // Job is what to install.
 type Job struct {
 	DataDir string // "" for the default
-	User    string // only on Windows
+	User    string // the SID of the person who may start and stop it, or ""; only on Windows
+}
+
+// pause waits for d, or until ctx ends.
+func pause(ctx context.Context, d time.Duration) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(d):
+		return nil
+	}
 }

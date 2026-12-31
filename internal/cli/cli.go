@@ -48,10 +48,15 @@ type Program struct {
 	KeepAwake func(failed func(error)) func(want bool)
 	Service   service.Manager
 	Hosted    bool // started by the system, not a person
+	// ToolsDir is the folder for restic and what it writes, if that is not the data folder.
+	// On Windows, the service has more rights than the person who can change that one.
+	ToolsDir string
 
 	after func(time.Duration) <-chan time.Time // time.After if nil; tests do not wait
 	// openAccessSettings is access.OpenSettings if nil; tests do not open anything.
 	openAccessSettings func(context.Context) error
+	// unshared is service.Unshared if nil.
+	unshared func(path, user string) (better string, unshared bool)
 }
 
 // options are the flags of all commands.
@@ -308,6 +313,19 @@ func (c *call) command(rest string) string {
 		return "rootcellar " + rest
 	}
 	return "rootcellar " + rest + " --data-dir " + quoted(c.dataDir)
+}
+
+// quotedProgram returns the path of a program as the start of a command. PowerShell takes a
+// path that begins with a quote for a text, but knows this, and so does the older window.
+func quotedProgram(path string) string {
+	if runtime.GOOS != "windows" {
+		return quoted(path)
+	}
+	names := strings.Split(path, `\`)
+	for i, name := range names {
+		names[i] = quoted(name)
+	}
+	return strings.Join(names, `\`)
 }
 
 // quoted returns a path as one argument for the shell, with quotes only if it needs them.

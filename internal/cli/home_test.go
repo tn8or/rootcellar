@@ -21,6 +21,14 @@ func setHome(t *testing.T, path string) {
 	t.Setenv("USERPROFILE", path)
 }
 
+// withoutHome makes the setup one from before the home folder was saved.
+func (m *machine) withoutHome() {
+	m.t.Helper()
+	if err := os.Remove(m.dir.HomeFile()); err != nil {
+		m.t.Fatal(err)
+	}
+}
+
 func (m *machine) wantHome(want string) {
 	m.t.Helper()
 	b, err := os.ReadFile(m.dir.HomeFile())
@@ -96,6 +104,7 @@ func TestSetupAndImportSaveHome(t *testing.T) {
 
 	t.Run("setup", func(t *testing.T) {
 		m := newMachine(t)
+		m.withoutHome()
 		anna, other := folders()
 		if err := errors.Join(os.Remove(m.dir.State()), os.Remove(m.dir.Config())); err != nil {
 			t.Fatal(err)
@@ -107,6 +116,7 @@ func TestSetupAndImportSaveHome(t *testing.T) {
 	})
 	t.Run("setup with a configuration that is there", func(t *testing.T) {
 		m := newMachine(t)
+		m.withoutHome()
 		anna, _ := folders()
 		unfinished(m)
 		as(m, anna, "", "setup")
@@ -114,12 +124,14 @@ func TestSetupAndImportSaveHome(t *testing.T) {
 	})
 	t.Run("setup of an older version", func(t *testing.T) {
 		m := newMachine(t)
+		m.withoutHome()
 		_, other := folders()
 		as(m, other, "", "setup", "--new-repository") // install asks which home folder is right
 		m.wantHome("")
 	})
 	t.Run("setup --join after a damaged state", func(t *testing.T) {
 		m := newMachine(t)
+		m.withoutHome()
 		_, other := folders()
 		if err := os.WriteFile(m.dir.State(), []byte("{damaged"), 0o600); err != nil {
 			t.Fatal(err)
@@ -131,6 +143,7 @@ func TestSetupAndImportSaveHome(t *testing.T) {
 	})
 	t.Run("import", func(t *testing.T) {
 		m := newMachine(t)
+		m.withoutHome()
 		anna, other := folders()
 		target := filepath.Join(filepath.Dir(m.folder), "backup")
 		sealed, err := transfer.Seal(transfer.Bundle{System: runtime.GOOS, RepoKey: "key", RepositoryID: "r", RecoveryKey: "k",

@@ -216,7 +216,7 @@ func (w *world) run(ctx context.Context, args ...string) (code int, output strin
 	p := cli.Program{In: screen, Out: screen, Err: screen, Version: "test",
 		Secrets: func(string, bool) secrets.Store { return w.secrets }, Restic: w.restic,
 		Mail:    func(config.Alert, func() (string, error)) alert.Mailer { return w.mail },
-		Service: service.New()}
+		Service: service.None{}}
 	code = p.Main(ctx, append([]string{"--data-dir", string(w.data)}, args...))
 	return code, screen.String()
 }

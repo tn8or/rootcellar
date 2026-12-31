@@ -7,7 +7,6 @@ import (
 	"errors"
 	"os"
 	"os/exec"
-	"time"
 )
 
 // New returns the Manager of this system.
@@ -28,13 +27,4 @@ func launchctl(ctx context.Context, args ...string) (output string, code int, er
 		return string(b), failed.ExitCode(), nil
 	}
 	return string(b), 0, err
-}
-
-func pause(ctx context.Context, d time.Duration) error {
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-time.After(d):
-		return nil
-	}
 }

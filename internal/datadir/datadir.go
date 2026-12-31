@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -74,10 +75,14 @@ func (d Dir) Create() error {
 
 // Home returns the home folder of the person who made the setup, which is what ~ means
 // there. The program may run as somebody else, such as SYSTEM on Windows. Without a
-// saved one, as in a setup from before it was saved, it is that of the current user.
+// saved one, as in a setup from before it was saved, it is that of Person, or of the current
+// user if that is not known.
 func (d Dir) Home() (string, error) {
 	b, err := os.ReadFile(d.HomeFile())
 	if errors.Is(err, fs.ErrNotExist) {
+		if p, err := d.Person(); err == nil {
+			return p.Home, nil
+		}
 		return os.UserHomeDir()
 	} else if err != nil {
 		return "", err
@@ -116,6 +121,9 @@ type HeldError struct {
 	// NoFullAccess is from Lock.ReportRepository too: macOS keeps the copy out of some
 	// folders that it is to back up.
 	NoFullAccess bool
+	// NoShare is from Lock.ReportNoShare: the copy cannot open a network share with a
+	// folder that it is to back up.
+	NoShare bool
 }
 
 func (e *HeldError) Error() string {
@@ -140,6 +148,15 @@ type Lock struct {
 	config     string
 	repository string
 	noAccess   bool
+	noShare    bool
+}
+
+// Dir returns the folder that the lock is in. On Windows, it is without links, and nobody
+// can move the folder or make it a link while the lock is held. So it is what a copy with
+// more rights than the owner of the folder must use from then on.
+func (l *Lock) Dir() (Dir, error) {
+	path, err := realPath(l.f)
+	return Dir(filepath.Dir(path)), err
 }
 
 // Lock takes the lock. command is what others are told. The error is a *HeldError if
@@ -180,8 +197,14 @@ func (l *Lock) UseConfig(fingerprint string) error {
 // RepositoryOpened says that the copy could open the backups.
 const RepositoryOpened = "opened"
 
-// noFullAccess is the line in the lock for HeldError.NoFullAccess.
-const noFullAccess = "no-full-access"
+// The lines in the lock for the fields of HeldError with the same names.
+const (
+	noFullAccess = "no-full-access"
+	noShare      = "no-share"
+)
+
+// ReportNoShare is for HeldError.NoShare. It is told by the next ReportRepository.
+func (l *Lock) ReportNoShare() { l.noShare = true }
 
 // ReportRepository tells others whether this copy could open the backups:
 // RepositoryOpened, or in a word why not. It comes after UseConfig. refused, for
@@ -198,6 +221,9 @@ func (l *Lock) write() error {
 		text += "\n" + l.repository
 		if l.noAccess {
 			text += "\n" + noFullAccess
+		}
+		if l.noShare {
+			text += "\n" + noShare
 		}
 	}
 	if _, err := l.f.WriteAt([]byte(text), 0); err != nil {
@@ -228,6 +254,8 @@ func readHolder(f *os.File) HeldError {
 	command, rest, _ := strings.Cut(string(b[:n]), "\n")
 	command, hosted := strings.CutSuffix(command, Hosted)
 	config, rest, _ := strings.Cut(rest, "\n")
-	repository, access, _ := strings.Cut(rest, "\n")
-	return HeldError{Command: command, Hosted: hosted, Config: config, Repository: repository, NoFullAccess: access == noFullAccess}
+	repository, rest, _ := strings.Cut(rest, "\n")
+	notes := strings.Split(rest, "\n")
+	return HeldError{Command: command, Hosted: hosted, Config: config, Repository: repository,
+		NoFullAccess: slices.Contains(notes, noFullAccess), NoShare: slices.Contains(notes, noShare)}
 }

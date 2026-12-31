@@ -4,12 +4,14 @@ package datadir
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"golang.org/x/sys/windows"
 
+	"github.com/tn8or/rootcellar/internal/account"
 	"github.com/tn8or/rootcellar/internal/atomicfile"
 )
 
@@ -110,6 +112,108 @@ func TestOwnFolderPassesAgain(t *testing.T) {
 	for range 2 {
 		if err := d.Create(); err != nil {
 			t.Error(err)
+		}
+	}
+}
+
+// SYSTEM works in the folder of a person, who must not be able to send it elsewhere.
+func TestLockKeepsTheFolderInPlace(t *testing.T) {
+	d := newDir(t)
+	link := filepath.Join(t.TempDir(), "link")
+	if out, err := exec.Command("cmd", "/c", "mklink", "/J", link, string(d)).CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	lock, err := Dir(link).Lock("run")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Unlock()
+	dir, err := lock.Dir()
+	want, statErr := os.Stat(string(d))
+	got, gotErr := os.Lstat(string(dir))
+	if err != nil || statErr != nil || gotErr != nil || !os.SameFile(want, got) || strings.Contains(string(dir), "link") {
+		t.Fatalf("the lock is in %s, %v, %v, %v, want %s", dir, err, statErr, gotErr, d)
+	}
+	for _, path := range []string{string(dir), filepath.Dir(string(dir))} {
+		if err := os.Rename(path, path+" moved"); err == nil {
+			t.Errorf("%s was moved", path)
+		}
+	}
+	if err := os.Remove(filepath.Join(string(dir), lockName)); err == nil {
+		t.Error("the lock was removed")
+	}
+}
+
+func TestPerson(t *testing.T) {
+	me, err := account.Current()
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := newDir(t)
+	if err := d.Create(); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := d.Person(); err != nil || got != me {
+		t.Errorf("got %+v, %v, want %+v", got, err, me)
+	}
+	administrators, err := windows.CreateWellKnownSid(windows.WinBuiltinAdministratorsSid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !account.IsAdministrator() {
+		t.Skip("the rest needs an administrator")
+	}
+	// As a folder that was made in a window for an administrator.
+	if err := windows.SetNamedSecurityInfo(string(d), windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION, administrators, nil, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := d.Person(); err != nil || got != me {
+		t.Errorf("of Administrators: got %+v, %v, want %+v", got, err, me)
+	}
+	allow(t, string(d), "D:P"+trusted+"(A;OICI;0x1200a9;;;BU)")
+	if got, err := d.Person(); err == nil {
+		t.Errorf("nobody is in the list, but got %+v", got)
+	}
+}
+
+func TestOnlyAdministrators(t *testing.T) {
+	user, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !account.IsAdministrator() {
+		t.Skip("only an administrator can give a folder to Administrators")
+	}
+	administrators, err := windows.CreateWellKnownSid(windows.WinBuiltinAdministratorsSid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const users = "(A;OICI;0x1200a9;;;BU)"
+	mine := "(A;OICI;FA;;;" + user.User.Sid.String() + ")"
+	for name, tc := range map[string]struct {
+		folder, file string
+		owner        *windows.SID // of the folder
+		refused      bool
+	}{
+		"others read":             {trusted + users, trusted + users, administrators, false},
+		"it belongs to a person":  {trusted + users, trusted + users, user.User.Sid, true},
+		"a person changes it":     {trusted + mine, trusted, administrators, true},
+		"a person changes a file": {trusted + users, trusted + mine, administrators, true},
+	} {
+		dir := t.TempDir()
+		file := filepath.Join(dir, "rootcellar.exe")
+		writeFile(t, file)
+		for path, access := range map[string]string{dir: tc.folder, file: tc.file} {
+			allow(t, path, "D:P"+access)
+		}
+		// The file belongs to the person who runs this, which is put right.
+		for path, owner := range map[string]*windows.SID{dir: tc.owner, file: user.User.Sid} {
+			if err := windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION, owner, nil, nil, nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := OnlyAdministrators(dir); (err != nil) != tc.refused {
+			t.Errorf("%s: %v, want refused %v", name, err, tc.refused)
 		}
 	}
 }

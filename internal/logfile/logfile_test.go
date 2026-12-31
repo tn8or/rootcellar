@@ -95,6 +95,45 @@ func TestLongLineIsCut(t *testing.T) {
 	}
 }
 
+// On Windows, SYSTEM writes the log in a folder of a person, who must not be able to send
+// it to a file that only SYSTEM can change.
+func TestLinksAreNotFollowed(t *testing.T) {
+	was := followLinks
+	followLinks = false
+	defer func() { followLinks = was }()
+	dir := t.TempDir()
+	path, other := filepath.Join(dir, "service.log"), filepath.Join(t.TempDir(), "other")
+	if err := os.WriteFile(other, []byte("theirs"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(other, path); err != nil {
+		t.Skip(err) // Windows without the rights
+	}
+	if w, err := Open(path, 100); err == nil {
+		w.Close()
+		t.Error("a link is opened as a log")
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	w, err := Open(path, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	if err := os.Symlink(other, path+".old"); err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range []string{"first 1\n", "second\n"} {
+		if _, err := w.Write([]byte(line)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if now, old, theirs := read(t, path), read(t, path+".old"), read(t, other); now != "second\n" || old != "first 1\n" || theirs != "theirs" {
+		t.Errorf("holds %q and %q, and the other %q", now, old, theirs)
+	}
+}
+
 func TestOpenAFolder(t *testing.T) {
 	if _, err := Open(t.TempDir(), 100); err == nil {
 		t.Error("a folder is opened as a log")

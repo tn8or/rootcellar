@@ -77,13 +77,21 @@ func (c *call) loadConfig() (*session, error) {
 	return c.newSession(cfg, home)
 }
 
-// saveHome saves the home folder of the person who runs this, as the background job and an
-// administrator have another one. One that is saved is never changed.
+// tools is the folder for restic, its cache and the log of the connections.
+func (c *call) tools() datadir.Dir {
+	if c.ToolsDir != "" {
+		return datadir.Dir(c.ToolsDir)
+	}
+	return c.dir
+}
+
+// saveHome saves the home folder of the person who made the data folder, as the background
+// job and an administrator have another one. One that is saved is never changed.
 func (c *call) saveHome() error {
 	if _, err := os.Stat(c.dir.HomeFile()); !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	home, err := os.UserHomeDir()
+	home, err := c.dir.Home()
 	if err != nil {
 		return err
 	}
@@ -97,7 +105,7 @@ func (c *call) newSession(cfg *config.Config, home string) (*session, error) {
 		return nil, err
 	}
 	return &session{call: c, cfg: cfg, home: home, version: version, state: &state.State{},
-		secrets: c.Secrets(c.dir.Secrets(), c.dataDir != ""), ssh: sshconf.Files{Dir: c.dir.SSH(), Traffic: c.dir.Traffic()}}, nil
+		secrets: c.Secrets(c.dir.Secrets(), c.dataDir != ""), ssh: sshconf.Files{Dir: c.dir.SSH(), LogDir: c.ToolsDir, Traffic: c.dir.Traffic()}}, nil
 }
 
 // load reads the configuration and the state. A command that changes the state must
@@ -188,13 +196,13 @@ func (s *session) prepare() (err error) {
 			return err
 		}
 	}
-	s.bin, err = s.Restic(s.ctx, s.dir.Restic())
+	s.bin, err = s.Restic(s.ctx, s.tools().Restic())
 	return err
 }
 
 // repo returns the repository, opened with a password.
 func (s *session) repo(password string) *restic.Repo {
-	r := &restic.Runner{Bin: s.bin, Repo: sshconf.RepoURL(s.cfg.Target), Password: password, CacheDir: s.dir.Cache(), Threads: s.cfg.Threads, Connections: s.cfg.Connections}
+	r := &restic.Runner{Bin: s.bin, Repo: sshconf.RepoURL(s.cfg.Target), Password: password, CacheDir: s.tools().Cache(), Threads: s.cfg.Threads, Connections: s.cfg.Connections}
 	if s.cfg.Target.Host != "" {
 		r.SFTPArgs, r.SSHLog = s.sftp, s.ssh.LogPath()
 	}

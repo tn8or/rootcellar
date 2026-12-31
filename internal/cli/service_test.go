@@ -38,6 +38,7 @@ type fakeManager struct {
 	status  service.Status
 	broken  bool
 	found   string           // what a started job says about the backups; "" for opened
+	noShare bool             // a started job says that it cannot open a share
 	silent  bool             // a started job tells nothing about the backups or its access
 	refused int              // how many of the next jobs say that macOS refuses them access
 	onNote  func(string)     // called for each thing that is done
@@ -133,6 +134,9 @@ func (m *fakeManager) takeLock(command string, current bool) {
 		found = datadir.RepositoryOpened
 	}
 	err = lock.UseConfig(version)
+	if m.noShare {
+		lock.ReportNoShare()
+	}
 	if !m.silent {
 		err = errors.Join(err, lock.ReportRepository(found, m.refused > 0))
 	}
@@ -170,7 +174,8 @@ func newMachine(t *testing.T) *machine {
 		t.Fatal(err)
 	}
 	m.configure("target: '" + filepath.Join(root, "backup") + "'\nfolders: [{path: '" + m.folder + "'}]\n")
-	if err := (&state.State{MachineID: "m", RecoveryConfirmed: true}).Save(m.dir.State()); err != nil {
+	home, err := os.UserHomeDir()
+	if err := errors.Join(err, m.dir.SetHome(home), (&state.State{MachineID: "m", RecoveryConfirmed: true}).Save(m.dir.State())); err != nil {
 		t.Fatal(err)
 	}
 	store := secrets.InFolder(filepath.Join(root, "secrets"))
@@ -237,8 +242,9 @@ func TestInstall(t *testing.T) {
 	m.want(0, "install", []string{"check", "install while install has the lock", "start"},
 		"  "+m.folder+"\n", "Rootcellar now runs in the background, "+afterRestart+".",
 		"/opt/rootcellar/rootcellar", "rootcellar status --data-dir ")
-	if m.job.job != (service.Job{DataDir: string(m.dir)}) {
-		t.Errorf("installed %+v", m.job.job)
+	person, err := m.dir.Person() // who is only known on Windows
+	if want := (service.Job{DataDir: string(m.dir), User: person.ID}); err != nil || m.job.job != want || (person.ID == "") != (runtime.GOOS != "windows") {
+		t.Errorf("installed %+v, want %+v, %v", m.job.job, want, err)
 	}
 	if m.waited != 0 {
 		t.Errorf("waited %v for a job that runs", m.waited)
@@ -528,11 +534,8 @@ func TestUninstallWhenTheJobCannotBeRead(t *testing.T) {
 }
 
 func TestNotSupported(t *testing.T) {
-	if runtime.GOOS == "darwin" {
-		t.Skip("macOS is supported, and this would change the job of the person who runs it")
-	}
 	m := newMachine(t)
-	m.program.Service = service.New()
+	m.program.Service = service.None{}
 	for _, command := range []string{"install", "uninstall"} {
 		m.want(1, command, nil, "not available on this system yet")
 	}
@@ -886,7 +889,9 @@ func TestRunTellsAboutTheAccess(t *testing.T) {
 	}
 	m := newMachine(t)
 	home, was := filepath.Dir(m.folder), access.Probes
-	t.Setenv("HOME", home)
+	if err := m.dir.SetHome(home); err != nil {
+		t.Fatal(err)
+	}
 	access.Probes = []string{"docs/Mail"}
 	t.Cleanup(func() { access.Probes = was })
 	mail := filepath.Join(m.folder, "Mail")
@@ -1207,12 +1212,16 @@ func TestStartCommand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := c.startCommand(), quoted(program)+" install --data-dir /data"; got != want {
+	if got, want := c.startCommand(), quotedProgram(program)+" install --data-dir /data"; got != want {
 		t.Errorf("in the app: %s, want %s", got, want)
 	}
 	m.job.fails = map[string]error{"check": errors.New("not in the app")}
 	if got, want := c.startCommand(), "rootcellar run --data-dir /data"; got != want {
 		t.Errorf("elsewhere: %s, want %s", got, want)
+	}
+	m.job.fails["check"] = fmt.Errorf("%w. Open another window", service.ErrNotAdministrator)
+	if got, want := c.startCommand(), quotedProgram(program)+" install --data-dir /data\n\n"; !strings.HasPrefix(got, want) || !strings.Contains(got, "Run as administrator") {
+		t.Errorf("without the rights: %s", got)
 	}
 }
 

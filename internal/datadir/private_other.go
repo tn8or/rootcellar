@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"os"
 	"syscall"
+
+	"github.com/tn8or/rootcellar/internal/account"
 )
 
 func makePrivate(path string) error { return os.Mkdir(path, 0o700) }
@@ -29,6 +31,12 @@ func checkPrivate(path string, empty bool) error {
 	}
 	return nil
 }
+
+// Person returns the person who made the data folder, which is only known on Windows.
+// Elsewhere it is the one who runs the program.
+func (d Dir) Person() (account.Person, error) { return account.Current() }
+
+func realPath(f *os.File) (string, error) { return f.Name(), nil }
 
 func lockFile(f *os.File) error {
 	err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)

@@ -12,7 +12,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strings"
 	"time"
 
@@ -443,10 +442,7 @@ func (a launchAgent) Query() (Status, error) {
 	case !job.loaded:
 		return Status{}, nil
 	}
-	status := Status{Installed: true, Running: job.running}
-	if at := slices.Index(args, "--data-dir") + 1; at > 0 && at < len(args) {
-		status.DataDir = args[at]
-	}
+	status := Status{Installed: true, Running: job.running, DataDir: dataDirIn(args)}
 	if len(args) > 0 {
 		app, ok := strings.CutSuffix(filepath.ToSlash(args[0]), "/"+programInApp)
 		if app = filepath.FromSlash(app); ok && exists(app) {

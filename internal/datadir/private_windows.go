@@ -8,9 +8,13 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"github.com/tn8or/rootcellar/internal/account"
 )
 
 // descriptor gives the current user, SYSTEM and Administrators, and nobody else, all
@@ -175,6 +179,113 @@ func checkAccess(path string, user *windows.SID) error {
 		}
 	}
 	return nil
+}
+
+// OnlyAdministrators refuses a folder if others than administrators and SYSTEM can change
+// it or anything in it. What an administrator has made in it may belong to that person, who
+// could then change it also without the rights, so it is given to Administrators.
+func OnlyAdministrators(path string) error {
+	system, err := windows.CreateWellKnownSid(windows.WinLocalSystemSid)
+	if err != nil {
+		return err
+	}
+	administrators, err := windows.CreateWellKnownSid(windows.WinBuiltinAdministratorsSid)
+	if err != nil {
+		return err
+	}
+	// The folder comes first. If only they can change it, nobody else has made what is in it.
+	return filepath.WalkDir(path, func(name string, _ fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if name != path && checkOwner(name, system) != nil {
+			if err := windows.SetNamedSecurityInfo(name, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION, administrators, nil, nil, nil); err != nil {
+				return &os.PathError{Op: "change the owner of", Path: name, Err: err}
+			}
+		}
+		return checkAccess(name, system)
+	})
+}
+
+// Person returns the person who made the data folder. It may belong to Administrators, as
+// what is made in a window for an administrator does, so then it is the only person in its
+// access list.
+func (d Dir) Person() (account.Person, error) {
+	me, err := account.Current()
+	if err != nil {
+		return account.Person{}, err
+	}
+	sids, err := peopleOf(string(d))
+	if err != nil {
+		return account.Person{}, err
+	}
+	if len(sids) != 1 {
+		return account.Person{}, fmt.Errorf("it is not known who made the folder %s", d)
+	}
+	if sids[0].String() == me.ID {
+		return me, nil
+	}
+	return account.Lookup(sids[0])
+}
+
+// peopleOf returns the owner of path if that is a person, and otherwise all the people
+// in its access list.
+func peopleOf(path string) ([]*windows.SID, error) {
+	sd, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
+	if err != nil {
+		return nil, &os.PathError{Op: "read the access list of", Path: path, Err: err}
+	}
+	owner, _, err := sd.Owner()
+	if err != nil {
+		return nil, &os.PathError{Op: "read the owner of", Path: path, Err: err}
+	}
+	if isPerson(owner) {
+		return []*windows.SID{owner}, nil
+	}
+	dacl, _, err := sd.DACL()
+	if err != nil || dacl == nil {
+		return nil, err
+	}
+	var people []*windows.SID
+	for i := range uint32(dacl.AceCount) {
+		var ace *windows.ACCESS_ALLOWED_ACE
+		if err := windows.GetAce(dacl, i, &ace); err != nil {
+			return nil, &os.PathError{Op: "read the access list of", Path: path, Err: err}
+		}
+		if ace.Header.AceType != windows.ACCESS_ALLOWED_ACE_TYPE {
+			continue
+		}
+		sid := (*windows.SID)(unsafe.Pointer(&ace.SidStart))
+		if isPerson(sid) && !slices.ContainsFunc(people, sid.Equals) {
+			people = append(people, sid)
+		}
+	}
+	return people, nil
+}
+
+func isPerson(sid *windows.SID) bool {
+	_, _, kind, err := sid.LookupAccount("")
+	return err == nil && kind == windows.SidTypeUser && !sid.IsWellKnown(windows.WinLocalSystemSid)
+}
+
+// realPath returns the path of an open file without links.
+func realPath(f *os.File) (string, error) {
+	for size := uint32(windows.MAX_PATH); ; {
+		b := make([]uint16, size)
+		n, err := windows.GetFinalPathNameByHandle(windows.Handle(f.Fd()), &b[0], size, 0)
+		if err != nil {
+			return "", &os.PathError{Op: "find", Path: f.Name(), Err: err}
+		}
+		if n >= size {
+			size = n + 1
+			continue
+		}
+		path := windows.UTF16ToString(b)
+		if share, ok := strings.CutPrefix(path, `\\?\UNC\`); ok {
+			return `\\` + share, nil
+		}
+		return strings.TrimPrefix(path, `\\?\`), nil
+	}
 }
 
 func lockFile(f *os.File) error {

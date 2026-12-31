@@ -38,6 +38,11 @@ func (c *call) runAllTheTime() error {
 		return err
 	}
 	defer lock.Unlock()
+	if c.Hosted { // from now on, nobody can send this copy to another folder
+		if c.dir, err = lock.Dir(); err != nil {
+			return err
+		}
+	}
 	s, err := c.loadSetUp()
 	if err != nil {
 		return err
@@ -161,7 +166,10 @@ var openLimit = 40 * time.Second
 func (s *session) openBackups(lock *datadir.Lock, repo *restic.Repo) error {
 	ctx, cancel := context.WithTimeout(s.ctx, openLimit)
 	defer cancel()
+	shares := make(chan map[string]error, 1)
+	go func() { shares <- closedShares(ctx, s.sharedFolders(), shareLimit, openFolder) }()
 	err := repo.Open(ctx)
+	closed := <-shares
 	if s.ctx.Err() != nil {
 		return nil
 	}
@@ -175,6 +183,10 @@ func (s *session) openBackups(lock *datadir.Lock, repo *restic.Repo) error {
 		}
 		log.Printf("the backups cannot be opened yet: %v", err)
 		result = kind.String()
+	}
+	for path, err := range closed {
+		log.Printf("the share %s cannot be opened: %v", path, err)
+		lock.ReportNoShare()
 	}
 	return lock.ReportRepository(result, s.refused())
 }

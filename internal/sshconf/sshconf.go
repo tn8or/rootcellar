@@ -59,6 +59,7 @@ var hostKeyTypes = []struct {
 type Files struct {
 	Dir     string
 	Traffic string // the file where connections tell about their traffic, if not empty
+	LogDir  string // the folder of the log; Dir if empty
 	Tag     string // gives this copy a log of its own; empty means the usual one
 }
 
@@ -335,10 +336,14 @@ func (f Files) ResticArgs(program string, t config.Target, connections int) ([]s
 
 // LogPath returns the file that connections write their messages to, for restic.Runner.
 func (f Files) LogPath() string {
+	name := logFile
 	if f.Tag != "" {
-		return f.path("ssh-" + f.Tag + ".log")
+		name = "ssh-" + f.Tag + ".log"
 	}
-	return f.path(logFile)
+	if f.LogDir != "" {
+		return Files{Dir: f.LogDir}.path(name)
+	}
+	return f.path(name)
 }
 
 // RemoveTagged removes the files that only this Tag uses.
