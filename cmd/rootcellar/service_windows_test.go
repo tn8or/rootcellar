@@ -101,7 +101,11 @@ func exFAT(t *testing.T) string {
 			letter = string(l)
 		}
 	}
-	dir := t.TempDir()
+	// By its long name, as diskpart does not find the disk again by a short one.
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	disk := filepath.Join(dir, "disk.vhdx")
 	diskpart := func(lines ...string) error {
 		script := filepath.Join(dir, "script.txt")

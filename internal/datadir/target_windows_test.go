@@ -105,7 +105,7 @@ func TestTargetOfAdministrators(t *testing.T) {
 	setOwner(t, locks, "S-1-5-32-544")
 
 	// Everybody can move the folder that it is in.
-	for _, right := range []string{"(A;;SD;;;WD)", "(A;;DC;;;WD)", "(A;;WD;;;WD)"} {
+	for _, right := range []string{"(A;;SD;;;WD)", "(A;;0x40;;;WD)", "(A;;WD;;;WD)"} { // 0x40 is to delete what is in it
 		allow(t, dir, "D:P"+trusted+right)
 		wantUnsafe(t, target, dir)
 	}

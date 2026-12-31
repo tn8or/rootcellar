@@ -208,6 +208,7 @@ func checkSharedTarget(path, share string) error {
 // computer, and whether it is with SMB, as usual.
 func remoteProtocol(f *os.File) (loopback, smb bool, err error) {
 	var info struct { // FILE_REMOTE_PROTOCOL_INFO
+		_                              [0]uint64 // Windows refuses one that is not aligned like this
 		version, size                  uint16
 		protocol                       uint32
 		major, minor, revision, unused uint16
