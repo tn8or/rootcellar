@@ -428,6 +428,9 @@ func TestUninstallStartStop(t *testing.T) {
 }
 
 func TestNotSupported(t *testing.T) {
+	if runtime.GOOS == "darwin" {
+		t.Skip("macOS is supported, and this would change the job of the person who runs it")
+	}
 	m := newMachine(t)
 	m.program.Service = service.New()
 	for _, command := range []string{"install", "uninstall"} {

@@ -4,7 +4,16 @@
 // nobody starting it.
 package service
 
-import "context"
+import (
+	"context"
+	"errors"
+)
+
+// HostedEnv is set to 1 for the program that the job runs, where the system can do that.
+const HostedEnv = "ROOTCELLAR_HOSTED"
+
+// ErrNotSupported is returned where Rootcellar cannot run in the background.
+var ErrNotSupported = errors.New("running in the background is not available on this system yet")
 
 // Manager installs and controls the background job of this system.
 type Manager interface {

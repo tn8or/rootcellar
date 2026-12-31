@@ -47,6 +47,24 @@ For macOS 13 or newer, there is also a signed app, for both kinds of Mac: [Rootc
 ~/Downloads/Rootcellar.app/Contents/MacOS/rootcellar help
 ```
 
+When you have made the setup with `setup`, as above, the app can run in the background. It then also starts when you log in:
+
+```sh
+~/Downloads/Rootcellar.app/Contents/MacOS/rootcellar install
+```
+
+This copies the app to `/Applications`, or to `Applications` in your home folder if you may not write there, and says where. You can then delete the downloaded one. These use the installed app:
+
+```sh
+alias rootcellar=/Applications/Rootcellar.app/Contents/MacOS/rootcellar
+rootcellar status      # when each folder was backed up, and what is wrong
+rootcellar stop        # until you log in again, or start it
+rootcellar start
+rootcellar uninstall   # no longer runs in the background
+```
+
+To update, download the new app and run `install` from it. `uninstall` keeps the app, the setup and the backups. When you no longer need the app, move it to the Trash. If you used `--data-dir` for the setup, add it to all these commands.
+
 ### Faster backups on Windows
 
 Windows Defender scans every file that restic opens, which slows down a backup of many small files. You can leave restic out of that. Rootcellar never does it by itself. In PowerShell as administrator:

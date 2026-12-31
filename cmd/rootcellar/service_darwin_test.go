@@ -1,0 +1,318 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package main
+
+import (
+	"bufio"
+	"context"
+	"io"
+	"math/rand/v2"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/tn8or/rootcellar/internal/datadir"
+	"github.com/tn8or/rootcellar/internal/service"
+)
+
+// largeBackup is long enough to be stopped halfway.
+const largeBackup = 3 << 30
+
+// installation is a Rootcellar.app that runs in the background of this Mac.
+type installation struct {
+	*world
+	app       string // the one to install from, in ROOTCELLAR_APP
+	installed string
+	target    string // of launchctl
+}
+
+// newInstallation makes a setup in the home folder, with the program in this test. It
+// refuses if the Mac has a Rootcellar, as there can only be one.
+func newInstallation(t *testing.T) *installation {
+	if os.Getenv("ROOTCELLAR_SERVICE_TEST") != "1" {
+		t.Skip("it installs a background job. Set ROOTCELLAR_SERVICE_TEST=1 and ROOTCELLAR_APP if you want that")
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := &installation{app: os.Getenv("ROOTCELLAR_APP"), target: "gui/" + strconv.Itoa(os.Getuid()) + "/dk.rootcellar.agent"}
+	if _, err := os.Stat(i.program(i.app)); err != nil {
+		t.Fatalf("ROOTCELLAR_APP must be a Rootcellar.app: %v", err)
+	}
+	job := filepath.Join(home, "Library", "LaunchAgents", "dk.rootcellar.agent.plist")
+	apps := []string{"/Applications/Rootcellar.app", filepath.Join(home, "Applications", "Rootcellar.app")}
+	for _, path := range append([]string{job}, apps...) {
+		if _, err := os.Lstat(path); err == nil {
+			t.Fatalf("Rootcellar is installed on this Mac, and the test would replace it: %s", path)
+		}
+	}
+	if status, err := service.New().Query(); err != nil || status != (service.Status{}) {
+		t.Fatalf("Rootcellar runs in the background on this Mac: %+v, %v", status, err)
+	}
+
+	dir, err := os.MkdirTemp(home, "rootcellar-service-test-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		// The context of the test has ended.
+		if err := service.New().Uninstall(context.Background()); err != nil {
+			t.Error(err)
+		}
+		for _, path := range append([]string{dir}, apps...) {
+			if err := os.RemoveAll(path); err != nil {
+				t.Error(err)
+			}
+		}
+	})
+	i.world = &world{t: t, dir: dir, data: datadir.Dir(filepath.Join(dir, "data & <more>")), docs: filepath.Join(dir, "My docs")}
+	for _, d := range []string{i.docs, filepath.Join(dir, "disk")} {
+		if err := os.Mkdir(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// ~ is right only if launchd gives the job the home folder.
+	below := "~/" + filepath.Base(dir)
+	i.configure("target: '" + below + "/disk/backup'\nfolders: [{path: '" + below + "/My docs'}]\nthreads: 1\n")
+	i.write(filepath.Join(i.docs, "note.txt"), "a note")
+
+	screen := &terminal{w: i.world}
+	p := newProgram()
+	p.In, p.Out, p.Err = screen, screen, screen
+	if code := p.Main(t.Context(), []string{"setup", "--data-dir", string(i.data)}); code != 0 {
+		t.Fatalf("setup: exit code %d:\n%s", code, recoveryCode.ReplaceAllString(screen.String(), "***"))
+	}
+	return i
+}
+
+func (i *installation) program(app string) string {
+	return filepath.Join(app, "Contents", "MacOS", "rootcellar")
+}
+
+// say runs the program in app, and returns what it says.
+func (i *installation) say(app string, code int, args []string, texts ...string) string {
+	i.t.Helper()
+	ctx, cancel := context.WithTimeout(i.t.Context(), 3*time.Minute)
+	defer cancel()
+	begin := time.Now()
+	cmd := exec.CommandContext(ctx, i.program(app), append([]string{"--data-dir", string(i.data)}, args...)...)
+	b, err := cmd.CombinedOutput()
+	i.t.Logf("%q took %s", args, time.Since(begin).Round(100*time.Millisecond))
+	if got := cmd.ProcessState.ExitCode(); got != code {
+		i.fatalf("%q: exit code %d, want %d: %v\n%s", args, got, code, err, b)
+	}
+	for _, text := range texts {
+		if !strings.Contains(string(b), text) {
+			i.fatalf("%q does not say %q:\n%s", args, text, b)
+		}
+	}
+	return string(b)
+}
+
+// fatalf also tells what launchd and the log say.
+func (i *installation) fatalf(format string, args ...any) {
+	i.t.Helper()
+	i.t.Errorf(format, args...)
+	i.t.Fatalf("launchd says:\n%s\nThe log:\n%s", i.launchd(), i.log())
+}
+
+// launchd returns what launchd says about the job.
+func (i *installation) launchd() string {
+	b, _ := exec.Command("/bin/launchctl", "print", i.target).CombinedOutput()
+	return string(b)
+}
+
+func (i *installation) log() string {
+	b, _ := os.ReadFile(i.data.Log())
+	return string(b)
+}
+
+func (i *installation) waitUntil(what string, limit time.Duration, done func() bool) {
+	i.t.Helper()
+	for begin := time.Now(); !done(); time.Sleep(200 * time.Millisecond) {
+		if time.Since(begin) > limit {
+			i.fatalf("it never happened: %s", what)
+		}
+	}
+}
+
+var pidLine = regexp.MustCompile(`(?m)^\tpid = ([0-9]+)$`)
+
+// pid returns the process of the job, or 0.
+func (i *installation) pid() int {
+	if found := pidLine.FindStringSubmatch(i.launchd()); found != nil {
+		pid, _ := strconv.Atoi(found[1])
+		return pid
+	}
+	return 0
+}
+
+// wantRunning fails if the job is not the installed program, and returns its process.
+func (i *installation) wantRunning() int {
+	i.t.Helper()
+	i.say(i.installed, 0, words("status"), "Rootcellar runs in the background.")
+	pid := i.pid()
+	b, err := exec.Command("/bin/ps", "-ww", "-o", "command=", "-p", strconv.Itoa(pid)).Output()
+	if want := i.program(i.installed) + " run --data-dir " + string(i.data); err != nil || strings.TrimSpace(string(b)) != want {
+		i.fatalf("process %d is %q, %v, want %q", pid, b, err, want)
+	}
+	return pid
+}
+
+func (i *installation) install(app string) {
+	i.t.Helper()
+	output := i.say(app, 0, words("install"), "now runs in the background, also after a restart", i.docs)
+	for _, folder := range []string{"/Applications", filepath.Join(filepath.Dir(i.dir), "Applications")} {
+		if at := filepath.Join(folder, "Rootcellar.app"); strings.Contains(output, "\n  "+i.program(at)+"\n") {
+			i.installed = at
+			return
+		}
+	}
+	i.fatalf("install does not say where:\n%s", output)
+}
+
+// done counts the backups in the log that ended well.
+func (i *installation) done() int { return strings.Count(i.log(), " was backed up: ") }
+
+func (i *installation) snapshots() int {
+	i.t.Helper()
+	return len(shortID.FindAllString(i.say(i.installed, 0, []string{"snapshots", i.docs}), -1))
+}
+
+func (i *installation) installedApp() os.FileInfo {
+	i.t.Helper()
+	info, err := os.Stat(i.installed)
+	if err != nil {
+		i.t.Fatal(err)
+	}
+	return info
+}
+
+// The app can be installed, and then makes a backup that nobody asked for. This is also
+// run with the app that Apple has notarized, marked as downloaded.
+func TestServiceInstall(t *testing.T) {
+	i := newInstallation(t)
+	i.install(i.app)
+	i.wantRunning()
+	i.waitUntil("a backup", 2*time.Minute, func() bool { return i.done() > 0 })
+	if n := i.snapshots(); n != 1 {
+		t.Errorf("%d snapshots", n)
+	}
+	t.Logf("launchd says:\n%s", i.launchd())
+	if out, err := exec.Command("/usr/bin/codesign", "--verify", "--strict", "--deep", i.installed).CombinedOutput(); err != nil {
+		t.Errorf("the signature of the copy: %v\n%s", err, out)
+	}
+
+	i.say(i.installed, 0, words("uninstall"), string(i.data))
+	if status, err := service.New().Query(); err != nil || status != (service.Status{}) {
+		t.Errorf("after uninstall: %+v, %v", status, err)
+	}
+	if n := i.snapshots(); n != 1 { // which needs the data folder
+		t.Errorf("%d snapshots after uninstall", n)
+	}
+	i.say(i.installed, 0, words("status"), `Start it with "rootcellar run"`)
+}
+
+func TestServiceControl(t *testing.T) {
+	i := newInstallation(t)
+	i.install(i.app)
+	first := i.wantRunning()
+	i.waitUntil("a backup", 2*time.Minute, func() bool { return i.done() > 0 })
+
+	i.say(i.installed, 0, words("stop"), "is stopped")
+	if _, held := i.data.Holder(); held || syscall.Kill(first, 0) == nil {
+		i.fatalf("it runs after stop")
+	}
+	i.say(i.installed, 0, words("status"), "is installed, but stopped")
+	i.say(i.installed, 0, words("stop"), "is stopped")
+
+	// As when it is turned off in System Settings.
+	if out, err := exec.Command("/bin/launchctl", "disable", i.target).CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	enable := func() {
+		if out, err := exec.Command("/bin/launchctl", "enable", i.target).CombinedOutput(); err != nil {
+			t.Errorf("%v: %s", err, out)
+		}
+	}
+	defer enable()
+	i.say(i.installed, 1, words("start"), "System Settings, General, Login Items")
+	enable()
+
+	i.say(i.installed, 0, words("start"), "is started")
+	running := func() bool {
+		holder, held := i.data.Holder()
+		return held && holder.Command == "run" && holder.Repository == datadir.RepositoryOpened
+	}
+	i.waitUntil("the start", 30*time.Second, running)
+	second := i.wantRunning()
+
+	if err := syscall.Kill(second, syscall.SIGKILL); err != nil {
+		t.Fatal(err)
+	}
+	begin := time.Now()
+	i.waitUntil("the end", 10*time.Second, func() bool { return i.pid() != second })
+	i.say(i.installed, 0, words("status"), "has started in the background, but does not back up yet")
+	i.waitUntil("launchd starts it again", 90*time.Second, running)
+	t.Logf("launchd started it again after %s", time.Since(begin).Round(time.Second))
+	if third := i.wantRunning(); third == second {
+		t.Errorf("process %d again", third)
+	}
+}
+
+func TestServiceInstallAgain(t *testing.T) {
+	i := newInstallation(t)
+	i.install(i.app)
+	i.waitUntil("a backup", 2*time.Minute, func() bool { return i.done() > 0 })
+	before, old, done := i.installedApp(), i.pid(), i.done()
+
+	i.writeRandom(filepath.Join(i.docs, "large"), largeBackup)
+	i.say(i.installed, 0, words("backup"), "has been asked to do it")
+	i.waitUntil("the large backup", 2*time.Minute, func() bool {
+		return strings.Contains(i.say(i.installed, 0, words("status")), "A backup is running since")
+	})
+	stopped := strings.Count(i.log(), " stopped\n")
+	i.install(i.app)
+	log := i.log()
+	if strings.Count(log, " stopped\n") != stopped+1 || i.done() != done {
+		i.fatalf("the backup was not running when it was stopped")
+	}
+	if os.SameFile(before, i.installedApp()) {
+		t.Error("the app was not replaced")
+	}
+	if i.wantRunning() == old {
+		t.Error("the old program still runs")
+	}
+	i.waitUntil("the large backup is done", 5*time.Minute, func() bool { return i.done() > done })
+
+	// From the installed copy, the job starts again, and the app stays.
+	before, old = i.installedApp(), i.pid()
+	i.install(i.installed)
+	if !os.SameFile(before, i.installedApp()) {
+		t.Error("the app was replaced with itself")
+	}
+	if i.wantRunning() == old {
+		t.Error("the job was not started again")
+	}
+}
+
+// writeRandom makes a file that restic can neither compress nor find again.
+func (i *installation) writeRandom(path string, bytes int64) {
+	i.t.Helper()
+	f, err := os.Create(path)
+	if err != nil {
+		i.t.Fatal(err)
+	}
+	defer f.Close()
+	random := rand.NewChaCha8([32]byte([]byte(i.data)[:32]))
+	if _, err := io.Copy(bufio.NewWriterSize(f, 1<<20), io.LimitReader(random, bytes)); err != nil {
+		i.t.Fatal(err)
+	}
+}

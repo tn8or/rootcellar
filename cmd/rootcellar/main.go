@@ -41,6 +41,7 @@ func newProgram() cli.Program {
 			return k.Set
 		},
 		Service: service.New(),
+		Hosted:  os.Getenv(service.HostedEnv) == "1",
 	}
 }
 

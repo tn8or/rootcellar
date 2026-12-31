@@ -1,14 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 
+//go:build !darwin
+
 package service
 
-import (
-	"context"
-	"errors"
-)
-
-// ErrNotSupported is returned where Rootcellar cannot run in the background.
-var ErrNotSupported = errors.New("running in the background is not available on this system yet")
+import "context"
 
 // New returns the Manager of this system.
 func New() Manager { return none{} }
