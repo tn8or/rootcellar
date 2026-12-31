@@ -87,7 +87,7 @@ func TestTargetOfAdministrators(t *testing.T) {
 		t.Fatal(err)
 	}
 	want(target)
-	want(`\\?\` + target)
+	wantUnsafe(t, `\\?\`+target)
 
 	// Everybody can change a folder in it, however deep.
 	for _, folder := range []string{pack, locks, target} {
@@ -130,6 +130,34 @@ func TestTargetOfAdministrators(t *testing.T) {
 	wantUnsafe(t, filepath.Join(other, "data"), "is a link")
 	if err := os.Remove(other); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// restic opens a path as it is written, but Windows drops dots and spaces at the end of a name
+// for most programs. So another folder than the one that restic uses would be looked at.
+func TestTargetIsWhatResticOpens(t *testing.T) {
+	wantUnsafe(t, `\\?\C:\Program Files.\Rootcellar`)
+	wantUnsafe(t, `C:\Program Files \Rootcellar`)
+
+	safe := safeFolder(t)
+	if err := os.Mkdir(filepath.Join(safe, "backup"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := OnlyAdministrators(safe); err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckTarget(filepath.Join(safe, "backup")); err != nil {
+		t.Fatal(err)
+	}
+	for _, end := range []string{".", " ", "..", ". "} {
+		// Everybody can change this one, which is next to it.
+		real := `\\?\` + safe + end
+		if err := os.MkdirAll(real+`\backup`, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { os.RemoveAll(real) })
+		wantUnsafe(t, real+`\backup`)
+		wantUnsafe(t, safe+end+`\backup`)
 	}
 }
 
