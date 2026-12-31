@@ -145,18 +145,18 @@ jobs:
               # The ticket can be a moment behind the answer.
               for try in 1 2 3 4 5; do
                 xcrun stapler staple "$app" && break
-                [[ $try != 5 ]] || fail "The ticket could not be stapled to the app. Submission ID: $id"
-                sleep 30
+                [[ $try == 5 ]] || sleep 30
               done
-              xcrun stapler validate "$app"
+              xcrun stapler validate "$app" || echo "::warning::Apple accepted the app, but its ticket is not there yet, so the app is offered without it. Submission ID: $id"
               # The line with "origin=" has the name and the Team ID.
               accepted=0
               assessment=$(spctl -a -t exec -vv "$app" 2>&1) || accepted=$?
               grep -v '^origin=' <<< "$assessment" || true
+              ! grep -q 'security disabled' <<< "$assessment" || fail "Gatekeeper is turned off here, so its answer proves nothing"
               [[ $accepted == 0 ]] || fail "Gatekeeper does not accept the app"
               grep -qx 'source=Notarized Developer ID' <<< "$assessment" || fail "Gatekeeper does not see the app as notarized"
               ;;
-            "In Progress")
+            "In Progress" | "") # or Apple could not be asked
               echo "::warning::Apple has not answered yet, so the app is offered without a ticket. Submission ID: $id"
               ;;
             Invalid | Rejected)

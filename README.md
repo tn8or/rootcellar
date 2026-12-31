@@ -41,7 +41,7 @@ On Windows, write `.\rootcellar` instead. `rootcellar help` lists all commands. 
 
 ### The Mac app
 
-For macOS 13 or newer, there is also an app, signed and notarized, for both kinds of Mac: [Rootcellar-mac.zip](https://github.com/tn8or/rootcellar/releases/download/dev/Rootcellar-mac.zip). Unpack it. The app has no window, so nothing happens if you open it. The program is inside it, and you run it in Terminal:
+For macOS 13 or newer, there is also a signed app, for both kinds of Mac: [Rootcellar-mac.zip](https://github.com/tn8or/rootcellar/releases/download/dev/Rootcellar-mac.zip). Unpack it. The app has no window, so nothing happens if you open it. The program is inside it, and you run it in Terminal:
 
 ```sh
 ~/Downloads/Rootcellar.app/Contents/MacOS/rootcellar help
