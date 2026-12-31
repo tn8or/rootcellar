@@ -144,6 +144,35 @@ func TestLockKeepsTheFolderInPlace(t *testing.T) {
 	}
 }
 
+func TestLockIsNotALink(t *testing.T) {
+	d := newDir(t)
+	other := filepath.Join(t.TempDir(), "other")
+	writeFile(t, other)
+	link := filepath.Join(string(d), lockName)
+	if err := os.Symlink(other, link); err != nil {
+		if account.IsAdministrator() {
+			t.Fatal(err)
+		}
+		t.Skip(err)
+	}
+	if lock, err := d.Lock("run"); err == nil || !strings.Contains(err.Error(), link) {
+		if err == nil {
+			lock.Unlock()
+		}
+		t.Errorf("got %v", err)
+	}
+	if err := os.Remove(other); err != nil { // the link now leads nowhere
+		t.Fatal(err)
+	}
+	if lock, err := d.Lock("run"); err == nil {
+		lock.Unlock()
+		t.Error("locked a link that leads nowhere")
+	}
+	if _, err := os.Stat(other); !os.IsNotExist(err) {
+		t.Errorf("a file was made where the link leads: %v", err)
+	}
+}
+
 func TestPerson(t *testing.T) {
 	me, err := account.Current()
 	if err != nil {

@@ -162,7 +162,7 @@ func (l *Lock) Dir() (Dir, error) {
 // Lock takes the lock. command is what others are told. The error is a *HeldError if
 // another copy has it.
 func (d Dir) Lock(command string) (*Lock, error) {
-	f, err := os.OpenFile(d.path(lockName), os.O_RDWR|os.O_CREATE, 0o600)
+	f, err := d.openLock()
 	if err != nil {
 		return nil, err
 	}
@@ -186,6 +186,38 @@ func (d Dir) Lock(command string) (*Lock, error) {
 		return nil, err
 	}
 	return &Lock{f: f, command: command}, nil
+}
+
+// openLock opens the file for the lock, or makes it. On Windows, SYSTEM does this in the
+// folder of a person, who must not be able to send it to another file with a link.
+func (d Dir) openLock() (*os.File, error) {
+	open := func() (*os.File, error) { return os.OpenFile(d.path(lockName), os.O_RDWR, 0) }
+	f, err := open()
+	if errors.Is(err, fs.ErrNotExist) {
+		var root *os.Root
+		if root, err = os.OpenRoot(string(d)); err != nil {
+			return nil, err
+		}
+		defer root.Close()
+		made, makeErr := root.OpenFile(lockName, os.O_RDWR|os.O_CREATE, 0o600)
+		if makeErr != nil {
+			return nil, makeErr
+		}
+		made.Close()
+		f, err = open() // as nobody can remove a file that is opened like this on Windows
+	}
+	if err != nil {
+		return nil, err
+	}
+	path, err := realPath(f)
+	if err == nil && !strings.EqualFold(filepath.Base(path), lockName) {
+		err = fmt.Errorf("%s is a link to %s. Delete the link", d.path(lockName), path)
+	}
+	if err != nil {
+		f.Close()
+		return nil, err
+	}
+	return f, nil
 }
 
 // UseConfig tells others which configuration this copy uses, by its fingerprint.
