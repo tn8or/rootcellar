@@ -8,11 +8,13 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"runtime"
 	"strings"
 	"time"
 
 	"github.com/tn8or/rootcellar/internal/datadir"
 	"github.com/tn8or/rootcellar/internal/logfile"
+	"github.com/tn8or/rootcellar/internal/paths"
 	"github.com/tn8or/rootcellar/internal/restic"
 	"github.com/tn8or/rootcellar/internal/service"
 )
@@ -24,6 +26,35 @@ const (
 	startPoll    = 500 * time.Millisecond
 )
 
+// afterRestart is when the background job starts by itself.
+var afterRestart = afterRestartOn(runtime.GOOS)
+
+func afterRestartOn(system string) string {
+	if system == "darwin" { // where it belongs to the user
+		return "also after a restart, when you log in"
+	}
+	return "also after a restart"
+}
+
+// job returns the background job, of which there can be only one. other is its data
+// folder if that is not the one of this call.
+func (c *call) job() (job service.Status, other string, err error) {
+	job, err = c.Service.Query()
+	if err != nil || !job.Installed {
+		return job, "", err
+	}
+	dir := datadir.Dir(job.DataDir)
+	if dir == "" {
+		if dir, err = datadir.Default(); err != nil {
+			return job, "", err
+		}
+	}
+	if !paths.Same(paths.Resolve(string(dir)), paths.Resolve(string(c.dir))) {
+		other = string(dir)
+	}
+	return job, other, nil
+}
+
 func (c *call) install() error {
 	if err := c.Service.Check(); err != nil {
 		return err
@@ -32,23 +63,22 @@ func (c *call) install() error {
 	if err != nil {
 		return err
 	}
+	job, other, err := c.job()
+	if err != nil {
+		return err
+	} else if other != "" {
+		return fmt.Errorf(`the background job on this computer backs up another setup, with the data folder %s. To use this one instead, run "rootcellar uninstall" first, which ends the backups of the other one`, other)
+	}
 	c.say("These folders will be backed up:\n")
 	for _, f := range s.cfg.Folders {
 		c.say("  %s", f.Path)
 	}
-	job, err := c.Service.Query()
-	if err != nil {
-		return err
-	}
 	if job.Running {
 		if err := c.Service.Stop(c.ctx); err != nil {
-			if c.ctx.Err() != nil { // it may have stopped all the same
-				return c.startAgain(true, err)
-			}
-			return err
+			return c.startAgain(true, err) // it may have stopped all the same
 		}
 	}
-	program, err := c.replace()
+	installed, err := c.replace()
 	if err != nil {
 		return c.startAgain(job.Running, err)
 	}
@@ -57,30 +87,34 @@ func (c *call) install() error {
 		start = context.WithoutCancel(start)
 	}
 	if err := c.Service.Start(start); err != nil {
-		return err
+		return fmt.Errorf("Rootcellar was installed, but did not start: %w. No backups are made until this is solved", err)
 	}
 	repository, runs := c.started(s.version)
-	const installed = "The installed program is\n\n  %s\n\nSee how it goes with\n\n  %s"
+	about := fmt.Sprintf("The installed program is\n\n  %s\n\n", installed.Program)
+	if installed.Other != "" {
+		about += fmt.Sprintf("There is another copy of the app, which this background job does not use:\n\n  %s\n\n", installed.Other)
+	}
+	about += "See how it goes with\n\n  " + c.command("status")
 	switch {
 	case repository == datadir.RepositoryOpened:
-		c.say("\nRootcellar now runs in the background, also after a restart. "+installed, program, c.command("status"))
+		c.say("\nRootcellar now runs in the background, %s. %s", afterRestart, about)
 		return nil
 	case c.ctx.Err() != nil:
 		return c.ctx.Err()
 	case !runs:
 		c.sayLog()
-		return fmt.Errorf("Rootcellar was installed, but did not start within %s. The log %s may tell why", duration(startTimeout), c.dir.Log())
+		return fmt.Errorf("Rootcellar was installed, but did not start within %s. No backups are made until this is solved. The log %s may tell why", duration(startTimeout), c.dir.Log())
 	}
-	c.say("\nRootcellar is installed and runs in the background, also after a restart, but has not\nopened the backups yet. It keeps trying. "+installed, program, c.command("status"))
+	c.say("\nRootcellar is installed and runs in the background, %s,\nbut has not opened the backups yet. It keeps trying. %s", afterRestart, about)
 	c.sayLog()
 	if repository == restic.Offline.String() {
 		return nil // the connection may be back later
 	}
-	return fmt.Errorf("Rootcellar cannot open the backups. The log %s may tell why", c.dir.Log())
+	return fmt.Errorf("Rootcellar cannot open the backups. No backups are made until this is solved. The log %s may tell why", c.dir.Log())
 }
 
 // replace installs the job while no copy runs, which the lock makes sure of.
-func (c *call) replace() (program string, err error) {
+func (c *call) replace() (installed service.Installed, err error) {
 	lock, err := c.dir.Lock("install")
 	var held *datadir.HeldError
 	if errors.As(err, &held) {
@@ -88,9 +122,9 @@ func (c *call) replace() (program string, err error) {
 		if held.Command == "run" {
 			todo = "It may be in another window. Stop it there"
 		}
-		return "", fmt.Errorf(`%w. %s, and run "rootcellar install" again. Nothing was changed`, err, todo)
+		return installed, fmt.Errorf(`%w. %s, and run "rootcellar install" again. Nothing was changed`, err, todo)
 	} else if err != nil {
-		return "", err
+		return installed, err
 	}
 	defer lock.Unlock()
 	return c.Service.Install(c.ctx, service.Job{DataDir: c.dataDir})
@@ -147,49 +181,71 @@ func (c *call) sayLog() {
 }
 
 func (c *call) uninstall() error {
+	job, other, err := c.job()
 	if err := c.Service.Uninstall(c.ctx); err != nil {
 		return err
 	}
-	c.say("Rootcellar no longer runs in the background, so nothing is backed up by itself.\n\nIts data folder is kept:\n\n  %s\n\nThe backups are still at the target.", c.dir)
+	c.say("Rootcellar no longer runs in the background, so nothing is backed up by itself.")
+	switch {
+	case err != nil: // it is not known which setup it was for
+		c.say("\nIts data folder is kept.")
+	case other != "":
+		c.say("\nThe job was for another setup than this one. Its data folder is kept:\n\n  %s", other)
+	default:
+		c.say("\nIts data folder is kept:\n\n  %s", c.dir)
+	}
+	c.say("\nThe backups are still at the target.")
+	if job.App != "" {
+		c.say("\nThe app is kept too, as it can still restore your files:\n\n  %s\n\nWhen you no longer need it, put it in the Trash.", job.App)
+	}
 	return nil
 }
 
-// mustBeInstalled is for what can only be done with a job.
-func (c *call) mustBeInstalled() error {
-	job, err := c.Service.Query()
+// installedJob is job for what can only be done with one.
+func (c *call) installedJob() (other string, err error) {
+	job, other, err := c.job()
 	if err == nil && !job.Installed {
 		err = errors.New(`Rootcellar is not installed to run in the background. Run "rootcellar install" first`)
 	}
-	return err
+	return other, err
 }
 
 func (c *call) startJob() error {
-	if err := c.mustBeInstalled(); err != nil {
+	other, err := c.installedJob()
+	if err != nil {
 		return err
 	}
 	if err := c.Service.Start(c.ctx); err != nil {
 		return err
+	}
+	if other != "" {
+		c.say("Rootcellar is started in the background. It backs up another setup than this one, with the data folder\n\n  %s\n\nSee how it goes with\n\n  rootcellar status --data-dir %s", other, quoted(other))
+		return nil
 	}
 	c.say(`Rootcellar is started in the background. "rootcellar status" shows how it goes.`)
 	return nil
 }
 
 func (c *call) stopJob() error {
-	if err := c.mustBeInstalled(); err != nil {
+	other, err := c.installedJob()
+	if err != nil {
 		return err
 	}
 	if err := c.Service.Stop(c.ctx); err != nil {
 		return err
 	}
 	c.say(`Rootcellar is stopped, so nothing is backed up by itself. It starts again after the next restart or login, or with "rootcellar start".`)
+	if other != "" {
+		c.say("\nIt backs up another setup than this one, with the data folder\n\n  %s", other)
+	}
 	return nil
 }
 
-// jobRuns tells whether the background job runs. If it does not, a copy that runs is
-// in a window. One that cannot be asked about counts as not running.
+// jobRuns tells whether the background job runs for this setup. If it does not, a copy
+// that runs is in a window. One that cannot be asked about counts as not running.
 func (c *call) jobRuns() bool {
-	job, err := c.Service.Query()
-	return err == nil && job.Running
+	job, other, err := c.job()
+	return err == nil && other == "" && job.Running
 }
 
 // restart says how to make the copy that runs read the configuration again.

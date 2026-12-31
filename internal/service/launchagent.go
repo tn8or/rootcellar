@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -44,7 +45,7 @@ type launchAgent struct {
 	homeDir    func() (string, error)
 	executable func() (string, error)
 	launchctl  func(ctx context.Context, args ...string) (output string, code int, err error)
-	replace    func(app, folder string) error // replaceApp
+	replace    func(app, folder string) error // mover.replaceApp
 	pause      func(context.Context, time.Duration) error
 }
 
@@ -57,9 +58,13 @@ func (a launchAgent) plistPath() (string, error) {
 	return filepath.Join(home, "Library", "LaunchAgents", label+".plist"), err
 }
 
+// errRoot is also for what only looks at the job: launchd has other jobs for root, so
+// the one of the person would seem to be gone.
+var errRoot = errors.New("Rootcellar must run as you, to back up your files. Run this again without sudo, and not as root")
+
 func (a launchAgent) Check() error {
 	if a.uid == 0 {
-		return errors.New("Rootcellar must run as you, to back up your files. Run this again without sudo, and not as root")
+		return errRoot
 	}
 	_, err := a.app()
 	return err
@@ -90,50 +95,63 @@ Unpack it, and use the program in it, as in
 
 // Install puts the app in the shared folder, or in the user's own if that is refused,
 // and writes the job. A job that is there is stopped first.
-func (a launchAgent) Install(ctx context.Context, j Job) (program string, err error) {
+func (a launchAgent) Install(ctx context.Context, j Job) (Installed, error) {
 	app, err := a.app()
 	if err != nil {
-		return "", err
+		return Installed{}, err
 	}
 	path, err := a.plistPath()
 	if err != nil {
-		return "", err
+		return Installed{}, err
 	}
 	if err := a.Stop(ctx); err != nil {
-		return "", err
+		return Installed{}, err
 	}
-	installed, err := a.installApp(app)
+	installed, other, err := a.installApp(app)
 	if err != nil {
-		return "", fmt.Errorf("the app was not installed: %w", err)
+		return Installed{}, fmt.Errorf("the app was not installed: %w", err)
 	}
-	program = filepath.Join(installed, programInApp)
+	program := filepath.Join(installed, programInApp)
 	if err := atomicfile.Write(path, jobPlist(program, j.DataDir), nil); err != nil {
-		return "", fmt.Errorf("the background job was not written: %w", err)
+		return Installed{}, fmt.Errorf("the background job was not written: %w", err)
 	}
-	return program, nil
+	return Installed{Program: program, Other: other}, nil
 }
 
-func (a launchAgent) installApp(app string) (installed string, err error) {
+// installApp returns where the app is now, and where another copy is, if there is one.
+func (a launchAgent) installApp(app string) (installed, other string, err error) {
 	home, err := a.homeDir()
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	own := filepath.Join(home, "Applications")
-	for _, folder := range []string{a.shared, own} {
-		if installed := filepath.Join(folder, appName); sameFile(app, installed) {
-			return installed, nil
+	folder, elsewhere := a.shared, own
+	switch {
+	case sameFile(app, filepath.Join(a.shared, appName)):
+	case sameFile(app, filepath.Join(own, appName)):
+		folder, elsewhere = own, a.shared
+	default:
+		err := a.replace(app, a.shared)
+		if errors.Is(err, fs.ErrPermission) {
+			folder, elsewhere = own, a.shared
+			if err = os.MkdirAll(own, 0o700); err == nil {
+				err = a.replace(app, own)
+			}
+		}
+		if err != nil {
+			return "", "", err
 		}
 	}
-	err = a.replace(app, a.shared)
-	if err == nil {
-		return filepath.Join(a.shared, appName), nil
-	} else if !errors.Is(err, fs.ErrPermission) {
-		return "", err
+	removeLeftovers(folder)
+	if other = filepath.Join(elsewhere, appName); !exists(other) {
+		other = ""
 	}
-	if err := os.MkdirAll(own, 0o700); err != nil {
-		return "", err
-	}
-	return filepath.Join(own, appName), a.replace(app, own)
+	return filepath.Join(folder, appName), other, nil
+}
+
+func exists(path string) bool {
+	_, err := os.Lstat(path)
+	return err == nil
 }
 
 func sameFile(a, b string) bool {
@@ -142,30 +160,99 @@ func sameFile(a, b string) bool {
 	return errA == nil && errB == nil && os.SameFile(infoA, infoB)
 }
 
-// replaceApp puts a copy of app in folder. If it fails, the one that was there stays.
-func replaceApp(app, folder string) error {
-	work, err := os.MkdirTemp(folder, ".rootcellar-*")
+// workPrefix starts the names of the folders where a new app is made ready.
+const workPrefix = ".rootcellar-"
+
+// removeLeftovers removes the work folders in folder that an install has left. One may
+// have the only copy of an app, so it is for when a new one is in place.
+func removeLeftovers(folder string) {
+	entries, _ := os.ReadDir(folder)
+	for _, e := range entries {
+		path := filepath.Join(folder, e.Name())
+		if !e.IsDir() || !strings.HasPrefix(e.Name(), workPrefix) {
+			continue
+		}
+		// Those of other users cannot be read, and may be in use.
+		if _, err := os.ReadDir(path); err == nil {
+			os.RemoveAll(path)
+		}
+	}
+}
+
+// mover has the ways to move an app.
+type mover struct {
+	exchange func(a, b string) error // swaps the two in one step; fails where that cannot be done
+	rename   func(from, to string) error
+}
+
+// strandedError says that the app that was there is now in old. It does not wrap err, as
+// nothing else may be tried before a person has seen it.
+type strandedError struct {
+	err       error
+	path, old string
+}
+
+func (e strandedError) Error() string {
+	return fmt.Sprintf("%v. The app that was there could not be put back. It is now\n\n  %s\n\nand belongs at\n\n  %s", e.err, e.old, e.path)
+}
+
+// replaceApp puts a copy of app in folder. If it fails, the one that was there stays, or
+// the error is a strandedError.
+func (m mover) replaceApp(app, folder string) error {
+	work, err := os.MkdirTemp(folder, workPrefix+"*")
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(work)
 	copied := filepath.Join(work, appName)
-	if err := os.CopyFS(copied, os.DirFS(app)); err != nil {
-		return err
+	if err = copyApp(app, copied); err == nil {
+		err = m.swap(copied, filepath.Join(folder, appName), filepath.Join(work, "Old "+appName))
 	}
-	return swap(copied, filepath.Join(folder, appName), filepath.Join(work, "old"))
+	if !errors.As(err, new(strandedError)) {
+		os.RemoveAll(work)
+	}
+	return err
 }
 
-// swap moves from to path, and what was there to old. If it fails, path is as before.
-func swap(from, path, old string) error {
-	err := os.Rename(path, old)
+// copyApp copies the files with their permissions, whatever the umask is.
+func copyApp(app, to string) error {
+	if err := os.CopyFS(to, os.DirFS(app)); err != nil {
+		return err
+	}
+	return filepath.WalkDir(app, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.Type()&fs.ModeSymlink != 0 {
+			return err
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(app, path)
+		if err != nil {
+			return err
+		}
+		return os.Chmod(filepath.Join(to, rel), info.Mode().Perm())
+	})
+}
+
+// swap moves from to path. What was at path is then at from or old. Usually this is one
+// step, so that there is an app at path all the time. Otherwise there is none for a
+// moment. If it fails, path is as before, or the error is a strandedError.
+func (m mover) swap(from, path, old string) error {
+	if m.exchange(from, path) == nil {
+		return nil
+	}
+	// There is nothing at path, or the file system cannot do it.
+	err := m.rename(path, old)
 	if errors.Is(err, fs.ErrNotExist) {
-		return os.Rename(from, path)
+		return m.rename(from, path)
 	} else if err != nil {
 		return err
 	}
-	if err := os.Rename(from, path); err != nil {
-		return errors.Join(err, os.Rename(old, path))
+	if err := m.rename(from, path); err != nil {
+		if back := m.rename(old, path); back != nil {
+			return strandedError{errors.Join(err, back), path, old}
+		}
+		return err
 	}
 	return nil
 }
@@ -217,6 +304,34 @@ func jobPlist(program, dataDir string) []byte {
 `, label, arguments.Bytes(), HostedEnv, bundleID)
 }
 
+// plistArguments returns the program and its arguments from a job.
+func plistArguments(plist []byte) ([]string, error) {
+	d := xml.NewDecoder(bytes.NewReader(plist))
+	key := ""
+	for {
+		token, err := d.Token()
+		if err != nil {
+			return nil, fmt.Errorf("it has no ProgramArguments: %w", err)
+		}
+		start, ok := token.(xml.StartElement)
+		if ok && start.Name.Local == "key" {
+			key = ""
+			err = d.DecodeElement(&key, &start)
+		} else if ok && start.Name.Local == "array" && key == "ProgramArguments" {
+			var array struct {
+				Strings []string `xml:"string"`
+			}
+			err = d.DecodeElement(&array, &start)
+			return array.Strings, err
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+}
+
+// Uninstall leaves the app, as it may be the only program here that can restore, and
+// others who use this Mac may use it too.
 func (a launchAgent) Uninstall(ctx context.Context) error {
 	path, err := a.plistPath()
 	if err != nil {
@@ -236,11 +351,11 @@ func (a launchAgent) Start(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	loaded, running, err := a.job(ctx)
-	if err != nil || running {
+	job, err := a.job(ctx)
+	if err != nil || job.running {
 		return err
 	}
-	if loaded { // but it has ended
+	if job.loaded { // but it has ended
 		if err := a.Stop(ctx); err != nil {
 			return err
 		}
@@ -268,8 +383,8 @@ func (a launchAgent) Start(ctx context.Context) error {
 }
 
 func (a launchAgent) Stop(ctx context.Context) error {
-	loaded, _, err := a.job(ctx)
-	if err != nil || !loaded {
+	job, err := a.job(ctx)
+	if err != nil || !job.loaded {
 		return err
 	}
 	// Its answer tells little, as it can come before the job has ended.
@@ -278,7 +393,7 @@ func (a launchAgent) Stop(ctx context.Context) error {
 		return err
 	}
 	for waited := time.Duration(0); ; waited += jobPoll {
-		if loaded, _, err := a.job(ctx); err != nil || !loaded {
+		if job, err := a.job(ctx); err != nil || !job.loaded {
 			return err
 		}
 		if waited >= stopLimit {
@@ -297,15 +412,32 @@ func (a launchAgent) Query() (Status, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	loaded, running, err := a.job(ctx)
+	job, err := a.job(ctx)
 	if err != nil {
 		return Status{}, err
 	}
-	_, err = os.Stat(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return Status{Installed: loaded, Running: running}, nil
+	args := job.args
+	switch plist, err := os.ReadFile(path); {
+	case err == nil:
+		if args, err = plistArguments(plist); err != nil {
+			return Status{}, fmt.Errorf(`the background job in %s cannot be read: %w. "rootcellar uninstall" removes it`, path, err)
+		}
+	case !errors.Is(err, fs.ErrNotExist):
+		return Status{}, err
+	case !job.loaded:
+		return Status{}, nil
 	}
-	return Status{Installed: err == nil, Running: running}, err
+	status := Status{Installed: true, Running: job.running}
+	if at := slices.Index(args, "--data-dir") + 1; at > 0 && at < len(args) {
+		status.DataDir = args[at]
+	}
+	if len(args) > 0 {
+		app, ok := strings.CutSuffix(filepath.ToSlash(args[0]), "/"+programInApp)
+		if app = filepath.FromSlash(app); ok && exists(app) {
+			status.App = app
+		}
+	}
+	return status, nil
 }
 
 // The exit codes of launchctl when there is no such job, or nobody who is logged in.
@@ -315,23 +447,42 @@ const (
 	noDomain     = 125
 )
 
-var jobState = regexp.MustCompile(`(?m)^\tstate = (.+)$`)
+var (
+	jobState = regexp.MustCompile(`(?m)^\tstate = (.+)$`)
+	jobArgs  = regexp.MustCompile(`(?m)^\targuments = \{\n((?:\t\t.*\n)*)\t\}$`)
+)
 
-// job tells whether launchd knows the job, and whether it runs or is about to, as after
-// a failure.
-func (a launchAgent) job(ctx context.Context) (loaded, running bool, err error) {
+// launched is what launchd says about the job.
+type launched struct {
+	loaded  bool     // it knows the job
+	running bool     // or is about to, as after a failure
+	args    []string // the program and its arguments
+}
+
+func (a launchAgent) job(ctx context.Context) (launched, error) {
+	if a.uid == 0 {
+		return launched{}, errRoot
+	}
 	output, code, err := a.launchctl(ctx, "print", a.target())
 	if err != nil {
-		return false, false, err
+		return launched{}, err
 	}
 	switch code {
 	case 0:
-		state := jobState.FindStringSubmatch(output)
-		return true, state != nil && state[1] != "not running", nil
+		job := launched{loaded: true}
+		if state := jobState.FindStringSubmatch(output); state != nil {
+			job.running = state[1] != "not running"
+		}
+		if args := jobArgs.FindStringSubmatch(output); args != nil {
+			for line := range strings.Lines(args[1]) {
+				job.args = append(job.args, strings.TrimSuffix(strings.TrimPrefix(line, "\t\t"), "\n"))
+			}
+		}
+		return job, nil
 	case noSuchDomain, noSuchJob, noDomain:
-		return false, false, nil
+		return launched{}, nil
 	}
-	return false, false, launchctlError("macOS does not tell about the background job", output, code)
+	return launched{}, launchctlError("macOS does not tell about the background job", output, code)
 }
 
 var offInList = regexp.MustCompile(`"` + regexp.QuoteMeta(label) + `" => (disabled|true)`)

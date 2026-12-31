@@ -40,8 +40,8 @@ func (c *call) status() error {
 	now := time.Now()
 	holder, held := c.dir.Holder()
 	running := held && holder.Command == "run"
-	job, err := c.Service.Query()
-	if err != nil {
+	job, other, unknown := c.job()
+	if unknown != nil || other != "" {
 		job = service.Status{} // the rest can still be told
 	}
 	const stopped = `Rootcellar is installed, but stopped, so nothing is backed up by itself. Start it with "rootcellar start".`
@@ -57,6 +57,7 @@ func (c *call) status() error {
 		c.say(starting, c.dir.Log())
 	case !held && job.Installed:
 		c.say(stopped)
+	case !held && unknown != nil: // which is told below
 	case !held:
 		c.say(`Rootcellar is not running, so nothing is backed up by itself. Start it with "rootcellar run".`)
 	default:
@@ -66,6 +67,12 @@ func (c *call) status() error {
 		} else if job.Installed {
 			c.say(stopped)
 		}
+	}
+
+	if unknown != nil {
+		c.say("Rootcellar cannot tell whether it runs in the background: %v", unknown)
+	} else if other != "" {
+		c.say("The background job on this computer backs up another setup, with the data folder %s", other)
 	}
 
 	alerter := s.alerter()

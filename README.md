@@ -53,7 +53,7 @@ When you have made the setup with `setup`, as above, the app can run in the back
 ~/Downloads/Rootcellar.app/Contents/MacOS/rootcellar install
 ```
 
-This copies the app to `/Applications`, or to `Applications` in your home folder if you may not write there, and says where. You can then delete the downloaded one. These use the installed app:
+This copies the app to `/Applications`, or to `Applications` in your home folder if you may not write there, and says where. You can then delete the downloaded one. Use the installed app from then on. The path in the first line is the one that `install` shows:
 
 ```sh
 alias rootcellar=/Applications/Rootcellar.app/Contents/MacOS/rootcellar
@@ -63,7 +63,7 @@ rootcellar start
 rootcellar uninstall   # no longer runs in the background
 ```
 
-To update, download the new app and run `install` from it. `uninstall` keeps the app, the setup and the backups. When you no longer need the app, move it to the Trash. If you used `--data-dir` for the setup, add it to all these commands.
+To update, download the new app and run `install` from it. There is one background job for each user, so to change to a setup in another data folder, run `uninstall` first. `uninstall` keeps the app, the setup and the backups. When you no longer need the app, move it to the Trash. If you used `--data-dir` for the setup, add it to all these commands.
 
 ### Faster backups on Windows
 

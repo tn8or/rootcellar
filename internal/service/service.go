@@ -17,16 +17,26 @@ var ErrNotSupported = errors.New("running in the background is not available on 
 
 // Manager installs and controls the background job of this system.
 type Manager interface {
-	Check() error                                                   // nil if Install can work: the right program, the right user
-	Install(ctx context.Context, j Job) (program string, err error) // also replaces; does not start it
+	Check() error                                          // nil if Install can work: the right program, the right user
+	Install(ctx context.Context, j Job) (Installed, error) // also replaces; does not start it
 	Uninstall(ctx context.Context) error
 	Start(ctx context.Context) error
 	Stop(ctx context.Context) error // returns when it has stopped; no error if it did not run
 	Query() (Status, error)
 }
 
-// Status is how the job is.
-type Status struct{ Installed, Running bool }
+// Status is how the job is. The rest is only known if it is installed.
+type Status struct {
+	Installed, Running bool
+	DataDir            string // as in Job
+	App                string // the app that uninstall leaves in place; "" if there is none
+}
+
+// Installed is what Install has put in place.
+type Installed struct {
+	Program string
+	Other   string // another copy of the app, which the job does not use; "" if there is none
+}
 
 // Job is what to install.
 type Job struct {

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -31,10 +32,30 @@ type mac struct {
 	slow      int    // how often print still finds the job after bootout
 	refuse    int    // how often bootstrap fails
 	code      int    // with this exit code
+	args      []string
 	calls     []string
 	paused    time.Duration
 	leaving   bool
 	whilePlay func(command string)
+}
+
+// twoRenames is for a file system that cannot swap in one step, and works anywhere.
+var twoRenames = mover{func(string, string) error { return errors.ErrUnsupported }, os.Rename}
+
+// oneStep swaps as macOS can, and fails if that is not all that is needed.
+func oneStep(t *testing.T) mover {
+	return mover{func(a, b string) error {
+		aside := a + " aside"
+		if _, err := os.Stat(b); err != nil {
+			return err
+		}
+		return errors.Join(os.Rename(b, aside), os.Rename(a, b), os.Rename(aside, a))
+	}, func(from, to string) error {
+		if _, err := os.Stat(from); err == nil {
+			t.Errorf("%s was moved to %s in a step of its own", from, to)
+		}
+		return os.Rename(from, to)
+	}}
 }
 
 func newMac(t *testing.T) *mac {
@@ -51,7 +72,7 @@ func newMac(t *testing.T) *mac {
 		homeDir:    func() (string, error) { return m.home, nil },
 		executable: func() (string, error) { return filepath.Join(m.app, programInApp), nil },
 		launchctl:  m.play,
-		replace:    replaceApp,
+		replace:    twoRenames.replaceApp,
 		pause: func(ctx context.Context, d time.Duration) error {
 			m.paused += d
 			return ctx.Err()
@@ -93,7 +114,11 @@ func (m *mac) play(_ context.Context, args ...string) (string, int, error) {
 		if !m.loaded {
 			return "Bad request.\nCould not find service \"dk.rootcellar.agent\" in domain for user gui: 501\n", 113, nil
 		}
-		return target + " = {\n\tactive count = 1\n\ttype = LaunchAgent\n\tstate = " + m.state + "\n\n\tprogram = x\n\tendpoints = {\n\t\tstate = active\n\t}\n}\n", 0, nil
+		args := ""
+		for _, arg := range m.args {
+			args += "\t\t" + arg + "\n"
+		}
+		return target + " = {\n\tactive count = 1\n\ttype = LaunchAgent\n\tstate = " + m.state + "\n\n\tprogram = x\n\targuments = {\n" + args + "\t}\n\n\tendpoints = {\n\t\tstate = active\n\t}\n}\n", 0, nil
 	case "print-disabled":
 		return "\tdisabled services = {\n\t\t\"com.example.other\" => disabled\n" + m.disabled + "\t}\n", 0, nil
 	case "bootout":
@@ -201,10 +226,10 @@ func TestInstallLaunchAgent(t *testing.T) {
 	if status, err := m.Query(); status != (Status{}) || err != nil {
 		t.Errorf("before: %+v, %v", status, err)
 	}
-	program, err := m.Install(t.Context(), Job{DataDir: "/data & more"})
-	app := filepath.Join(m.shared, "Rootcellar.app")
-	if err != nil || program != filepath.Join(app, programInApp) {
-		t.Fatalf("%q, %v", program, err)
+	installed, err := m.Install(t.Context(), Job{DataDir: "/data & more"})
+	app, program := filepath.Join(m.shared, "Rootcellar.app"), installed.Program
+	if err != nil || installed.Other != "" || program != filepath.Join(app, programInApp) {
+		t.Fatalf("%+v, %v", installed, err)
 	}
 	m.wantVersion(app, "new")
 	wantOnly(t, m.shared, "Rootcellar.app")
@@ -215,7 +240,7 @@ func TestInstallLaunchAgent(t *testing.T) {
 	if string(b) != string(jobPlist(program, "/data & more")) {
 		t.Errorf("the job is\n%s", b)
 	}
-	if status, err := m.Query(); status != (Status{Installed: true}) || err != nil {
+	if status, err := m.Query(); status != (Status{Installed: true, DataDir: "/data & more", App: app}) || err != nil {
 		t.Errorf("installed: %+v, %v", status, err)
 	}
 	if err := m.Start(t.Context()); err != nil {
@@ -224,7 +249,7 @@ func TestInstallLaunchAgent(t *testing.T) {
 	if !slices.Contains(m.calls, "bootstrap gui/501 "+m.jobFile()) {
 		t.Errorf("launchctl was called with %q", m.calls)
 	}
-	if status, err := m.Query(); status != (Status{Installed: true, Running: true}) || err != nil {
+	if status, err := m.Query(); status != (Status{Installed: true, Running: true, DataDir: "/data & more", App: app}) || err != nil {
 		t.Errorf("started: %+v, %v", status, err)
 	}
 
@@ -250,8 +275,8 @@ func TestInstallLaunchAgent(t *testing.T) {
 		t.Fatal(err)
 	}
 	m.app = app
-	if again, err := m.Install(t.Context(), Job{}); err != nil || again != program {
-		t.Errorf("%q, %v", again, err)
+	if again, err := m.Install(t.Context(), Job{}); err != nil || again != installed {
+		t.Errorf("%+v, %v", again, err)
 	}
 	if after, err := os.Stat(app); err != nil || !os.SameFile(before, after) {
 		t.Errorf("the app was replaced with itself: %v", err)
@@ -266,6 +291,7 @@ func TestInstallLaunchAgent(t *testing.T) {
 	if err := m.Uninstall(t.Context()); err != nil {
 		t.Errorf("a second time: %v", err)
 	}
+	m.wantVersion(app, "newer") // it can still restore
 }
 
 func TestInstallWithoutTheSharedFolder(t *testing.T) {
@@ -274,16 +300,19 @@ func TestInstallWithoutTheSharedFolder(t *testing.T) {
 		if folder == m.shared {
 			return &os.PathError{Op: "mkdir", Path: folder, Err: os.ErrPermission}
 		}
-		return replaceApp(app, folder)
+		return twoRenames.replaceApp(app, folder)
 	}
+	shared := filepath.Join(m.shared, "Rootcellar.app")
+	m.makeApp(shared, "of another user")
 	own := filepath.Join(m.home, "Applications")
 	for range 2 { // the second time from the installed copy
-		program, err := m.Install(t.Context(), Job{})
-		if want := filepath.Join(own, "Rootcellar.app", programInApp); err != nil || program != want {
-			t.Fatalf("%q, %v, want %q", program, err, want)
+		installed, err := m.Install(t.Context(), Job{})
+		if want := (Installed{filepath.Join(own, "Rootcellar.app", programInApp), shared}); err != nil || installed != want {
+			t.Fatalf("%+v, %v, want %+v", installed, err, want)
 		}
 		m.app = filepath.Join(own, "Rootcellar.app")
 		m.wantVersion(m.app, "new")
+		m.wantVersion(shared, "of another user")
 	}
 
 	// Any other problem is told, and nothing is put elsewhere.
@@ -311,17 +340,138 @@ func TestReplaceAppKeepsTheOldOne(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer socket.Close()
-	if err := replaceApp(m.app, m.shared); err == nil {
+	if err := twoRenames.replaceApp(m.app, m.shared); err == nil {
 		t.Error("the copy did not fail")
 	}
 	m.wantVersion(old, "old")
 	wantOnly(t, m.shared, "Rootcellar.app")
 
+	socket.Close()
+
 	// The new one cannot be moved into place.
-	if err := swap(filepath.Join(m.home, "gone"), old, filepath.Join(m.home, "aside")); err == nil {
-		t.Error("the swap did not fail")
+	broken := mover{twoRenames.exchange, func(from, to string) error {
+		if to == old && filepath.Base(from) == "Rootcellar.app" {
+			return os.ErrPermission
+		}
+		return os.Rename(from, to)
+	}}
+	if err := broken.replaceApp(m.app, m.shared); !errors.Is(err, os.ErrPermission) {
+		t.Errorf("got %v", err)
 	}
 	m.wantVersion(old, "old")
+	wantOnly(t, m.shared, "Rootcellar.app")
+
+	// And the old one cannot be moved back. It must not be lost, and nothing may be
+	// installed elsewhere as if it had only been refused.
+	broken.rename = func(from, to string) error {
+		if to == old {
+			return os.ErrPermission
+		}
+		return os.Rename(from, to)
+	}
+	m.launchAgent.replace = broken.replaceApp
+	_, err = m.Install(t.Context(), Job{})
+	kept, globErr := filepath.Glob(filepath.Join(m.shared, ".rootcellar-*", "Old Rootcellar.app"))
+	if len(kept) != 1 || globErr != nil {
+		t.Fatalf("the old app is at %q, %v", kept, globErr)
+	}
+	m.wantVersion(kept[0], "old")
+	if err == nil || !strings.Contains(err.Error(), kept[0]) {
+		t.Errorf("it does not say where the old app is: %v", err)
+	}
+	if exists(filepath.Join(m.home, "Applications")) {
+		t.Error("it was installed elsewhere")
+	}
+
+	// It goes when a new one is in place.
+	m.launchAgent.replace = twoRenames.replaceApp
+	if _, err := m.Install(t.Context(), Job{}); err != nil {
+		t.Fatal(err)
+	}
+	m.wantVersion(old, "new")
+	wantOnly(t, m.shared, "Rootcellar.app")
+}
+
+func TestReplaceAppInOneStep(t *testing.T) {
+	m := newMac(t)
+	installed := filepath.Join(m.shared, "Rootcellar.app")
+	m.makeApp(installed, "old")
+	if err := oneStep(t).replaceApp(m.app, m.shared); err != nil {
+		t.Fatal(err)
+	}
+	m.wantVersion(installed, "new")
+	wantOnly(t, m.shared, "Rootcellar.app")
+}
+
+func TestCopyKeepsPermissions(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no such permissions")
+	}
+	m := newMac(t)
+	want := map[string]os.FileMode{".": 0o777, "Contents": 0o775, "Contents/Info.plist": 0o666, programInApp: 0o777}
+	for name, mode := range want { // more than the usual umask lets through
+		if err := os.Chmod(filepath.Join(m.app, name), mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := twoRenames.replaceApp(m.app, m.shared); err != nil {
+		t.Fatal(err)
+	}
+	for name, mode := range want {
+		if info, err := os.Stat(filepath.Join(m.shared, "Rootcellar.app", name)); err != nil || info.Mode().Perm() != mode {
+			t.Errorf("%s: %v, %v, want %v", name, info.Mode(), err, mode)
+		}
+	}
+}
+
+// With sudo, launchd is asked about the jobs of root, where there is none.
+func TestRootIsRefused(t *testing.T) {
+	m := newMac(t)
+	if _, err := m.Install(t.Context(), Job{}); err != nil {
+		t.Fatal(err)
+	}
+	m.loaded, m.uid, m.calls = true, 0, nil
+	_, query := m.Query()
+	_, install := m.Install(t.Context(), Job{})
+	for name, err := range map[string]error{"check": m.Check(), "install": install, "uninstall": m.Uninstall(t.Context()),
+		"start": m.Start(t.Context()), "stop": m.Stop(t.Context()), "query": query} {
+		if !errors.Is(err, errRoot) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if len(m.calls) > 0 || !exists(m.jobFile()) {
+		t.Errorf("it did something: %q", m.calls)
+	}
+}
+
+func TestQueryReadsTheJob(t *testing.T) {
+	m := newMac(t)
+	if err := os.MkdirAll(filepath.Dir(m.jobFile()), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, dataDir := range []string{"", `/Users/anna/a <b> & "c" 'd' æ`} {
+		if err := os.WriteFile(m.jobFile(), jobPlist("/gone/Rootcellar.app/"+programInApp, dataDir), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := m.Query(); err != nil || got != (Status{Installed: true, DataDir: dataDir}) {
+			t.Errorf("%+v, %v", got, err)
+		}
+	}
+	if err := os.WriteFile(m.jobFile(), []byte("nonsense"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Query(); err == nil || !strings.Contains(err.Error(), m.jobFile()) {
+		t.Errorf("got %v", err)
+	}
+
+	// The file was removed by hand, but launchd still knows the job.
+	if err := os.Remove(m.jobFile()); err != nil {
+		t.Fatal(err)
+	}
+	m.loaded, m.args = true, []string{"/x/Rootcellar.app/" + programInApp, "run", "--data-dir", "/data & <more>"}
+	if got, err := m.Query(); err != nil || got != (Status{Installed: true, Running: true, DataDir: "/data & <more>"}) {
+		t.Errorf("%+v, %v", got, err)
+	}
 }
 
 func TestStopWaits(t *testing.T) {

@@ -118,11 +118,12 @@ func (i *installation) say(app string, code int, args []string, texts ...string)
 	return string(b)
 }
 
-// fatalf also tells what launchd and the log say.
+// fatalf also tells how the job is, and what its log says.
 func (i *installation) fatalf(format string, args ...any) {
 	i.t.Helper()
 	i.t.Errorf(format, args...)
-	i.t.Fatalf("launchd says:\n%s\nThe log:\n%s", i.launchd(), i.log())
+	// Not all that launchd says, as the logs of CI are public.
+	i.t.Fatalf("launchd says:\n%s\nThe log:\n%s", strings.Join(jobLines.FindAllString(i.launchd(), -1), "\n"), i.log())
 }
 
 // launchd returns what launchd says about the job.
@@ -144,6 +145,8 @@ func (i *installation) waitUntil(what string, limit time.Duration, done func() b
 		}
 	}
 }
+
+var jobLines = regexp.MustCompile(`(?m)^\t(state|pid|last exit code) = .*$`)
 
 var pidLine = regexp.MustCompile(`(?m)^\tpid = ([0-9]+)$`)
 
@@ -170,7 +173,7 @@ func (i *installation) wantRunning() int {
 
 func (i *installation) install(app string) {
 	i.t.Helper()
-	output := i.say(app, 0, words("install"), "now runs in the background, also after a restart", i.docs)
+	output := i.say(app, 0, words("install"), "now runs in the background, also after a restart, when you log in", i.docs)
 	for _, folder := range []string{"/Applications", filepath.Join(filepath.Dir(i.dir), "Applications")} {
 		if at := filepath.Join(folder, "Rootcellar.app"); strings.Contains(output, "\n  "+i.program(at)+"\n") {
 			i.installed = at
@@ -211,7 +214,7 @@ func TestServiceInstall(t *testing.T) {
 		t.Errorf("the signature of the copy: %v\n%s", err, out)
 	}
 
-	i.say(i.installed, 0, words("uninstall"), string(i.data))
+	i.say(i.installed, 0, words("uninstall"), string(i.data), "\n  "+i.installed+"\n")
 	if status, err := service.New().Query(); err != nil || status != (service.Status{}) {
 		t.Errorf("after uninstall: %+v, %v", status, err)
 	}
@@ -226,6 +229,18 @@ func TestServiceControl(t *testing.T) {
 	i.install(i.app)
 	first := i.wantRunning()
 	i.waitUntil("a backup", 2*time.Minute, func() bool { return i.done() > 0 })
+
+	// With sudo, launchd knows nothing about the job, which must not look as if it is gone.
+	for command, code := range map[string]int{"status": 0, "stop": 1, "uninstall": 1} {
+		cmd := exec.Command("/usr/bin/sudo", "-n", i.program(i.installed), "--data-dir", string(i.data), command)
+		b, _ := cmd.CombinedOutput()
+		if got := cmd.ProcessState.ExitCode(); got != code || !strings.Contains(string(b), "without sudo") {
+			i.fatalf("%s with sudo: exit code %d, want %d:\n%s", command, got, code, b)
+		}
+	}
+	if pid := i.wantRunning(); pid != first {
+		t.Errorf("process %d became %d", first, pid)
+	}
 
 	i.say(i.installed, 0, words("stop"), "is stopped")
 	if _, held := i.data.Holder(); held || syscall.Kill(first, 0) == nil {

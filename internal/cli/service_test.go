@@ -34,6 +34,7 @@ type fakeManager struct {
 	broken  bool
 	found   string           // what a started job says about the backups; "" for opened
 	onNote  func(string)     // called for each thing that is done
+	other   string           // another copy of the app, which Install finds
 	fails   map[string]error // by the name of the method, in lower case
 	did     []string
 	job     service.Job
@@ -55,11 +56,11 @@ func (m *fakeManager) note(what string) error {
 
 func (m *fakeManager) Check() error { return m.note("check") }
 
-func (m *fakeManager) Install(_ context.Context, j service.Job) (string, error) {
+func (m *fakeManager) Install(_ context.Context, j service.Job) (service.Installed, error) {
 	m.job = j
 	err := m.note("install")
 	m.status.Installed = m.status.Installed || err == nil
-	return "/opt/rootcellar/rootcellar", err
+	return service.Installed{Program: "/opt/rootcellar/rootcellar", Other: m.other}, err
 }
 
 func (m *fakeManager) Uninstall(context.Context) error {
@@ -90,7 +91,14 @@ func (m *fakeManager) Stop(context.Context) error {
 	return nil
 }
 
-func (m *fakeManager) Query() (service.Status, error) { return m.status, m.fails["query"] }
+// Query tells about a job for this setup, unless the test says something else.
+func (m *fakeManager) Query() (service.Status, error) {
+	status := m.status
+	if status.Installed && status.DataDir == "" {
+		status.DataDir = string(m.dir)
+	}
+	return status, m.fails["query"]
+}
 
 // takeLock makes a copy that runs command, with the configuration as it is now or an
 // older one.
@@ -208,7 +216,7 @@ var replaced = []string{"check", "stop", "install while install has the lock", "
 func TestInstall(t *testing.T) {
 	m := newMachine(t)
 	m.want(0, "install", []string{"check", "install while install has the lock", "start"},
-		"  "+m.folder+"\n", "Rootcellar now runs in the background, also after a restart.",
+		"  "+m.folder+"\n", "Rootcellar now runs in the background, "+afterRestart+".",
 		"/opt/rootcellar/rootcellar", "rootcellar status --data-dir ")
 	if m.job.job != (service.Job{DataDir: string(m.dir)}) {
 		t.Errorf("installed %+v", m.job.job)
@@ -254,7 +262,7 @@ func TestInstallRefuses(t *testing.T) {
 		m := newMachine(t)
 		m.job.status = service.Status{Installed: true, Running: true}
 		m.job.fails = map[string]error{"stop": errors.New("it does not stop")}
-		m.want(1, "install", []string{"check", "stop"}, "it does not stop")
+		m.want(1, "install", []string{"check", "stop", "start"}, "it does not stop")
 	})
 }
 
@@ -280,7 +288,7 @@ func TestInstallOfAJobThatDoesNotStart(t *testing.T) {
 		t.Fatal(err)
 	}
 	m.want(1, "install", []string{"check", "install while install has the lock", "start"},
-		"line 06\n", "line 25\n", "did not start", m.dir.Log())
+		"line 06\n", "line 25\n", "did not start", "No backups are made until this is solved", m.dir.Log())
 	if said := m.out.String(); strings.Contains(said, "line 05") || strings.Contains(said, "now runs") {
 		t.Errorf("said:\n%s", said)
 	}
@@ -427,6 +435,75 @@ func TestUninstallStartStop(t *testing.T) {
 	}
 }
 
+// There is one job for each user, which may be for another data folder.
+func TestJobOfAnotherSetup(t *testing.T) {
+	m := newMachine(t)
+	other := filepath.Join(filepath.Dir(string(m.dir)), "for anna")
+	theirs := service.Status{Installed: true, Running: true, DataDir: other}
+	m.job.status = theirs
+	m.want(1, "install", []string{"check"}, other, `"rootcellar uninstall" first`)
+	if m.out.Len() > 0 {
+		t.Errorf("install said:\n%s", &m.out)
+	}
+
+	const line = "The background job on this computer backs up another setup, with the data folder "
+	m.want(0, "status", nil, line+other, `Start it with "rootcellar run".`)
+	m.job.takeLock("run", false)
+	m.want(0, "status", nil, line+other, "Stop it and restart it, or the changes are not used.")
+	m.job.release()
+
+	m.want(0, "stop", []string{"stop"}, "is stopped", other)
+	m.job.broken = true // it takes another lock
+	m.want(0, "start", []string{"start"}, "is started", other, "rootcellar status --data-dir "+quoted(other))
+	m.want(0, "uninstall", []string{"uninstall"}, "no longer runs", "\n  "+other+"\n")
+	if strings.Contains(m.out.String(), string(m.dir)) {
+		t.Errorf("uninstall names the wrong folder:\n%s", &m.out)
+	}
+
+	// The same folder in another way is not another setup.
+	link := filepath.Join(filepath.Dir(string(m.dir)), "link")
+	if err := os.Symlink(string(m.dir), link); err != nil {
+		t.Skip(err) // Windows without the rights
+	}
+	m.job.broken = false
+	m.job.status = service.Status{Installed: true, DataDir: link}
+	m.want(0, "install", []string{"check", "install while install has the lock", "start"})
+	m.want(0, "stop", []string{"stop while run has the lock"})
+	if strings.Contains(m.out.String(), link) {
+		t.Errorf("stop said:\n%s", &m.out)
+	}
+}
+
+func TestAppIsNamed(t *testing.T) {
+	const app = "/Applications/Rootcellar.app"
+	m := newMachine(t)
+	m.job.other = app
+	m.want(0, "install", []string{"check", "install while install has the lock", "start"}, "another copy", app)
+	m.job.status.App = app
+	m.want(0, "uninstall", []string{"uninstall while run has the lock"}, app, "can still restore", "Trash")
+	m.want(0, "uninstall", []string{"uninstall while run has the lock"}, "still at the target")
+	if strings.Contains(m.out.String(), "Trash") {
+		t.Errorf("it names an app where there is none:\n%s", &m.out)
+	}
+}
+
+// A person must not have to guess that an update has ended the backups.
+func TestInstallCannotStart(t *testing.T) {
+	m := newMachine(t)
+	m.job.status = service.Status{Installed: true, Running: true}
+	m.job.fails = map[string]error{"start": errors.New("macOS says no")}
+	m.want(1, "install", replaced, "macOS says no", "was installed", "No backups are made until this is solved")
+}
+
+func TestUninstallWhenTheJobCannotBeRead(t *testing.T) {
+	m := newMachine(t)
+	m.job.fails = map[string]error{"query": errors.New("nonsense")}
+	m.want(0, "uninstall", []string{"uninstall"}, "no longer runs")
+	for _, command := range []string{"start", "stop"} {
+		m.want(1, command, nil, "nonsense")
+	}
+}
+
 func TestNotSupported(t *testing.T) {
 	if runtime.GOOS == "darwin" {
 		t.Skip("macOS is supported, and this would change the job of the person who runs it")
@@ -450,7 +527,8 @@ func TestStatusAndTheBackgroundJob(t *testing.T) {
 		oldWindow  = "Stop it and restart it, or the changes are not used."
 		oldJob     = `Run "rootcellar stop" and then "rootcellar start", or the changes are not used.`
 	)
-	texts := []string{background, starting, stopped, window, none, oldWindow, oldJob}
+	const unknown = "Rootcellar cannot tell whether it runs in the background: cannot tell"
+	texts := []string{unknown, background, starting, stopped, window, none, oldWindow, oldJob}
 	on, off := service.Status{Installed: true, Running: true}, service.Status{Installed: true}
 	for name, tc := range map[string]struct {
 		status  service.Status
@@ -470,8 +548,9 @@ func TestStatusAndTheBackgroundJob(t *testing.T) {
 		"stopped":            {status: off, want: []string{stopped}},
 		"stopped, window":    {status: off, holder: "run", want: []string{window}},
 		"stopped, busy":      {status: off, holder: "check", want: []string{stopped}},
-		"query fails":        {status: on, holder: "run", failing: true, want: []string{window}},
-		"query fails, alone": {failing: true, want: []string{none}},
+		"query fails":        {status: on, holder: "run", failing: true, want: []string{window, unknown}},
+		"query fails, alone": {failing: true, want: []string{unknown}},
+		"query fails, busy":  {holder: "check", failing: true, want: []string{unknown}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			m := newMachine(t)
