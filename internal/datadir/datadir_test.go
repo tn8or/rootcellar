@@ -183,8 +183,8 @@ func TestHolderTellsAboutTheRepository(t *testing.T) {
 		want HeldError
 	}{
 		{func() error { return lock.UseConfig("abc") }, HeldError{Command: "run", Config: "abc"}},
-		{func() error { return lock.ReportRepository("offline", true) }, HeldError{"run", "abc", "offline", true}},
-		{func() error { return lock.ReportRepository(RepositoryOpened, false) }, HeldError{"run", "abc", "opened", false}},
+		{func() error { return lock.ReportRepository("offline", true) }, HeldError{Command: "run", Config: "abc", Repository: "offline", NoFullAccess: true}},
+		{func() error { return lock.ReportRepository(RepositoryOpened, false) }, HeldError{Command: "run", Config: "abc", Repository: "opened"}},
 	} {
 		if err := step.do(); err != nil {
 			t.Fatal(err)
@@ -192,5 +192,24 @@ func TestHolderTellsAboutTheRepository(t *testing.T) {
 		if got, held := d.Holder(); !held || got != step.want {
 			t.Errorf("got %+v, want %+v", got, step.want)
 		}
+	}
+}
+
+// Whether to stop it in a window or with a command depends on who has started it.
+func TestHolderTellsWhoStartedIt(t *testing.T) {
+	d := Dir(t.TempDir())
+	lock, err := d.Lock("run" + Hosted)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Unlock()
+	if got, held := d.Holder(); !held || got != (HeldError{Command: "run", Hosted: true}) {
+		t.Errorf("got %+v", got)
+	}
+	if err := lock.UseConfig("abc"); err != nil {
+		t.Fatal(err)
+	}
+	if got, held := d.Holder(); !held || got != (HeldError{Command: "run", Hosted: true, Config: "abc"}) {
+		t.Errorf("got %+v", got)
 	}
 }

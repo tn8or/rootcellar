@@ -107,46 +107,60 @@ func (a launchAgent) Install(ctx context.Context, j Job) (Installed, error) {
 	if err := a.Stop(ctx); err != nil {
 		return Installed{}, err
 	}
-	installed, other, err := a.installApp(app)
+	installed, err := a.installApp(app)
 	if err != nil {
 		return Installed{}, fmt.Errorf("the app was not installed: %w", err)
 	}
-	program := filepath.Join(installed, programInApp)
-	if err := atomicfile.Write(path, jobPlist(program, j.DataDir), nil); err != nil {
+	if err := atomicfile.Write(path, jobPlist(installed.Program, j.DataDir), nil); err != nil {
 		return Installed{}, fmt.Errorf("the background job was not written: %w", err)
 	}
-	return Installed{Program: program, Other: other}, nil
+	return installed, nil
 }
 
-// installApp returns where the app is now, and where another copy is, if there is one.
-func (a launchAgent) installApp(app string) (installed, other string, err error) {
+// installApp puts the app in place, unless it is the installed one.
+func (a launchAgent) installApp(app string) (Installed, error) {
 	home, err := a.homeDir()
 	if err != nil {
-		return "", "", err
+		return Installed{}, err
 	}
 	own := filepath.Join(home, "Applications")
 	folder, elsewhere := a.shared, own
+	installed := Installed{Version: appVersion(app)}
 	switch {
 	case sameFile(app, filepath.Join(a.shared, appName)):
 	case sameFile(app, filepath.Join(own, appName)):
 		folder, elsewhere = own, a.shared
 	default:
+		installed.Before = appVersion(filepath.Join(a.shared, appName))
 		err := a.replace(app, a.shared)
 		if errors.Is(err, fs.ErrPermission) {
 			folder, elsewhere = own, a.shared
+			installed.Before = appVersion(filepath.Join(own, appName))
 			if err = os.MkdirAll(own, 0o700); err == nil {
 				err = a.replace(app, own)
 			}
 		}
 		if err != nil {
-			return "", "", err
+			return Installed{}, err
 		}
 	}
 	removeLeftovers(folder)
-	if other = filepath.Join(elsewhere, appName); !exists(other) {
-		other = ""
+	installed.Program = filepath.Join(folder, appName, programInApp)
+	if other := filepath.Join(elsewhere, appName); exists(other) {
+		installed.Other = other
 	}
-	return filepath.Join(folder, appName), other, nil
+	return installed, nil
+}
+
+var versionInInfo = regexp.MustCompile(`<key>CFBundleShortVersionString</key>\s*<string>([^<]*)</string>`)
+
+// appVersion returns the version of an app, or "" if it does not tell.
+func appVersion(app string) string {
+	info, _ := os.ReadFile(filepath.Join(app, "Contents", "Info.plist"))
+	if found := versionInInfo.FindSubmatch(info); found != nil {
+		return string(found[1])
+	}
+	return ""
 }
 
 func exists(path string) bool {
@@ -191,6 +205,8 @@ type strandedError struct {
 	err       error
 	path, old string
 }
+
+func (e strandedError) Is(target error) bool { return target == ErrNoApp }
 
 func (e strandedError) Error() string {
 	return fmt.Sprintf("%v. The app that was there could not be put back. It is now\n\n  %s\n\nand belongs at\n\n  %s", e.err, e.old, e.path)

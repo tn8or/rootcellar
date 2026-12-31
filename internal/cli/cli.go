@@ -114,7 +114,7 @@ var commands = []command{
 			"--files lists every file that could not be read.",
 		flags: func(f *flag.FlagSet, o *options) { f.BoolVar(&o.files, "files", false, "") },
 		run:   (*call).status},
-	{name: "install", help: "Run in the background, also after a restart. Run it again\nafter an update.", run: (*call).install},
+	{name: "install", help: "Run in the background, " + afterRestart + ".\nRun it again after an update.", run: (*call).install},
 	{name: "uninstall", help: "Stop running in the background. The setup and the backups\nare kept.", run: (*call).uninstall},
 	{name: "start", help: "Start what runs in the background.", run: (*call).startJob},
 	{name: "stop", help: "Stop it, until the next restart or login.", run: (*call).stopJob},

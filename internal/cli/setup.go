@@ -88,7 +88,7 @@ func (c *call) setup() error {
 		c.say("\nSetup is done.\n")
 		c.sayRestoreFirst(s.cfg.Folders[0].Path)
 	} else {
-		c.say("\nSetup is done. Start the backups with\n\n  %s", c.command("run"))
+		c.say("\nSetup is done. Start the backups with\n\n  %s", c.startCommand())
 		if c.dataDir != "" {
 			c.say("\nOr hand this setup to another computer, which then makes the backups, with\n\n  %s", c.command("export <file>"))
 		}
@@ -105,7 +105,7 @@ func (c *call) sayRestoreFirst(folder string) {
 	c.say("If this computer replaces another one, restore your files first. Otherwise the next\nbackups are of folders where they are missing. For example:\n\n  %s\n  %s\n\nWhen your files are back in place, start the backups with\n\n  %s",
 		c.command(`snapshots "`+folder+`"`),
 		c.command(`restore latest "`+folder+`" --to "`+filepath.Join(homeDir(), "restored")+`"`),
-		c.command("run"))
+		c.startCommand())
 }
 
 // connect makes sure that the target can be used, after the user has approved the

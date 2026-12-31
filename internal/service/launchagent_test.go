@@ -85,7 +85,7 @@ func (m *mac) makeApp(app, version string) {
 	m.t.Helper()
 	for name, content := range map[string]string{
 		programInApp:                            version,
-		"Contents/Info.plist":                   "<key>CFBundleIdentifier</key>\n\t<string>dk.rootcellar.app</string>",
+		"Contents/Info.plist":                   "<key>CFBundleIdentifier</key>\n\t<string>dk.rootcellar.app</string>\n\t<key>CFBundleShortVersionString</key>\n\t<string>" + version + "</string>",
 		"Contents/_CodeSignature/CodeResources": "signature of " + version,
 	} {
 		path := filepath.Join(app, name)
@@ -275,6 +275,7 @@ func TestInstallLaunchAgent(t *testing.T) {
 		t.Fatal(err)
 	}
 	m.app = app
+	installed.Before = "" // nothing is replaced
 	if again, err := m.Install(t.Context(), Job{}); err != nil || again != installed {
 		t.Errorf("%+v, %v", again, err)
 	}
@@ -305,9 +306,9 @@ func TestInstallWithoutTheSharedFolder(t *testing.T) {
 	shared := filepath.Join(m.shared, "Rootcellar.app")
 	m.makeApp(shared, "of another user")
 	own := filepath.Join(m.home, "Applications")
-	for range 2 { // the second time from the installed copy
+	for _, before := range []string{"", ""} { // the second time from the installed copy
 		installed, err := m.Install(t.Context(), Job{})
-		if want := (Installed{filepath.Join(own, "Rootcellar.app", programInApp), shared}); err != nil || installed != want {
+		if want := (Installed{Program: filepath.Join(own, "Rootcellar.app", programInApp), Version: "new", Before: before, Other: shared}); err != nil || installed != want {
 			t.Fatalf("%+v, %v, want %+v", installed, err, want)
 		}
 		m.app = filepath.Join(own, "Rootcellar.app")
@@ -355,7 +356,7 @@ func TestReplaceAppKeepsTheOldOne(t *testing.T) {
 		}
 		return os.Rename(from, to)
 	}}
-	if err := broken.replaceApp(m.app, m.shared); !errors.Is(err, os.ErrPermission) {
+	if err := broken.replaceApp(m.app, m.shared); !errors.Is(err, os.ErrPermission) || errors.Is(err, ErrNoApp) {
 		t.Errorf("got %v", err)
 	}
 	m.wantVersion(old, "old")
@@ -376,7 +377,7 @@ func TestReplaceAppKeepsTheOldOne(t *testing.T) {
 		t.Fatalf("the old app is at %q, %v", kept, globErr)
 	}
 	m.wantVersion(kept[0], "old")
-	if err == nil || !strings.Contains(err.Error(), kept[0]) {
+	if !errors.Is(err, ErrNoApp) || !strings.Contains(err.Error(), kept[0]) {
 		t.Errorf("it does not say where the old app is: %v", err)
 	}
 	if exists(filepath.Join(m.home, "Applications")) {
@@ -562,4 +563,23 @@ func TestCheckLaunchAgent(t *testing.T) {
 	if _, err := m.Install(t.Context(), Job{}); err == nil {
 		t.Error("it was installed without an app")
 	}
+}
+
+// An old download can be installed by mistake, so a person must see which one it was.
+func TestInstallTellsTheVersions(t *testing.T) {
+	m := newMac(t)
+	want := func(version, before string) {
+		t.Helper()
+		if got, err := m.Install(t.Context(), Job{}); err != nil || got.Version != version || got.Before != before {
+			t.Errorf("%+v, %v, want %q before %q", got, err, version, before)
+		}
+	}
+	want("new", "")
+	m.makeApp(m.app, "0.1.7")
+	want("0.1.7", "new")
+	want("0.1.7", "0.1.7")
+	if err := os.WriteFile(filepath.Join(m.shared, "Rootcellar.app", "Contents", "Info.plist"), []byte("nonsense"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	want("0.1.7", "")
 }

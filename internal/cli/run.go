@@ -29,7 +29,11 @@ func (c *call) runEngine() error {
 }
 
 func (c *call) runAllTheTime() error {
-	lock, err := c.lock("run")
+	command := "run"
+	if c.Hosted {
+		command += datadir.Hosted
+	}
+	lock, err := c.lock(command)
 	if err != nil {
 		return err
 	}
@@ -233,7 +237,7 @@ func (c *call) backup() error {
 		if running.Config == "" {
 			return errors.New("Rootcellar is just starting. Try again in a moment")
 		} else if running.Config != s.version {
-			return fmt.Errorf("the copy of Rootcellar that is running uses an older configuration. %s, and try again", c.restart())
+			return fmt.Errorf("the copy of Rootcellar that is running uses an older configuration. %s, and try again", restart(*running))
 		}
 		for _, f := range folders {
 			if err := c.dir.RequestBackup(f.Path); err != nil {
@@ -438,7 +442,7 @@ func (s *session) mailWorks() {
 		if running.Config == s.version {
 			err = s.dir.RequestMailWorks()
 		} else {
-			s.say("Rootcellar is running with an older configuration. %s to use this one.", s.restart())
+			s.say("Rootcellar is running with an older configuration. %s to use this one.", restart(*running))
 		}
 	} else if err == nil {
 		defer lock.Unlock()

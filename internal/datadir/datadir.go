@@ -69,6 +69,7 @@ func (d Dir) Create() error {
 // HeldError means that another copy of the program has the lock.
 type HeldError struct {
 	Command string // the one that it runs; may be empty
+	Hosted  bool   // whether the system has started it, and not a person
 	Config  string // from Lock.UseConfig; empty if it has not read its configuration
 	// Repository is from Lock.ReportRepository; empty if it has not looked.
 	Repository string
@@ -87,6 +88,9 @@ func (e *HeldError) Error() string {
 var errLocked = errors.New("locked")
 
 const lockName = "lock"
+
+// Hosted is added to the command for Lock by a copy that the system has started.
+const Hosted = " (background)"
 
 // Lock is held by the only copy of the program that may change the state, until
 // Unlock or the end of the process.
@@ -182,7 +186,8 @@ func readHolder(f *os.File) HeldError {
 	b := make([]byte, 200)
 	n, _ := f.ReadAt(b, 0) // io.EOF, as it is shorter
 	command, rest, _ := strings.Cut(string(b[:n]), "\n")
+	command, hosted := strings.CutSuffix(command, Hosted)
 	config, rest, _ := strings.Cut(rest, "\n")
 	repository, access, _ := strings.Cut(rest, "\n")
-	return HeldError{command, config, repository, access == noFullAccess}
+	return HeldError{Command: command, Hosted: hosted, Config: config, Repository: repository, NoFullAccess: access == noFullAccess}
 }

@@ -87,7 +87,9 @@ func (c *call) install() error {
 		}
 	}
 	installed, err := c.replace()
-	if err != nil {
+	if errors.Is(err, service.ErrNoApp) { // so there is nothing to start
+		return notedError{err, "No backups are made until this is solved. Run the install command of the downloaded app\nagain, or move the old app back."}
+	} else if err != nil {
 		return c.startAgain(job.Running, err)
 	}
 	start := c.ctx
@@ -99,9 +101,19 @@ func (c *call) install() error {
 	}
 	opened := func(j datadir.HeldError) bool { return j.Repository == datadir.RepositoryOpened }
 	now, runs := c.started(s.version, opened)
-	about := fmt.Sprintf("The installed program is\n\n  %s\n\n", installed.Program)
+	about := "The installed program is"
+	if installed.Version != "" {
+		about += " version " + installed.Version
+		if installed.Before != "" {
+			about += ", in place of " + installed.Before
+		}
+	}
+	about += fmt.Sprintf(":\n\n  %s\n\n", installed.Program)
 	if installed.Other != "" {
 		about += fmt.Sprintf("There is another copy of the app, which this background job does not use:\n\n  %s\n\n", installed.Other)
+	}
+	if onMac {
+		about += fmt.Sprintf("The command rootcellar is only known in Terminal when you have pasted this line there\nonce, and opened a new window:\n\n  %s\n\n", aliasLine(installed.Program))
 	}
 	about += "See how it goes with\n\n  " + c.command("status")
 	switch {
@@ -126,16 +138,21 @@ func (c *call) replace() (installed service.Installed, err error) {
 	lock, err := c.dir.Lock("install")
 	var held *datadir.HeldError
 	if errors.As(err, &held) {
-		todo := "Wait until it is done"
-		if held.Command == "run" {
-			todo = "It may be in another window. Stop it there"
-		}
-		return installed, fmt.Errorf(`%w. %s, and run "rootcellar install" again. Nothing was changed`, err, todo)
+		return installed, inTheWay(held, "install")
 	} else if err != nil {
 		return installed, err
 	}
 	defer lock.Unlock()
 	return c.Service.Install(c.ctx, service.Job{DataDir: c.dataDir})
+}
+
+// inTheWay is the error when another copy keeps command from its work.
+func inTheWay(held *datadir.HeldError, command string) error {
+	todo := "Wait until it is done"
+	if held.Command == "run" {
+		todo = "It may be in another window. Stop it there"
+	}
+	return fmt.Errorf(`%w. %s, and run "rootcellar %s" again. Nothing was changed`, held, todo, command)
 }
 
 // startAgain starts the job if install has stopped it, and returns err, which is why
@@ -165,7 +182,7 @@ func (c *call) notStarted() error {
 func (c *call) started(version string, enough func(datadir.HeldError) bool) (job datadir.HeldError, runs bool) {
 	for waited := time.Duration(0); ; waited += startPoll {
 		holder, held := c.dir.Holder()
-		runs = held && holder.Command == "run" && holder.Config == version
+		runs = held && holder.Command == "run" && holder.Hosted && holder.Config == version
 		if runs {
 			job = holder
 		} else {
@@ -341,6 +358,13 @@ func (c *call) startJob() error {
 	if err != nil {
 		return err
 	}
+	dir := c.dir
+	if other != "" {
+		dir = datadir.Dir(other)
+	}
+	if holder, held := dir.Holder(); held && holder.Command == "run" && !holder.Hosted {
+		return inTheWay(&holder, "start")
+	}
 	if err := c.Service.Start(c.ctx); err != nil {
 		return err
 	}
@@ -367,19 +391,28 @@ func (c *call) stopJob() error {
 	return nil
 }
 
-// jobRuns tells whether the background job runs for this setup. If it does not, a copy
-// that runs is in a window. One that cannot be asked about counts as not running.
-func (c *call) jobRuns() bool {
-	job, other, err := c.job()
-	return err == nil && other == "" && job.Running
-}
-
 // restart says how to make the copy that runs read the configuration again.
-func (c *call) restart() string {
-	if c.jobRuns() {
+func restart(running datadir.HeldError) string {
+	if running.Hosted {
 		return `Run "rootcellar stop" and then "rootcellar start"`
 	}
 	return "Stop it and restart it"
+}
+
+// startCommand returns the command that starts the backups after a setup. Where the program
+// can run in the background, that is with its path, as the shell does not know it yet.
+func (c *call) startCommand() string {
+	program, err := os.Executable()
+	if err != nil || c.Service.Check() != nil {
+		return c.command("run")
+	}
+	return quoted(program) + strings.TrimPrefix(c.command("install"), "rootcellar")
+}
+
+// aliasLine returns a line that makes program the command rootcellar in new windows of
+// Terminal on a Mac. An alias is read twice by the shell, so its value has quotes too.
+func aliasLine(program string) string {
+	return "echo " + quoted("alias rootcellar="+quoted(quoted(program))) + " >> ~/.zshrc"
 }
 
 // hosted calls run with the log in place of the screen, which a copy that the system

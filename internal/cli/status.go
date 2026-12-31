@@ -38,7 +38,7 @@ func (c *call) status() error {
 	if _, err := c.loadConfig(); err != nil && !errors.Is(err, errNotSetUp) {
 		// Nothing else tells this about the background job, as it knows nobody to mail.
 		if holder, held := c.dir.Holder(); held && holder.Command == "run" && holder.Config != "" {
-			return notedError{err, "Rootcellar is running, and goes on with the configuration as it was before. When you have\ncorrected this, " + lower(c.restart()) + "."}
+			return notedError{err, "Rootcellar is running, and goes on with the configuration as it was before. When you have\ncorrected this, " + lower(restart(holder)) + "."}
 		}
 		return notedError{err, "No backups are made until this is solved, and there is no mail about it."}
 	}
@@ -57,8 +57,10 @@ func (c *call) status() error {
 	const starting = "Rootcellar has started in the background, but does not back up yet. If this does not change within a minute, the log tells why:\n\n  %s"
 	switch {
 	case running && holder.Config != "" && holder.Config != s.version:
-		c.say("Rootcellar is running, but with an older configuration than the one in\n%s. %s, or the changes are not used.", c.dir.Config(), c.restart())
-	case job.Running && running:
+		c.say("Rootcellar is running, but with an older configuration than the one in\n%s. %s, or the changes are not used.", c.dir.Config(), restart(holder))
+	case running && !holder.Hosted && job.Running:
+		c.say("Rootcellar is running in a window. The background job cannot start until you stop it there.")
+	case running && holder.Hosted && unknown == nil:
 		c.say("Rootcellar runs in the background.")
 	case running:
 		c.say("Rootcellar is running.")

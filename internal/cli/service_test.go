@@ -10,10 +10,12 @@ import (
 	"io"
 	"log"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -39,6 +41,7 @@ type fakeManager struct {
 	silent  bool             // a started job tells nothing about the backups or its access
 	refused int              // how many of the next jobs say that macOS refuses them access
 	onNote  func(string)     // called for each thing that is done
+	before  string           // the version that Install replaces
 	other   string           // another copy of the app, which Install finds
 	fails   map[string]error // by the name of the method, in lower case
 	did     []string
@@ -65,7 +68,7 @@ func (m *fakeManager) Install(_ context.Context, j service.Job) (service.Install
 	m.job = j
 	err := m.note("install")
 	m.status.Installed = m.status.Installed || err == nil
-	return service.Installed{Program: "/opt/rootcellar/rootcellar", Other: m.other}, err
+	return service.Installed{Program: "/opt/rootcellar/rootcellar", Version: "0.1.42", Before: m.before, Other: m.other}, err
 }
 
 func (m *fakeManager) Uninstall(context.Context) error {
@@ -82,7 +85,7 @@ func (m *fakeManager) Start(ctx context.Context) error {
 	}
 	m.status.Running = true
 	if !m.broken {
-		m.takeLock("run", true)
+		m.takeLock("run"+datadir.Hosted, true)
 	}
 	return nil
 }
@@ -323,7 +326,7 @@ func TestInstallWaitsForTheJob(t *testing.T) {
 		switch polls {
 		case 3:
 			var lockErr error
-			lock, lockErr = m.dir.Lock("run")
+			lock, lockErr = m.dir.Lock("run" + datadir.Hosted)
 			err = errors.Join(err, lockErr)
 		case 5:
 			err = errors.Join(err, lock.UseConfig(cfg.Fingerprint()))
@@ -426,7 +429,7 @@ func TestInstallWaitsForThisConfiguration(t *testing.T) {
 	wait := m.program.after
 	m.program.after = func(d time.Duration) <-chan time.Time {
 		if m.job.running == nil {
-			m.job.takeLock("run", false)
+			m.job.takeLock("run"+datadir.Hosted, false)
 		}
 		return wait(d)
 	}
@@ -537,10 +540,11 @@ func TestStatusAndTheBackgroundJob(t *testing.T) {
 		window     = "Rootcellar is running.\n"
 		none       = `Start it with "rootcellar run".`
 		oldWindow  = "Stop it and restart it, or the changes are not used."
+		blocked    = "Rootcellar is running in a window. The background job cannot start until you stop it there."
 		oldJob     = `Run "rootcellar stop" and then "rootcellar start", or the changes are not used.`
 	)
 	const unknown = "Rootcellar cannot tell whether it runs in the background: cannot tell"
-	texts := []string{unknown, background, starting, stopped, window, none, oldWindow, oldJob}
+	texts := []string{unknown, background, starting, stopped, window, none, oldWindow, blocked, oldJob}
 	on, off := service.Status{Installed: true, Running: true}, service.Status{Installed: true}
 	for name, tc := range map[string]struct {
 		status  service.Status
@@ -552,11 +556,14 @@ func TestStatusAndTheBackgroundJob(t *testing.T) {
 		"nothing":            {want: []string{none}},
 		"window":             {holder: "run", want: []string{window}},
 		"old window":         {holder: "run", old: true, want: []string{oldWindow}},
-		"job":                {status: on, holder: "run", want: []string{background}},
+		"job":                {status: on, holder: "run" + datadir.Hosted, want: []string{background}},
 		"job starting":       {status: on, want: []string{starting, "service.log"}},
 		"job, busy":          {status: on, holder: "check", want: []string{starting}},
 		"stopped, old":       {status: off, holder: "run", old: true, want: []string{oldWindow}},
-		"old job":            {status: on, holder: "run", old: true, want: []string{oldJob}},
+		"old job":            {status: on, holder: "run" + datadir.Hosted, old: true, want: []string{oldJob}},
+		"job, but window":    {status: on, holder: "run", want: []string{blocked}},
+		"old window, job":    {status: on, holder: "run", old: true, want: []string{oldWindow}},
+		"job, query fails":   {holder: "run" + datadir.Hosted, failing: true, want: []string{window, unknown}},
 		"stopped":            {status: off, want: []string{stopped}},
 		"stopped, window":    {status: off, holder: "run", want: []string{window}},
 		"stopped, busy":      {status: off, holder: "check", want: []string{stopped}},
@@ -593,6 +600,9 @@ func TestStopAndStartInTexts(t *testing.T) {
 	m.want(1, "check", nil, "It must be stopped before this can be done\n")
 	m.want(1, "backup", nil, "Stop it and restart it, and try again")
 	m.job.status = service.Status{Installed: true, Running: true}
+	m.want(1, "backup", nil, "Stop it and restart it, and try again") // the window's copy is not the job
+	m.job.release()
+	m.job.takeLock("run"+datadir.Hosted, false)
 	m.want(1, "check", nil, `Run "rootcellar stop" first, and "rootcellar start" when it is done`)
 	m.want(1, "backup", nil, `Run "rootcellar stop" and then "rootcellar start", and try again`)
 
@@ -958,6 +968,7 @@ func TestUninstallForgetsTheProblemsOfTheJob(t *testing.T) {
 }
 
 type mailbox struct {
+	mu       sync.Mutex
 	sent     []string // the subjects
 	bodies   []string
 	password func() (string, error)
@@ -967,8 +978,16 @@ func (b *mailbox) Send(_ context.Context, subject, body string) error {
 	if _, err := b.password(); err != nil {
 		return fmt.Errorf("the mail password: %w", err)
 	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
 	b.sent, b.bodies = append(b.sent, subject), append(b.bodies, body)
 	return nil
+}
+
+func (b *mailbox) mails() (subjects, bodies []string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return slices.Clone(b.sent), slices.Clone(b.bodies)
 }
 
 // The job has nobody who looks at it, so it goes on trying, and sends a mail.
@@ -1013,14 +1032,17 @@ func TestJobWithoutTheKey(t *testing.T) {
 				done := make(chan int)
 				go func() { done <- m.run(ctx, "run") }()
 				time.Sleep(time.Second) // install does not wait for long
+				synctest.Wait()
 				if h, held := m.dir.Holder(); !held || h.Repository != "cannot-start" || h.Config == "" {
 					t.Errorf("holder %+v", h)
 				}
 				time.Sleep(14 * time.Minute)
-				if len(box.sent) > 0 {
-					t.Errorf("mails %q after 14 minutes", box.sent)
+				synctest.Wait()
+				if sent, _ := box.mails(); len(sent) > 0 {
+					t.Errorf("mails %q after 14 minutes", sent)
 				}
 				time.Sleep(time.Hour)
+				synctest.Wait()
 				st, err := state.Load(m.dir.State())
 				if err != nil || st.Problems["start"].Kind != "cannot-start" {
 					t.Errorf("state %+v, %v", st, err)
@@ -1030,16 +1052,18 @@ func TestJobWithoutTheKey(t *testing.T) {
 				if noPassword {
 					want = nil
 				}
-				if !slices.Equal(box.sent, want) {
-					t.Errorf("mails %q, want %q", box.sent, want)
+				if sent, _ := box.mails(); !slices.Equal(sent, want) {
+					t.Errorf("mails %q, want %q", sent, want)
 				}
 				if err := store.Set(secrets.RepoKey, "key"); err != nil {
 					t.Fatal(err)
 				}
 				time.Sleep(3 * time.Minute)
+				synctest.Wait()
 				// The fake restic then finds no backups, which is told first in the same mail.
-				if noPassword && len(box.sent) > 0 || !noPassword && (len(box.sent) != 2 || !strings.Contains(box.bodies[1], "Solved: Rootcellar cannot start the backups.")) {
-					t.Errorf("mails %q", box.sent)
+				sent, bodies := box.mails()
+				if noPassword && len(sent) > 0 || !noPassword && (len(sent) != 2 || !strings.Contains(bodies[1], "Solved: Rootcellar cannot start the backups.")) {
+					t.Errorf("mails %q", sent)
 				}
 				if h, _ := m.dir.Holder(); h.Repository == "" || h.Repository == "cannot-start" {
 					t.Errorf("holder %+v", h)
@@ -1084,4 +1108,97 @@ func TestStatusOfABrokenConfiguration(t *testing.T) {
 	m.want(1, "status", nil, "nonsense", "goes on with the configuration as it was before")
 	m.job.release()
 	m.want(1, "status", nil, "nonsense", "No backups are made until this is solved", "no mail about it")
+}
+
+func TestStartRefusesAWindow(t *testing.T) {
+	m := newMachine(t)
+	m.job.takeLock("run", true)
+	for _, running := range []bool{false, true} { // launchd may be about to try again
+		m.job.status = service.Status{Installed: true, Running: running}
+		m.want(1, "start", nil, "It may be in another window. Stop it there, and run \"rootcellar start\" again. Nothing was changed")
+	}
+	m.job.release()
+	m.want(0, "start", []string{"start"}, "started")
+	m.job.broken = true // or it would take its lock again
+	m.want(0, "start", []string{"start while run has the lock"}, "started")
+}
+
+func TestInstallTellsTheVersions(t *testing.T) {
+	m := newMachine(t)
+	m.want(0, "install", installedAnew, "The installed program is version 0.1.42:")
+	m.job.before = "0.1.7"
+	m.want(0, "install", replacedWhileRunning, "The installed program is version 0.1.42, in place of 0.1.7:")
+}
+
+var replacedWhileRunning = []string{"check while run has the lock", "stop while run has the lock", "install while install has the lock", "start"}
+
+// The program is inside the app, so the shell does not find it.
+func TestInstallShowsTheAlias(t *testing.T) {
+	was := onMac
+	t.Cleanup(func() { onMac = was })
+	const line = "  echo 'alias rootcellar=/opt/rootcellar/rootcellar' >> ~/.zshrc\n"
+	for _, onMac = range []bool{true, false} {
+		m := newMachine(t)
+		m.want(0, "install", installedAnew)
+		if strings.Contains(m.out.String(), line) != onMac {
+			t.Errorf("on a Mac %v, said:\n%s", onMac, &m.out)
+		}
+	}
+}
+
+func TestAliasWorksInTheShell(t *testing.T) {
+	shell, err := exec.LookPath("zsh")
+	if err != nil {
+		if shell, err = exec.LookPath("bash"); err != nil {
+			t.Skip("no shell")
+		}
+	}
+	if runtime.GOOS == "windows" {
+		t.Skip("it is for the shell of a Mac")
+	}
+	for _, folder := range []string{"plain", "with space", "o'brien & $co"} {
+		home := t.TempDir()
+		program := filepath.Join(home, folder, "rootcellar")
+		if err := errors.Join(os.Mkdir(filepath.Dir(program), 0o700), os.WriteFile(program, []byte("#!/bin/sh\necho \"it is $1\"\n"), 0o700)); err != nil {
+			t.Fatal(err)
+		}
+		// Bash only knows aliases in a script if it is told so.
+		script := aliasLine(program) + "\nshopt -s expand_aliases 2>/dev/null\n. ~/.zshrc\neval 'rootcellar here'\n"
+		cmd := exec.Command(shell, "-c", script)
+		cmd.Env = append(os.Environ(), "HOME="+home)
+		if b, err := cmd.CombinedOutput(); err != nil || string(b) != "it is here\n" {
+			t.Errorf("%s: %q, %v, from:\n%s", folder, b, err, script)
+		}
+	}
+}
+
+// Starting what is not there would only hide what must be done.
+func TestInstallLeavesNoApp(t *testing.T) {
+	m := newMachine(t)
+	m.job.status = service.Status{Installed: true, Running: true}
+	m.job.fails = map[string]error{"install": fmt.Errorf("the old app is in the way: %w", service.ErrNoApp)}
+	m.want(1, "install", []string{"check", "stop", "install while install has the lock"},
+		"the old app is in the way", "No backups are made until this is solved")
+}
+
+func TestStartCommand(t *testing.T) {
+	m := newMachine(t)
+	c := &call{Program: m.program, options: options{dataDir: "/data"}}
+	program, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := c.startCommand(), quoted(program)+" install --data-dir /data"; got != want {
+		t.Errorf("in the app: %s, want %s", got, want)
+	}
+	m.job.fails = map[string]error{"check": errors.New("not in the app")}
+	if got, want := c.startCommand(), "rootcellar run --data-dir /data"; got != want {
+		t.Errorf("elsewhere: %s, want %s", got, want)
+	}
+}
+
+func TestHelpOfInstall(t *testing.T) {
+	if !strings.Contains(usage(), "Run in the background, "+afterRestart+".") {
+		t.Error(usage())
+	}
 }
