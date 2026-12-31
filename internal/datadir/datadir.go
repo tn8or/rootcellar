@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/tn8or/rootcellar/internal/atomicfile"
+	"github.com/tn8or/rootcellar/internal/paths"
 )
 
 // Dir is the data folder.
@@ -162,10 +163,21 @@ func (l *Lock) Dir() (Dir, error) {
 // Lock takes the lock. command is what others are told. The error is a *HeldError if
 // another copy has it.
 func (d Dir) Lock(command string) (*Lock, error) {
-	f, err := d.openLock()
+	root, err := os.OpenRoot(string(d))
 	if err != nil {
 		return nil, err
 	}
+	defer root.Close()
+	f, err := openLock(root, "")
+	if err != nil {
+		return nil, err
+	}
+	return takeLock(f, command)
+}
+
+// takeLock locks f, which openLock has returned.
+func takeLock(f *os.File, command string) (*Lock, error) {
+	var err error
 	// Holder has the lock for a moment, which must not stop anybody.
 	for range 10 {
 		if err = lockFile(f); !errors.Is(err, errLocked) {
@@ -188,17 +200,14 @@ func (d Dir) Lock(command string) (*Lock, error) {
 	return &Lock{f: f, command: command}, nil
 }
 
-// openLock opens the file for the lock, or makes it. On Windows, SYSTEM does this in the
-// folder of a person, who must not be able to send it to another file with a link.
-func (d Dir) openLock() (*os.File, error) {
-	open := func() (*os.File, error) { return os.OpenFile(d.path(lockName), os.O_RDWR, 0) }
+// openLock opens the file for the lock in the folder root, or makes it. On Windows, SYSTEM
+// does this in the folder of a person, who must not be able to send it to another file with
+// a link. If only is not "", the file must be in the folder with that path.
+func openLock(root *os.Root, only string) (*os.File, error) {
+	place := filepath.Join(root.Name(), lockName)
+	open := func() (*os.File, error) { return os.OpenFile(place, os.O_RDWR, 0) }
 	f, err := open()
 	if errors.Is(err, fs.ErrNotExist) {
-		var root *os.Root
-		if root, err = os.OpenRoot(string(d)); err != nil {
-			return nil, err
-		}
-		defer root.Close()
 		made, makeErr := root.OpenFile(lockName, os.O_RDWR|os.O_CREATE, 0o600)
 		if makeErr != nil {
 			return nil, makeErr
@@ -210,8 +219,14 @@ func (d Dir) openLock() (*os.File, error) {
 		return nil, err
 	}
 	path, err := realPath(f)
-	if err == nil && !strings.EqualFold(filepath.Base(path), lockName) {
-		err = fmt.Errorf("%s is a link to %s. Delete the link", d.path(lockName), path)
+	switch {
+	case err != nil:
+	case !strings.EqualFold(filepath.Base(path), lockName):
+		err = fmt.Errorf("%s is a link to %s. Delete the link", place, path)
+	case only != "" && !paths.Same(filepath.Dir(path), only):
+		err = fmt.Errorf("the background job does not use the data folder, as %s now leads to %s: %w", only, filepath.Dir(path), errNotApproved)
+	default:
+		err = paths.OneName(f)
 	}
 	if err != nil {
 		f.Close()

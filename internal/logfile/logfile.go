@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"sync"
+
+	"github.com/tn8or/rootcellar/internal/paths"
 )
 
 // followLinks is whether the log may be a link. On Windows, the program can have more
@@ -52,16 +54,30 @@ type file struct {
 // program holds it open on Windows, writing goes on in it, past max, and the next
 // write tries again.
 func Open(path string, max int64) (io.WriteCloser, error) {
-	l := &file{in: linked(filepath.Dir(path)), name: filepath.Base(path), max: max}
-	if !followLinks {
-		root, err := os.OpenRoot(filepath.Dir(path))
-		if err != nil {
-			return nil, err
-		}
-		l.in = root
+	if followLinks {
+		return openIn(linked(filepath.Dir(path)), filepath.Base(path), max)
 	}
+	root, err := os.OpenRoot(filepath.Dir(path))
+	if err != nil {
+		return nil, err
+	}
+	return openIn(root, filepath.Base(path), max)
+}
+
+// OpenIn is Open for the file name in an open folder. It does not follow links. The folder
+// may be closed after it.
+func OpenIn(root *os.Root, name string, max int64) (io.WriteCloser, error) {
+	own, err := root.OpenRoot(".")
+	if err != nil {
+		return nil, err
+	}
+	return openIn(own, name, max)
+}
+
+func openIn(in folder, name string, max int64) (io.WriteCloser, error) {
+	l := &file{in: in, name: name, max: max}
 	if err := l.open(); err != nil {
-		l.in.Close()
+		in.Close()
 		return nil, err
 	}
 	return l, nil
@@ -72,7 +88,11 @@ func (l *file) open() error {
 	if err != nil {
 		return err
 	}
-	info, err := f.Stat()
+	err = paths.OneName(f)
+	var info os.FileInfo
+	if err == nil {
+		info, err = f.Stat()
+	}
 	if err != nil {
 		f.Close()
 		return err

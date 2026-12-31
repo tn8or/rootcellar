@@ -89,7 +89,8 @@ func checkPrivate(path string, empty bool) error {
 			case err == nil, name != path && errors.Is(err, fs.ErrNotExist): // a running copy may have removed it
 				return nil
 			case name == path:
-				return fmt.Errorf("%w. So its files may not be what they were. Rename the folder, and run \"rootcellar setup\" to get a new one that is safe. "+
+				return fmt.Errorf("%w. So its files may not be what they were. If somebody else made it, it is that person's setup. Leave it, and use --data-dir with a folder of your own. "+
+					"Otherwise, if Rootcellar runs in the background, let an administrator run \"rootcellar uninstall\" first. Then rename the folder, and run \"rootcellar setup\" to get a new one that is safe. "+
 					"If you had made a config.yaml, open the old and the new one in a text editor and copy the text over. "+
 					"If the old folder was already in use, run \"rootcellar setup --join\" with your recovery code after that", err)
 			}
@@ -117,11 +118,24 @@ func isTrusted(sid, user *windows.SID) bool {
 	return sid.Equals(user) || sid.IsWellKnown(windows.WinLocalSystemSid) || sid.IsWellKnown(windows.WinBuiltinAdministratorsSid)
 }
 
-func checkOwner(path string, user *windows.SID) error {
-	sd, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION)
+// securityOf returns who owns path, and who has access to it.
+func securityOf(path string) (*windows.SECURITY_DESCRIPTOR, error) {
+	sd, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
 	if err != nil {
-		return &os.PathError{Op: "read the owner of", Path: path, Err: err}
+		return nil, &os.PathError{Op: "read the access list of", Path: path, Err: err}
 	}
+	return sd, nil
+}
+
+func checkOwner(path string, user *windows.SID) error {
+	sd, err := securityOf(path)
+	if err != nil {
+		return err
+	}
+	return checkOwnerIn(sd, path, user)
+}
+
+func checkOwnerIn(sd *windows.SECURITY_DESCRIPTOR, path string, user *windows.SID) error {
 	owner, _, err := sd.Owner()
 	if err != nil {
 		return &os.PathError{Op: "read the owner of", Path: path, Err: err}
@@ -142,13 +156,24 @@ const fileDeleteChild = 0x40
 // checkAccess refuses a file or folder that has another owner, or that others than
 // those we trust can change.
 func checkAccess(path string, user *windows.SID) error {
-	if err := checkOwner(path, user); err != nil {
+	sd, err := securityOf(path)
+	if err != nil {
 		return err
 	}
-	sd, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
-	if err != nil {
-		return &os.PathError{Op: "read the access list of", Path: path, Err: err}
+	return checkAccessIn(sd, path, user)
+}
+
+func checkAccessIn(sd *windows.SECURITY_DESCRIPTOR, path string, user *windows.SID) error {
+	if err := checkOwnerIn(sd, path, user); err != nil {
+		return err
 	}
+	// An entry that is only for new files in a folder counts too.
+	return checkRights(sd, path, writeRights, true, func(sid *windows.SID) bool { return isTrusted(sid, user) })
+}
+
+// checkRights refuses path if somebody who is not trusted has one of rights. below also
+// counts the entries that are only for what is made in a folder.
+func checkRights(sd *windows.SECURITY_DESCRIPTOR, path string, rights windows.ACCESS_MASK, below bool, trusted func(*windows.SID) bool) error {
 	loose := fmt.Errorf("other users can change %s", path)
 	dacl, _, err := sd.DACL()
 	if errors.Is(err, windows.ERROR_OBJECT_NOT_FOUND) || err == nil && dacl == nil {
@@ -161,6 +186,9 @@ func checkAccess(path string, user *windows.SID) error {
 		if err := windows.GetAce(dacl, i, &ace); err != nil {
 			return &os.PathError{Op: "read the access list of", Path: path, Err: err}
 		}
+		if !below && ace.Header.AceFlags&windows.INHERIT_ONLY_ACE != 0 {
+			continue
+		}
 		switch ace.Header.AceType {
 		case windows.ACCESS_DENIED_ACE_TYPE:
 			continue
@@ -168,15 +196,43 @@ func checkAccess(path string, user *windows.SID) error {
 		default:
 			return loose // a rare kind, which may allow anything
 		}
-		if ace.Mask&writeRights == 0 {
+		if ace.Mask&rights == 0 {
 			continue
 		}
 		// The entries for creators and owners are about people who are checked here
-		// as well. One that is only for new files in a folder counts too.
+		// as well.
 		sid := (*windows.SID)(unsafe.Pointer(&ace.SidStart))
-		if !isTrusted(sid, user) && !sid.IsWellKnown(windows.WinCreatorOwnerSid) && !sid.IsWellKnown(windows.WinCreatorOwnerRightsSid) {
+		if !trusted(sid) && !sid.IsWellKnown(windows.WinCreatorOwnerSid) && !sid.IsWellKnown(windows.WinCreatorOwnerRightsSid) {
 			return loose
 		}
+	}
+	return nil
+}
+
+// checkOwned refuses the open folder f of an approved setup if it now belongs to somebody
+// else, or if others than the person who made it, administrators and SYSTEM can change it.
+func checkOwned(f *os.File, a Approval) error {
+	sd, err := windows.GetSecurityInfo(windows.Handle(f.Fd()), windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
+	if err != nil {
+		return &os.PathError{Op: "read the access list of", Path: a.Folder, Err: err}
+	}
+	person, err := windows.CreateWellKnownSid(windows.WinLocalSystemSid) // when nobody else is known
+	if a.Person != "" {
+		person, err = windows.StringToSid(a.Person)
+	}
+	if err != nil {
+		return err
+	}
+	if err := checkAccessIn(sd, a.Folder, person); err != nil {
+		return err
+	}
+	// It may belong to Administrators, and then the list tells whose it is.
+	people, err := peopleIn(sd, a.Folder)
+	if err != nil {
+		return err
+	}
+	if a.Person != "" && len(people) == 1 && !people[0].Equals(person) {
+		return fmt.Errorf("%s is now the setup of another person", a.Folder)
 	}
 	return nil
 }
@@ -231,10 +287,14 @@ func (d Dir) Person() (account.Person, error) {
 // peopleOf returns the owner of path if that is a person, and otherwise all the people
 // in its access list.
 func peopleOf(path string) ([]*windows.SID, error) {
-	sd, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
+	sd, err := securityOf(path)
 	if err != nil {
-		return nil, &os.PathError{Op: "read the access list of", Path: path, Err: err}
+		return nil, err
 	}
+	return peopleIn(sd, path)
+}
+
+func peopleIn(sd *windows.SECURITY_DESCRIPTOR, path string) ([]*windows.SID, error) {
 	owner, _, err := sd.Owner()
 	if err != nil {
 		return nil, &os.PathError{Op: "read the owner of", Path: path, Err: err}

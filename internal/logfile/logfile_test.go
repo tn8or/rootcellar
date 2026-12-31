@@ -3,6 +3,7 @@
 package logfile
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -147,4 +148,45 @@ func read(t *testing.T, path string) string {
 		t.Fatal(err)
 	}
 	return string(b)
+}
+
+// Whoever can change the folder could otherwise have the log written to another file.
+func TestLogHasOneName(t *testing.T) {
+	dir := t.TempDir()
+	other, path := filepath.Join(dir, "other"), filepath.Join(dir, "service.log")
+	if err := errors.Join(os.WriteFile(other, []byte("theirs"), 0o600), os.Link(other, path)); err != nil {
+		t.Fatal(err)
+	}
+	if w, err := Open(path, 100); err == nil {
+		w.Close()
+		t.Error("opened")
+	}
+	if got := read(t, other); got != "theirs" {
+		t.Errorf("the other file has %q", got)
+	}
+}
+
+func TestOpenIn(t *testing.T) {
+	dir := t.TempDir()
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, err := OpenIn(root, "service.log", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root.Close()
+	for _, line := range []string{"line 1\n", "line 2\n"} {
+		if _, err := w.Write([]byte(line)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "service.log")
+	if old, now := read(t, path+".old"), read(t, path); old != "line 1\n" || now != "line 2\n" {
+		t.Errorf("got %q and %q", old, now)
+	}
 }

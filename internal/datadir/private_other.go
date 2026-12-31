@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"syscall"
 
 	"github.com/tn8or/rootcellar/internal/account"
@@ -36,7 +37,23 @@ func checkPrivate(path string, empty bool) error {
 // Elsewhere it is the one who runs the program.
 func (d Dir) Person() (account.Person, error) { return account.Current() }
 
-func realPath(f *os.File) (string, error) { return f.Name(), nil }
+// realPath returns the path of an open file without links in its folders. Whether the file
+// itself is one only matters on Windows.
+func realPath(f *os.File) (string, error) {
+	name, err := filepath.Abs(f.Name())
+	if err != nil {
+		return "", err
+	}
+	if info, err := f.Stat(); err != nil {
+		return "", err
+	} else if info.IsDir() {
+		return filepath.EvalSymlinks(name)
+	}
+	dir, err := filepath.EvalSymlinks(filepath.Dir(name))
+	return filepath.Join(dir, filepath.Base(name)), err
+}
+
+func checkOwned(f *os.File, _ Approval) error { return checkPrivate(f.Name(), false) }
 
 func lockFile(f *os.File) error {
 	err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
