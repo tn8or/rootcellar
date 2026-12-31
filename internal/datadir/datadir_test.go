@@ -87,7 +87,7 @@ func TestLock(t *testing.T) {
 	if err := lock.UseConfig(config); err != nil {
 		t.Fatal(err)
 	}
-	if h, ok := d.Holder(); !ok || h != (HeldError{"setup", config, ""}) {
+	if h, ok := d.Holder(); !ok || h != (HeldError{Command: "setup", Config: config}) {
 		t.Errorf("held by %+v", h)
 	}
 	if _, err := d.Lock("run"); !errors.As(err, &held) || held.Config != config {
@@ -183,8 +183,8 @@ func TestHolderTellsAboutTheRepository(t *testing.T) {
 		want HeldError
 	}{
 		{func() error { return lock.UseConfig("abc") }, HeldError{Command: "run", Config: "abc"}},
-		{func() error { return lock.ReportRepository("offline") }, HeldError{"run", "abc", "offline"}},
-		{func() error { return lock.ReportRepository(RepositoryOpened) }, HeldError{"run", "abc", "opened"}},
+		{func() error { return lock.ReportRepository("offline", true) }, HeldError{"run", "abc", "offline", true}},
+		{func() error { return lock.ReportRepository(RepositoryOpened, false) }, HeldError{"run", "abc", "opened", false}},
 	} {
 		if err := step.do(); err != nil {
 			t.Fatal(err)

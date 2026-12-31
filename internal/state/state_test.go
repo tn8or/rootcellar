@@ -60,7 +60,7 @@ func TestSaveAndLoad(t *testing.T) {
 		}},
 		LastForget: at, LastPrune: at.Add(1), LastTrial: at.Add(2), LastCheck: at.Add(4),
 		Prune:         Operation{LastAttempt: at, Failures: Failures{Count: 1, Problems: []string{"repository"}}},
-		CleanupPaused: true, Reported: []string{"trial"}, TargetDown: true, TargetFull: []string{"prune"}, LocalDiskFull: true,
+		CleanupPaused: true, Reported: []string{"trial"}, TargetDown: true, TargetFull: []string{"prune"}, LocalDiskFull: true, NoFullAccess: true,
 		Running: time.Hour, PruneWaitFrom: at.Add(6), CheckedAll: at.Add(7), MailError: MailError{At: at, Text: "no such host"},
 		Problems: map[string]Problem{"target": {
 			Since: at, MailedAt: at.Add(3), Kind: "offline", Mailed: []string{"unknown", "offline"}, Text: "refused",

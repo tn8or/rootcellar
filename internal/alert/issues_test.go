@@ -84,6 +84,17 @@ func TestIssuesUpkeepAndFiles(t *testing.T) {
 	b.wantIssues(`|this computer can no longer open the backups`)
 }
 
+func TestIssueAboutAccess(t *testing.T) {
+	b := newBench(t)
+	b.fail(engine.AccessProblem, restic.NoFullAccess)
+	issues := b.wantIssues("|macOS does not let Rootcellar read all files")
+	const todo = `Open System Settings, Privacy & Security, Full Disk Access, and turn on Rootcellar. Then run "rootcellar stop" and "rootcellar start".`
+	// It is looked at before each backup, so a backup that runs does not make it doubtful.
+	if issues[0].Todo != todo || issues[0].Retried {
+		t.Errorf("issue %+v", issues[0])
+	}
+}
+
 // Someone whose setup was made by another person has no code, and must get it from them.
 func TestAdviceAboutRecoveryCode(t *testing.T) {
 	advice := Advice(&restic.Error{Kind: restic.WrongPassword})

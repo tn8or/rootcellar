@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"path/filepath"
@@ -16,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tn8or/rootcellar/internal/access"
 	"github.com/tn8or/rootcellar/internal/alert"
 	"github.com/tn8or/rootcellar/internal/config"
 	"github.com/tn8or/rootcellar/internal/datadir"
@@ -33,6 +35,8 @@ type fakeManager struct {
 	status  service.Status
 	broken  bool
 	found   string           // what a started job says about the backups; "" for opened
+	silent  bool             // a started job tells nothing about the backups or its access
+	refused int              // how many of the next jobs say that macOS refuses them access
 	onNote  func(string)     // called for each thing that is done
 	other   string           // another copy of the app, which Install finds
 	fails   map[string]error // by the name of the method, in lower case
@@ -120,9 +124,14 @@ func (m *fakeManager) takeLock(command string, current bool) {
 	if found == "" {
 		found = datadir.RepositoryOpened
 	}
-	if err := errors.Join(lock.UseConfig(version), lock.ReportRepository(found)); err != nil {
+	err = lock.UseConfig(version)
+	if !m.silent {
+		err = errors.Join(err, lock.ReportRepository(found, m.refused > 0))
+	}
+	if err != nil {
 		m.t.Fatal(err)
 	}
+	m.refused--
 	m.running = lock
 	m.t.Cleanup(m.release)
 }
@@ -142,6 +151,7 @@ type machine struct {
 	job         *fakeManager
 	out, errOut bytes.Buffer
 	waited      time.Duration
+	settings    int // how often the page in System Settings was opened
 	program     Program
 }
 
@@ -170,6 +180,7 @@ func newMachine(t *testing.T) *machine {
 			passed <- time.Time{}
 			return passed
 		},
+		openAccessSettings: func(context.Context) error { m.settings++; return nil },
 	}
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
 	return m
@@ -316,7 +327,7 @@ func TestInstallWaitsForTheJob(t *testing.T) {
 		case 5:
 			err = errors.Join(err, lock.UseConfig(cfg.Fingerprint()))
 		case 7:
-			err = errors.Join(err, lock.ReportRepository(datadir.RepositoryOpened))
+			err = errors.Join(err, lock.ReportRepository(datadir.RepositoryOpened, false))
 		}
 		if err != nil {
 			t.Fatal(err)
@@ -737,5 +748,167 @@ func TestRunTellsWhetherTheBackupsOpen(t *testing.T) {
 				t.Errorf("errors %q", &m.errOut)
 			}
 		})
+	}
+}
+
+var installedAnew = []string{"check", "install while install has the lock", "start"}
+
+func TestInstallAsksForAccess(t *testing.T) {
+	const (
+		app       = "/Applications/Rootcellar.app"
+		notBacked = "Mail, Messages and Safari"
+		page      = "System Settings, Privacy & Security, Full Disk Access"
+	)
+	again := append(slices.Clone(installedAnew), "stop while run has the lock", "start")
+	for name, tc := range map[string]struct {
+		refused  int // as in fakeManager
+		found    string
+		typed    string
+		did      []string
+		settings int
+		says     []string
+		not      []string
+	}{
+		"it has it": {0, "", "", installedAnew, 0, nil, []string{"Full Disk Access"}},
+		"turned on": {1, "", "\n", again, 1,
+			[]string{"now runs in the background", notBacked, page, app, "Press Enter", "now has Full Disk Access"}, []string{"still"}},
+		"not turned on": {2, "", "\n", again, 1,
+			[]string{"now runs in the background", page, "still does not have Full Disk Access", notBacked, `"rootcellar stop" and "rootcellar start"`}, []string{"now has"}},
+		"nobody answers": {1, "", "", installedAnew, 1,
+			[]string{"now runs in the background", page, "does not have Full Disk Access", `"rootcellar stop" and "rootcellar start"`}, []string{"now has"}},
+		"offline": {1, restic.Offline.String(), "\n", again, 1,
+			[]string{"has not opened the backups yet", page, "now has Full Disk Access"}, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := newMachine(t)
+			m.program.In = strings.NewReader(tc.typed)
+			m.job.refused, m.job.found, m.job.status.App = tc.refused, tc.found, app
+			m.want(0, "install", tc.did, tc.says...)
+			said := m.out.String()
+			for _, text := range tc.not {
+				if strings.Contains(said, text) {
+					t.Errorf("says %q:\n%s", text, said)
+				}
+			}
+			if m.settings != tc.settings || !m.job.status.Running {
+				t.Errorf("opened the settings %d times, running %v", m.settings, m.job.status.Running)
+			}
+		})
+	}
+}
+
+// After the answer, a job that does not start must not look like one that has the access.
+func TestInstallCannotRestartForAccess(t *testing.T) {
+	for name, tc := range map[string]struct {
+		breaks func(m *machine)
+		did    []string
+		says   string
+	}{
+		"start fails": {func(m *machine) { m.job.fails = map[string]error{"start": errors.New("macOS says no")} },
+			[]string{"stop while run has the lock", "start"}, "macOS says no"},
+		"it does not run": {func(m *machine) { m.job.broken = true },
+			[]string{"stop while run has the lock", "start"}, "did not start within"},
+		"stop fails": {func(m *machine) { m.job.fails = map[string]error{"stop": errors.New("it does not stop")} },
+			[]string{"stop while run has the lock", "start while run has the lock"}, "it does not stop"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := newMachine(t)
+			m.program.In = strings.NewReader("\n")
+			m.job.refused = 1
+			m.program.openAccessSettings = func(context.Context) error {
+				tc.breaks(m)
+				if name == "stop fails" {
+					m.job.broken = true // the one that did not stop has the lock
+				}
+				return errors.New("no System Settings")
+			}
+			m.want(1, "install", append(slices.Clone(installedAnew), tc.did...), tc.says)
+			if strings.Contains(m.out.String(), "now has Full Disk Access") {
+				t.Errorf("said:\n%s", &m.out)
+			}
+		})
+	}
+}
+
+// A job that is slow to look has not said no.
+func TestInstallGetsNoAnswerAboutAccess(t *testing.T) {
+	m := newMachine(t)
+	m.program.In = strings.NewReader("\n")
+	m.job.refused = 1
+	m.program.openAccessSettings = func(context.Context) error { m.job.silent = true; return nil }
+	m.want(0, "install", append(slices.Clone(installedAnew), "stop while run has the lock", "start"),
+		"has not told yet if it has the access", "rootcellar status --data-dir ")
+	if strings.Contains(m.out.String(), "now has Full Disk Access") {
+		t.Errorf("said:\n%s", &m.out)
+	}
+}
+
+// Ctrl-C at the question leaves a job that runs.
+func TestInstallIsInterruptedAtTheQuestion(t *testing.T) {
+	m := newMachine(t)
+	m.job.refused = 1
+	reader, writer := io.Pipe() // nobody types anything
+	defer writer.Close()
+	m.program.In = reader
+	ctx, cancel := context.WithCancel(t.Context())
+	m.program.openAccessSettings = func(context.Context) error { cancel(); return nil }
+	if code := m.run(ctx, "install"); code != 1 || !m.job.status.Running || !slices.Equal(m.job.did, installedAnew) {
+		t.Errorf("exit code %d, running %v, did %q", code, m.job.status.Running, m.job.did)
+	}
+}
+
+// The copy that runs tells install about the access together with the backups, and status
+// shows it. The probe is a folder that nobody may read, as a test cannot turn the access off.
+func TestRunTellsAboutTheAccess(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake restic is a shell script")
+	}
+	m := newMachine(t)
+	home, was := filepath.Dir(m.folder), access.Probes
+	t.Setenv("HOME", home)
+	access.Probes = []string{"docs/Mail"}
+	t.Cleanup(func() { access.Probes = was })
+	mail := filepath.Join(m.folder, "Mail")
+	if err := os.Mkdir(mail, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(mail, 0o700) })
+	if _, err := os.ReadDir(mail); err == nil {
+		t.Skip("root can read it")
+	}
+	bin := filepath.Join(t.TempDir(), "restic")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\nexit 1\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	m.program.Restic = func(context.Context, string) (string, error) { return bin, nil }
+
+	const problem = "macOS does not let Rootcellar read all files"
+	run := func(want bool) {
+		t.Helper()
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan int)
+		go func() { done <- m.run(ctx, "run") }()
+		var holder datadir.HeldError
+		saved := false
+		for end := time.Now().Add(20 * time.Second); (holder.Repository == "" || !saved) && time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+			holder, _ = m.dir.Holder()
+			st, err := state.Load(m.dir.State())
+			saved = err == nil && st.NoFullAccess == want
+		}
+		cancel()
+		if code := <-done; code != 0 || holder.Repository == "" || holder.NoFullAccess != want || !saved {
+			t.Errorf("exit code %d, holder %+v, want %v, saved %v", code, holder, want, saved)
+		}
+	}
+	run(true)
+	m.want(0, "status", nil, problem, mail,
+		`What to do: Open System Settings, Privacy & Security, Full Disk Access, and turn on Rootcellar. Then run "rootcellar stop" and "rootcellar start".`)
+	if err := os.Chmod(mail, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	run(false)
+	m.want(0, "status", nil)
+	if strings.Contains(m.out.String(), problem) {
+		t.Errorf("said:\n%s", &m.out)
 	}
 }

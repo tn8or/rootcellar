@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tn8or/rootcellar/internal/access"
 	"github.com/tn8or/rootcellar/internal/datadir"
 	"github.com/tn8or/rootcellar/internal/logfile"
 	"github.com/tn8or/rootcellar/internal/paths"
@@ -87,28 +88,28 @@ func (c *call) install() error {
 		start = context.WithoutCancel(start)
 	}
 	if err := c.Service.Start(start); err != nil {
-		return fmt.Errorf("Rootcellar was installed, but did not start: %w. No backups are made until this is solved", err)
+		return cannotStart(err)
 	}
-	repository, runs := c.started(s.version)
+	opened := func(j datadir.HeldError) bool { return j.Repository == datadir.RepositoryOpened }
+	now, runs := c.started(s.version, opened)
 	about := fmt.Sprintf("The installed program is\n\n  %s\n\n", installed.Program)
 	if installed.Other != "" {
 		about += fmt.Sprintf("There is another copy of the app, which this background job does not use:\n\n  %s\n\n", installed.Other)
 	}
 	about += "See how it goes with\n\n  " + c.command("status")
 	switch {
-	case repository == datadir.RepositoryOpened:
+	case opened(now):
 		c.say("\nRootcellar now runs in the background, %s. %s", afterRestart, about)
-		return nil
+		return c.fullAccess(s.version, now)
 	case c.ctx.Err() != nil:
 		return c.ctx.Err()
 	case !runs:
-		c.sayLog()
-		return fmt.Errorf("Rootcellar was installed, but did not start within %s. No backups are made until this is solved. The log %s may tell why", duration(startTimeout), c.dir.Log())
+		return c.notStarted()
 	}
 	c.say("\nRootcellar is installed and runs in the background, %s,\nbut has not opened the backups yet. It keeps trying. %s", afterRestart, about)
 	c.sayLog()
-	if repository == restic.Offline.String() {
-		return nil // the connection may be back later
+	if now.Repository == restic.Offline.String() { // the connection may be back later
+		return c.fullAccess(s.version, now)
 	}
 	return fmt.Errorf("Rootcellar cannot open the backups. No backups are made until this is solved. The log %s may tell why", c.dir.Log())
 }
@@ -142,9 +143,19 @@ func (c *call) startAgain(ran bool, err error) error {
 	return err
 }
 
-// started waits until the job, which runs with this configuration, has opened the
-// backups. It returns what the job last said about that, and whether it runs.
-func (c *call) started(version string) (repository string, runs bool) {
+func cannotStart(err error) error {
+	return fmt.Errorf("Rootcellar was installed, but did not start: %w. No backups are made until this is solved", err)
+}
+
+// notStarted shows the log, and returns the error for a job that does not run in time.
+func (c *call) notStarted() error {
+	c.sayLog()
+	return fmt.Errorf("Rootcellar was installed, but did not start within %s. No backups are made until this is solved. The log %s may tell why", duration(startTimeout), c.dir.Log())
+}
+
+// started waits until the job, which runs with this configuration, has told enough. It
+// returns what the job last told, and whether it runs.
+func (c *call) started(version string, enough func(datadir.HeldError) bool) (job datadir.HeldError, runs bool) {
 	after := c.after
 	if after == nil {
 		after = time.After
@@ -153,19 +164,83 @@ func (c *call) started(version string) (repository string, runs bool) {
 		holder, held := c.dir.Holder()
 		runs = held && holder.Command == "run" && holder.Config == version
 		if runs {
-			repository = holder.Repository
+			job = holder
 		} else {
-			repository = ""
+			job = datadir.HeldError{}
 		}
-		if repository == datadir.RepositoryOpened || waited >= startTimeout {
-			return repository, runs
+		if enough(job) || waited >= startTimeout {
+			return job, runs
 		}
 		select {
 		case <-c.ctx.Done():
-			return repository, runs
+			return job, runs
 		case <-after(startPoll):
 		}
 	}
+}
+
+// fullAccess helps a person to turn on Full Disk Access if the job says that it does not
+// have it, and starts the job again, as macOS gives nothing to a program that runs. What
+// this copy may read does not matter, as it has the access of the terminal.
+func (c *call) fullAccess(version string, now datadir.HeldError) error {
+	if !now.NoFullAccess {
+		return nil
+	}
+	c.say(`
+macOS keeps some files from Rootcellar, such as those of Mail, Messages and Safari, so
+they are not backed up. All other files are.
+
+To back them up too, open this page, if it does not open by itself:
+
+  System Settings, Privacy & Security, Full Disk Access
+
+Turn on Rootcellar there.`)
+	if job, _, err := c.job(); err == nil && job.App != "" {
+		c.say("If it is not in the list, click + and choose\n\n  %s", job.App)
+	}
+	c.say("")
+	open := c.openAccessSettings
+	if open == nil {
+		open = access.OpenSettings
+	}
+	_ = open(c.ctx) // if it fails, the text still tells the way
+	later := func(does string) {
+		c.say(`
+Rootcellar %s Full Disk Access, so some files are not backed up,
+such as those of Mail, Messages and Safari. All other files are. When you have turned
+it on, run "rootcellar stop" and "rootcellar start". See if it worked with
+
+  %s`, does, c.command("status"))
+	}
+	_, err := c.person.ask(c.ctx, "Press Enter when it is on, or to go on without it: ")
+	if errors.Is(err, errNoAnswer) { // nobody is there
+		c.say("")
+		later("does not have")
+		return nil
+	} else if err != nil {
+		return err
+	}
+	c.say("\nStarting Rootcellar again...")
+	if err := c.Service.Stop(c.ctx); err != nil {
+		return c.startAgain(true, err)
+	}
+	if err := c.Service.Start(context.WithoutCancel(c.ctx)); err != nil {
+		return cannotStart(err)
+	}
+	now, runs := c.started(version, func(j datadir.HeldError) bool { return j.Repository != "" })
+	switch {
+	case c.ctx.Err() != nil:
+		return c.ctx.Err()
+	case !runs:
+		return c.notStarted()
+	case now.Repository == "":
+		c.say("\nRootcellar runs again, but has not told yet if it has the access. See it with\n\n  %s", c.command("status"))
+	case now.NoFullAccess:
+		later("still does not have")
+	default:
+		c.say("\nRootcellar now has Full Disk Access, and backs up those files too.")
+	}
+	return nil
 }
 
 // sayLog shows the end of the log of the job.

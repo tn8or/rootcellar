@@ -63,6 +63,10 @@ rootcellar start
 rootcellar uninstall   # no longer runs in the background
 ```
 
+macOS keeps some files from all programs, such as those of Mail, Messages and Safari, until you give a program Full Disk Access. If Rootcellar needs it for the folders you back up, `install` opens the page in System Settings: Privacy & Security, Full Disk Access. Turn on Rootcellar there, and press Enter in Terminal. If Rootcellar is not in the list, click + and choose the installed app. `install` then starts Rootcellar again, as macOS gives the access only to a program that starts, and tells if it worked.
+
+Without the access, all other files are still backed up, and `status` and a mail tell that some are not. To turn it on later, do the same in System Settings, and run `rootcellar stop` and `rootcellar start`.
+
 To update, download the new app and run `install` from it. There is one background job for each user, so to change to a setup in another data folder, run `uninstall` first. `uninstall` keeps the app, the setup and the backups. When you no longer need the app, move it to the Trash. If you used `--data-dir` for the setup, add it to all these commands.
 
 ### Faster backups on Windows

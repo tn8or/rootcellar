@@ -34,6 +34,7 @@ type machine struct {
 	mailWorks func() bool
 	backup    func(ctx context.Context, folder string) error
 	upkeep    func(name string) error
+	access    func() (path string, refused bool)
 }
 
 func TestMain(m *testing.M) {
@@ -58,6 +59,7 @@ func simulate(t *testing.T, test func(t *testing.T, m *machine)) {
 			mailWorks: func() bool { return true },
 			backup:    func(context.Context, string) error { return nil },
 			upkeep:    func(string) error { return nil },
+			access:    func() (string, bool) { return "", false },
 		})
 	})
 }
@@ -86,7 +88,7 @@ func (m *machine) start() *engine.Engine {
 		Folders: m.folders, Mail: m, Now: time.Now, Host: "laptop",
 	}
 	return &engine.Engine{
-		Cfg: &config.Config{Folders: m.folders}, State: m.state, StatePath: m.path, Repo: machineRepo{m}, Now: time.Now,
+		Cfg: &config.Config{Folders: m.folders}, State: m.state, StatePath: m.path, Repo: machineRepo{m}, Now: time.Now, Access: m.access,
 		Report: a.Report, AfterTick: func(ctx context.Context) { a.Flush(ctx) },
 	}
 }
@@ -601,5 +603,55 @@ func TestLongOutage(t *testing.T) {
 		m.on(15 * day)
 		// Those that were held back share one. The last one is overdue much later.
 		m.want("2 folders have not been backed up for too long", `the folder "/weekly" has not been backed up for too long`)
+	})
+}
+
+// The mail about Full Disk Access does not wait for a backup that takes days, and does not
+// hide that a folder is not backed up.
+func TestFullDiskAccess(t *testing.T) {
+	const title = "macOS does not let Rootcellar read all files"
+	simulate(t, func(t *testing.T, m *machine) {
+		refused, backups := true, 0
+		m.access = func() (string, bool) { return "/Users/me/Library/Mail", refused }
+		m.backup = func(ctx context.Context, _ string) error {
+			backups++
+			if backups > 1 {
+				return nil
+			}
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(2 * day):
+				return nil
+			}
+		}
+		m.on(5 * time.Minute)
+		if len(m.mails) == 1 {
+			body := m.mails[0].body
+			for _, text := range []string{"All other files are still backed up", "Mail, Messages and Safari",
+				"Full Disk Access, and turn on Rootcellar", `"rootcellar stop" and "rootcellar start"`, "/Users/me/Library/Mail"} {
+				if !strings.Contains(body, text) {
+					t.Errorf("no %q in\n%s", text, body)
+				}
+			}
+		}
+		m.want(title)
+		m.on(9 * day)
+		m.want()
+		if backups < 40 {
+			t.Errorf("%d backups", backups)
+		}
+		refused = false
+		m.on(5 * time.Minute)
+		m.want("solved: " + title)
+		m.on(day)
+		m.want()
+
+		refused = true
+		m.on(5 * time.Minute)
+		m.want(title)
+		m.backup = func(context.Context, string) error { return &restic.Error{Kind: restic.Unknown, Message: "no"} }
+		m.on(4 * day)
+		m.want(`the folder "` + folderA + `" has not been backed up for too long`)
 	})
 }

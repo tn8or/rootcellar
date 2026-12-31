@@ -14,7 +14,7 @@ A Go service runs everything and calls restic.
 
 | Part | Job | macOS | Windows |
 | --- | --- | --- | --- |
-| Background service | Schedule, backup, cleanup, mail | LaunchAgent for the user, with Full Disk Access | Windows service with administrator rights, so VSS can read open files |
+| Background service | Schedule, backup, cleanup, mail | LaunchAgent for the user, with Full Disk Access if the person gives it | Windows service with administrator rights, so VSS can read open files |
 | Tray icon | Shows status, opens the window | Menu bar | Taskbar |
 | App window (Wails) | Folders, excludes, history, restore | System WebKit | System WebView2 |
 | Secrets | Repository key, mail password | Keychain | Encrypted for the service |
@@ -25,6 +25,7 @@ A Go service runs everything and calls restic.
 - Each machine has its own sub-account and its own repository. A compromised machine cannot touch the others' backups, but identical files on two machines take up space twice.
 - The server's host key is approved during setup and then pinned.
 - On Windows, network targets are written as `\\server\share`, as the service cannot see the user's drive letters.
+- **Full Disk Access on a Mac:** without it, macOS keeps some files from Rootcellar, such as those of Mail, Messages and Safari, and all others are still backed up. The service finds out by opening the folders of these three in `~/Library`, but only those that are to be backed up. Of the exclude rules, it understands one with the full path of such a folder or of a folder above it, and not wildcards. It looks when it starts and before each backup, and the newest answer counts. Only the service can tell, as a command in Terminal has the access of Terminal. So it tells `install`, which opens the page in System Settings, waits, and starts the service again, as macOS gives the access only to a program that starts. `install` succeeds also without the access, and says what is not backed up.
 - **Changed:** the SSH private key is a file only the user (macOS) or the service (Windows) can read. On macOS, a key file that others can read is made private again.
 
 ## Backup, excludes and retention
@@ -100,6 +101,7 @@ One mail per problem, and one when it is solved. A problem that comes back is a 
 | Event | Reaction |
 | --- | --- |
 | Login rejected, host key changed, target full, a folder is missing or cannot be read, wrong password, or no repository | Mail at once. `rootcellar trust-server` approves a new host key |
+| macOS keeps files from Rootcellar, as it does not have Full Disk Access | Mail at once, with what to do. All other files are still backed up. Solved when Rootcellar can open the folders at its next start or backup |
 | Data is damaged, found by any operation or the trial restore | Mail at once with the first few lines from restic, and cleanup is paused until the user resumes it |
 | No network, a connection that was lost, or any other failure | Retry, also after a backup that a person asked for before it was due. No mail about it |
 | No successful backup of a folder for `no_success_for`, or for `every` plus that time if `every` is longer | Mail with the reason |
@@ -133,5 +135,6 @@ Mail goes through ordinary SMTP with a separate account. If it cannot be sent, o
 - [ ] Can the separate check read every machine's folder without the main account?
 - [x] Does restic work over SFTP with an SSH key from a Windows service? Yes, with our own SSH client.
 - [x] Can restic read protected folders on macOS when the service has Full Disk Access? Yes, but a program that is not signed loses the access when it is updated. See [the trial](restic-behaviour.md#in-the-background).
+- [ ] Does `install` get Full Disk Access turned on as described, on a real Mac? The Macs at GitHub have System Integrity Protection off, so they refuse nothing. The tests use a folder without read permission instead.
 - [ ] Does a program that is signed with a Developer ID keep Full Disk Access when it is updated?
 - [ ] Is Wails 3 stable enough for tray icon, window and notifications on both systems?

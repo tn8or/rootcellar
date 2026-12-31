@@ -9,6 +9,7 @@ import (
 	"log"
 	"time"
 
+	"github.com/tn8or/rootcellar/internal/access"
 	"github.com/tn8or/rootcellar/internal/alert"
 	"github.com/tn8or/rootcellar/internal/config"
 	"github.com/tn8or/rootcellar/internal/datadir"
@@ -78,7 +79,7 @@ func (c *call) runAllTheTime() error {
 	if warning := s.noMail(); warning != "" {
 		log.Print(warning)
 	}
-	if err := c.openBackups(lock, repo, s.cfg.Target); err != nil {
+	if err := c.openBackups(lock, repo, s.cfg); err != nil {
 		return err
 	}
 	if err := e.Run(c.ctx); err != nil {
@@ -92,10 +93,10 @@ func (c *call) runAllTheTime() error {
 // not answer is given up on before that.
 var openLimit = 40 * time.Second
 
-// openBackups looks whether the backups can be opened, and tells others through the
-// lock, as install waits for that. The engine runs also if they cannot, and keeps
-// trying.
-func (c *call) openBackups(lock *datadir.Lock, repo *restic.Repo, target config.Target) error {
+// openBackups looks whether the backups can be opened, and whether macOS lets this copy
+// read all files. It tells others through the lock, as install waits for that. The engine
+// runs also if the backups cannot be opened, and keeps trying.
+func (c *call) openBackups(lock *datadir.Lock, repo *restic.Repo, cfg *config.Config) error {
 	ctx, cancel := context.WithTimeout(c.ctx, openLimit)
 	defer cancel()
 	err := repo.Open(ctx)
@@ -105,7 +106,7 @@ func (c *call) openBackups(lock *datadir.Lock, repo *restic.Repo, target config.
 	result := datadir.RepositoryOpened
 	// A locked repository has been reached.
 	if err != nil && (ctx.Err() != nil || restic.KindOf(err) != restic.Locked) {
-		err = engine.BlameTarget(target, err)
+		err = engine.BlameTarget(cfg.Target, err)
 		kind := restic.KindOf(err)
 		if ctx.Err() != nil {
 			kind = restic.Offline // no answer
@@ -113,7 +114,8 @@ func (c *call) openBackups(lock *datadir.Lock, repo *restic.Repo, target config.
 		log.Printf("the backups cannot be opened yet: %v", err)
 		result = kind.String()
 	}
-	return lock.ReportRepository(result)
+	_, refused := access.Refused(cfg)
+	return lock.ReportRepository(result, refused)
 }
 
 // doRequests does what other copies of the program have asked this one for.

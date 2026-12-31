@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/tn8or/rootcellar/internal/access"
 	"github.com/tn8or/rootcellar/internal/alert"
 	"github.com/tn8or/rootcellar/internal/config"
 	"github.com/tn8or/rootcellar/internal/datadir"
@@ -279,6 +280,7 @@ func (s *session) engine(repo *restic.Repo) *engine.Engine {
 		KeepAwake: keepAwake,
 		Cfg:       s.cfg, State: s.state, StatePath: s.dir.State(), Repo: repo,
 		Now: time.Now, Report: alerter.Report,
+		Access: func() (string, bool) { return access.Refused(s.cfg) },
 		AfterTick: func(ctx context.Context) {
 			if ctx.Err() != nil {
 				return // nothing can be sent now

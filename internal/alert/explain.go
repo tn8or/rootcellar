@@ -79,7 +79,13 @@ var explanations = map[restic.Kind]explanation{
 		atOnce:   true,
 		title:    "{folder} cannot be read",
 		happened: "Rootcellar is not allowed to open the folder, so it is not backed up.",
-		todo:     "Give Rootcellar access to it. On a Mac, open System Settings, Privacy & Security, Full Disk Access, and turn it on for Rootcellar.",
+		todo:     "Give Rootcellar access to it. On a Mac, open System Settings, Privacy & Security, Full Disk Access, and turn it on for Rootcellar. Then run \"rootcellar stop\" and \"rootcellar start\".",
+	},
+	restic.NoFullAccess: {
+		atOnce:   true,
+		title:    "macOS does not let Rootcellar read all files",
+		happened: "Rootcellar does not have Full Disk Access. Without it, macOS keeps some files to itself, such as those of Mail, Messages and Safari, so they are not backed up. All other files are still backed up.",
+		todo:     `Open System Settings, Privacy & Security, Full Disk Access, and turn on Rootcellar. Then run "rootcellar stop" and "rootcellar start".`,
 	},
 	restic.WrongPassword: {
 		atOnce:   true,

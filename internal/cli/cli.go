@@ -50,6 +50,8 @@ type Program struct {
 	Hosted    bool // started by the system, not a person
 
 	after func(time.Duration) <-chan time.Time // time.After if nil; tests do not wait
+	// openAccessSettings is access.OpenSettings if nil; tests do not open anything.
+	openAccessSettings func(context.Context) error
 }
 
 // options are the flags of all commands.
