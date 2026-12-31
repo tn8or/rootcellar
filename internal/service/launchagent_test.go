@@ -275,7 +275,7 @@ func TestInstallLaunchAgent(t *testing.T) {
 		t.Fatal(err)
 	}
 	m.app = app
-	installed.Before = "" // nothing is replaced
+	installed.Version = "newer" // and nothing is replaced
 	if again, err := m.Install(t.Context(), Job{}); err != nil || again != installed {
 		t.Errorf("%+v, %v", again, err)
 	}
