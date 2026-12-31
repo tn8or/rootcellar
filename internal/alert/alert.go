@@ -65,6 +65,7 @@ type Alerter struct {
 	Mail     Mailer
 	Now      func() time.Time
 	Host     string // the name of this computer in the mails
+	MacJob   bool   // whether the problems are those of the background job on a Mac
 	AllFiles bool   // whether Issues lists every file that cannot be read
 
 	failures    int       // to send, in a row
@@ -212,12 +213,13 @@ type notice struct {
 }
 
 // dueAtOnce returns the notices about what the engine has reported and the user must
-// act on. Each kind is mailed once while a problem is open.
+// act on, some of it only when it has lasted. Each kind is mailed once while a problem is
+// open.
 func (a *Alerter) dueAtOnce(now time.Time) []notice {
 	var due []notice
 	for key, p := range a.State.Problems {
-		e := explain(key, p.Kind)
-		if !e.atOnce || slices.Contains(p.Mailed, p.Kind) {
+		e := a.explain(key, p.Kind)
+		if !e.atOnce || now.Sub(p.Since) < e.after || slices.Contains(p.Mailed, p.Kind) {
 			continue
 		}
 		order := orderAtOnce

@@ -35,7 +35,7 @@ func (a *Alerter) Issues() []Issue {
 			continue
 		}
 		p := a.State.Problems[key]
-		e := explain(key, p.Kind)
+		e := a.explain(key, p.Kind)
 		issues = append(issues, Issue{path, e.title, earliest(p.Since, now), e.todo, indent(p.Text),
 			path != "" || key == engine.TargetProblem || key == engine.LocalDiskProblem || key == engine.RepositoryProblem})
 	}

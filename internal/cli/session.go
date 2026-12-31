@@ -263,34 +263,47 @@ func hostName() string {
 }
 
 func (s *session) alerter() *alert.Alerter {
-	return &alert.Alerter{State: s.state, Cfg: s.cfg.Alert, Folders: s.cfg.Folders, Mail: s.mailer(), Now: time.Now, Host: hostName()}
+	return &alert.Alerter{MacJob: onMac && s.Hosted, State: s.state, Cfg: s.cfg.Alert, Folders: s.cfg.Folders, Mail: s.mailer(), Now: time.Now, Host: hostName()}
 }
 
 // engine returns an engine that also sends the mails.
 func (s *session) engine(repo *restic.Repo) *engine.Engine {
 	alerter := s.alerter()
-	logger := log.New(s.Err, "", log.LstdFlags)
 	var keepAwake func(bool)
 	if s.cfg.KeepAwake && s.KeepAwake != nil {
 		keepAwake = s.KeepAwake(func(err error) {
-			logger.Printf("the computer may go to sleep during a backup, as it cannot be kept awake: %v", err)
+			s.logger().Printf("the computer may go to sleep during a backup, as it cannot be kept awake: %v", err)
 		})
 	}
-	return &engine.Engine{
+	e := &engine.Engine{
 		KeepAwake: keepAwake,
 		Cfg:       s.cfg, State: s.state, StatePath: s.dir.State(), Repo: repo,
 		Now: time.Now, Report: alerter.Report,
-		Access: func() (string, bool) { return access.Refused(s.cfg) },
 		AfterTick: func(ctx context.Context) {
 			if ctx.Err() != nil {
 				return // nothing can be sent now
 			}
-			if err := alerter.Flush(ctx); err != nil {
-				logger.Print(err)
-			}
-			if err := s.state.Save(s.dir.State()); err != nil {
-				logger.Printf("the state was not saved: %v", err)
-			}
+			s.sendMail(ctx, alerter)
 		},
 	}
+	if s.Hosted { // a copy that a person has started has the access of the terminal
+		e.Access = func() (string, bool) { return access.Refused(s.cfg) }
+	}
+	return e
 }
+
+// sendMail sends what is due, and saves the state, which remembers that.
+func (s *session) sendMail(ctx context.Context, alerter *alert.Alerter) {
+	if err := alerter.Flush(ctx); err != nil {
+		s.logger().Print(err)
+	}
+	s.saveState()
+}
+
+func (s *session) saveState() {
+	if err := s.state.Save(s.dir.State()); err != nil {
+		s.logger().Printf("the state was not saved: %v", err)
+	}
+}
+
+func (s *session) logger() *log.Logger { return log.New(s.Err, "", log.LstdFlags) }

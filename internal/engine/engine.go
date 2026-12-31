@@ -67,6 +67,7 @@ const (
 	RepositoryProblem = "repository" // it is not there, or our password is wrong
 	DamageProblem     = "damage"     // only ResumeCleanup solves it
 	AccessProblem     = "access"     // macOS keeps us out of some folders; the rest is backed up
+	StartProblem      = "start"      // not even restic can start; the engine does not report it
 
 	FolderProblem = "folder:" // followed by the path
 )
@@ -450,7 +451,8 @@ func (p *pass) wait(ctx context.Context, run func() error) error {
 // call that damage. Data that was read before and was wrong still is.
 //
 // If only the backups are gone, and not the disk, err becomes NoRepository. An empty
-// target counts as Offline, as a disk may be connected there when it is on.
+// target counts as Offline, as a disk may be connected there when it is on. A folder that
+// we are not allowed to open gives TargetRefused.
 func BlameTarget(target config.Target, err error) error {
 	if err == nil || target.Host != "" || target.Path == "" {
 		return err
@@ -467,6 +469,8 @@ func BlameTarget(target config.Target, err error) error {
 		what = fmt.Sprintf("the target %s is empty, as when its disk is not connected", target.Path)
 	case isMissing(target.Path) && diskIsThere(filepath.Dir(target.Path)):
 		kind, what = restic.NoRepository, fmt.Sprintf("the target %s is gone, but the rest of its disk is there", target.Path)
+	case errors.Is(gone, fs.ErrPermission):
+		kind, what = restic.TargetRefused, fmt.Sprintf("the system refuses access to the target: %v", gone)
 	default:
 		what = fmt.Sprintf("the target cannot be read: %v", gone)
 	}
@@ -588,7 +592,7 @@ func sentNothing(kind restic.Kind) bool {
 func concernsAll(kind restic.Kind) bool {
 	switch kind {
 	case restic.Offline, restic.AuthRejected, restic.HostKeyChanged, restic.TargetFull,
-		restic.WrongPassword, restic.NoRepository, restic.LocalDiskFull:
+		restic.WrongPassword, restic.NoRepository, restic.LocalDiskFull, restic.TargetRefused:
 		return true
 	}
 	return false
@@ -768,7 +772,7 @@ func (p *pass) failed(f *state.Failures, job string, err error) {
 	}
 	problem := ""
 	switch kind {
-	case restic.Offline, restic.AuthRejected, restic.HostKeyChanged:
+	case restic.Offline, restic.AuthRejected, restic.HostKeyChanged, restic.TargetRefused:
 		problem = TargetProblem
 		p.State.TargetDown = true
 	case restic.TargetFull:

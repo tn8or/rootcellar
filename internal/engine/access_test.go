@@ -4,10 +4,14 @@ package engine
 
 import (
 	"context"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
 
+	"github.com/tn8or/rootcellar/internal/config"
 	"github.com/tn8or/rootcellar/internal/restic"
 )
 
@@ -85,4 +89,31 @@ func TestAccessIsAskedForWhenRunStarts(t *testing.T) {
 			}
 		}
 	})
+}
+
+// A folder that is there but closed is not a disk that is gone, and does not come back.
+func TestTargetRefused(t *testing.T) {
+	target := filepath.Join(t.TempDir(), "backup")
+	if err := os.Mkdir(target, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(target, 0o700) })
+	if _, err := os.ReadDir(target); err == nil {
+		t.Skip("root, and everybody on Windows, can read it")
+	}
+	err := BlameTarget(config.Target{Path: target}, failure(restic.Unknown))
+	if restic.KindOf(err) != restic.TargetRefused || !strings.Contains(err.Error(), target) || !strings.Contains(err.Error(), "refuses") {
+		t.Errorf("kind %s: %v", restic.KindOf(err), err)
+	}
+}
+
+func TestTargetRefusedEvents(t *testing.T) {
+	b := newBench(t, every4h("/a"), every4h("/b")).maintained()
+	b.repo.errs["backup /a"] = failure(restic.TargetRefused)
+	b.wantEvents(0, Event{Problem: TargetProblem, Kind: restic.TargetRefused})
+	if len(b.repo.calls) != 1 {
+		t.Errorf("the same would happen to the others: %q", b.repo.calls)
+	}
+	clear(b.repo.errs)
+	b.wantEvents(time.Hour, Event{Problem: TargetProblem, Solved: true})
 }

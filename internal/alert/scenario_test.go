@@ -625,10 +625,13 @@ func TestFullDiskAccess(t *testing.T) {
 				return nil
 			}
 		}
-		m.on(5 * time.Minute)
+		m.on(10 * time.Minute)
+		m.want()
+		m.on(10 * time.Minute)
 		if len(m.mails) == 1 {
 			body := m.mails[0].body
-			for _, text := range []string{"All other files are still backed up", "Mail, Messages and Safari",
+			for _, text := range []string{"Everything that Rootcellar can read is still backed up", "Mail, Messages and Safari",
+				"Documents and Desktop", `"rootcellar status --files"`,
 				"Full Disk Access, and turn on Rootcellar", `"rootcellar stop" and "rootcellar start"`, "/Users/me/Library/Mail"} {
 				if !strings.Contains(body, text) {
 					t.Errorf("no %q in\n%s", text, body)
@@ -648,7 +651,7 @@ func TestFullDiskAccess(t *testing.T) {
 		m.want()
 
 		refused = true
-		m.on(5 * time.Minute)
+		m.on(16 * time.Minute)
 		m.want(title)
 		m.backup = func(context.Context, string) error { return &restic.Error{Kind: restic.Unknown, Message: "no"} }
 		m.on(4 * day)

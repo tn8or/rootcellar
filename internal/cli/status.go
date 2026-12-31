@@ -3,7 +3,9 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/tn8or/rootcellar/internal/alert"
@@ -33,6 +35,13 @@ Then they are fetched, and take up space on this computer.`
 }
 
 func (c *call) status() error {
+	if _, err := c.loadConfig(); err != nil && !errors.Is(err, errNotSetUp) {
+		// Nothing else tells this about the background job, as it knows nobody to mail.
+		if holder, held := c.dir.Holder(); held && holder.Command == "run" && holder.Config != "" {
+			return notedError{err, "Rootcellar is running, and goes on with the configuration as it was before. When you have\ncorrected this, " + lower(c.restart()) + "."}
+		}
+		return notedError{err, "No backups are made until this is solved, and there is no mail about it."}
+	}
 	s, err := c.loadSetUp()
 	if err != nil {
 		return err
@@ -77,6 +86,12 @@ func (c *call) status() error {
 
 	alerter := s.alerter()
 	alerter.AllFiles = c.files
+	alerter.MacJob = onMac && job.Installed
+	if unknown == nil && !job.Installed {
+		for _, problem := range jobProblems {
+			delete(s.state.Problems, problem) // which is not saved
+		}
+	}
 	issues := alerter.Issues()
 	anyRuns := false
 	for _, f := range s.cfg.Folders {
@@ -130,6 +145,8 @@ func (c *call) status() error {
 	}
 	return nil
 }
+
+func lower(s string) string { return strings.ToLower(s[:1]) + s[1:] }
 
 // unfinished tells whether the newest backup of a folder has neither succeeded nor
 // failed.

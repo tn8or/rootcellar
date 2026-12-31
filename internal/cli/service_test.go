@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/tn8or/rootcellar/internal/access"
@@ -733,6 +734,7 @@ func TestRunTellsWhetherTheBackupsOpen(t *testing.T) {
 				openLimit = 100 * time.Millisecond
 				t.Cleanup(func() { openLimit = was })
 			}
+			m.program.Hosted = true
 			ctx, cancel := context.WithCancel(t.Context())
 			done := make(chan int)
 			go func() { done <- m.run(ctx, "run") }()
@@ -744,8 +746,9 @@ func TestRunTellsWhetherTheBackupsOpen(t *testing.T) {
 			if code := <-done; code != 0 || holder.Repository != tc.want || holder.Command != "run" || holder.Config == "" {
 				t.Errorf("exit code %d, holder %+v, errors %q", code, holder, &m.errOut)
 			}
-			if logged := strings.Contains(m.errOut.String(), "cannot be opened"); logged == (tc.want == datadir.RepositoryOpened) {
-				t.Errorf("errors %q", &m.errOut)
+			b, err := os.ReadFile(m.dir.Log())
+			if logged := strings.Contains(string(b), "cannot be opened"); err != nil || logged == (tc.want == datadir.RepositoryOpened) {
+				t.Errorf("logged %q, %v", b, err)
 			}
 		})
 	}
@@ -771,7 +774,7 @@ func TestInstallAsksForAccess(t *testing.T) {
 	}{
 		"it has it": {0, "", "", installedAnew, 0, nil, []string{"Full Disk Access"}},
 		"turned on": {1, "", "\n", again, 1,
-			[]string{"now runs in the background", notBacked, page, app, "Press Enter", "now has Full Disk Access"}, []string{"still"}},
+			[]string{"now runs in the background", notBacked, page, app, "Press Enter", "now has Full Disk Access"}, []string{"does not have"}},
 		"not turned on": {2, "", "\n", again, 1,
 			[]string{"now runs in the background", page, "still does not have Full Disk Access", notBacked, `"rootcellar stop" and "rootcellar start"`}, []string{"now has"}},
 		"nobody answers": {1, "", "", installedAnew, 1,
@@ -877,38 +880,208 @@ func TestRunTellsAboutTheAccess(t *testing.T) {
 		t.Skip("root can read it")
 	}
 	bin := filepath.Join(t.TempDir(), "restic")
-	if err := os.WriteFile(bin, []byte("#!/bin/sh\nexit 1\n"), 0o700); err != nil {
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\ncase \"$*\" in *backup*) touch '"+filepath.Join(filepath.Dir(m.folder), "restic-ran")+"'; exec sleep 60;; esac\nexit 1\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	m.program.Restic = func(context.Context, string) (string, error) { return bin, nil }
 
 	const problem = "macOS does not let Rootcellar read all files"
-	run := func(want bool) {
+	run := func(hosted, reported, saved bool) {
 		t.Helper()
+		m.program.Hosted = hosted
 		ctx, cancel := context.WithCancel(t.Context())
+		// Its state is saved during the first backup, and later than the access is looked at.
 		done := make(chan int)
+		started := make(chan struct{}, 1)
+		bin := filepath.Join(filepath.Dir(m.folder), "restic-ran")
+		os.Remove(bin)
 		go func() { done <- m.run(ctx, "run") }()
-		var holder datadir.HeldError
-		saved := false
-		for end := time.Now().Add(20 * time.Second); (holder.Repository == "" || !saved) && time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
-			holder, _ = m.dir.Holder()
-			st, err := state.Load(m.dir.State())
-			saved = err == nil && st.NoFullAccess == want
-		}
+		go func() {
+			for end := time.Now().Add(20 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+				if _, err := os.Stat(bin); err == nil {
+					break
+				}
+			}
+			started <- struct{}{}
+		}()
+		<-started
+		holder, _ := m.dir.Holder()
 		cancel()
-		if code := <-done; code != 0 || holder.Repository == "" || holder.NoFullAccess != want || !saved {
-			t.Errorf("exit code %d, holder %+v, want %v, saved %v", code, holder, want, saved)
+		code := <-done
+		st, err := state.Load(m.dir.State())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if code != 0 || holder.NoFullAccess != reported || (holder.Repository != "") != hosted || st.NoFullAccess != saved {
+			t.Errorf("hosted %v: exit code %d, holder %+v, saved %v", hosted, code, holder, st.NoFullAccess)
 		}
 	}
-	run(true)
+	run(false, false, false) // by hand, it is about the terminal
+	run(true, true, true)
+	m.job.status = service.Status{Installed: true}
 	m.want(0, "status", nil, problem, mail,
 		`What to do: Open System Settings, Privacy & Security, Full Disk Access, and turn on Rootcellar. Then run "rootcellar stop" and "rootcellar start".`)
+	m.job.status = service.Status{}
+	m.want(0, "status", nil)
+	if strings.Contains(m.out.String(), problem) {
+		t.Errorf("without a job, it said:\n%s", &m.out)
+	}
 	if err := os.Chmod(mail, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	run(false)
+	run(false, false, true)
+	run(true, false, false)
+	m.job.status = service.Status{Installed: true}
 	m.want(0, "status", nil)
 	if strings.Contains(m.out.String(), problem) {
 		t.Errorf("said:\n%s", &m.out)
 	}
+}
+
+// What the job could not do is of no interest when there is no job.
+func TestUninstallForgetsTheProblemsOfTheJob(t *testing.T) {
+	m := newMachine(t)
+	m.job.status = service.Status{Installed: true}
+	if err := (&state.State{MachineID: "m", RecoveryConfirmed: true, NoFullAccess: true, Reported: []string{"access", "target"},
+		Problems: map[string]state.Problem{"access": {Kind: "no-full-access"}, "start": {Kind: "cannot-start"}, "target": {Kind: "offline"}}}).Save(m.dir.State()); err != nil {
+		t.Fatal(err)
+	}
+	m.want(0, "status", nil, "macOS does not let", "Rootcellar cannot start the backups", "cannot be reached")
+	m.want(0, "uninstall", []string{"uninstall"})
+	st, err := state.Load(m.dir.State())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.NoFullAccess || !slices.Equal(st.Reported, []string{"target"}) || len(st.Problems) != 1 || st.Problems["target"].Kind != "offline" {
+		t.Errorf("left %+v", st)
+	}
+}
+
+type mailbox struct {
+	sent     []string // the subjects
+	bodies   []string
+	password func() (string, error)
+}
+
+func (b *mailbox) Send(_ context.Context, subject, body string) error {
+	if _, err := b.password(); err != nil {
+		return fmt.Errorf("the mail password: %w", err)
+	}
+	b.sent, b.bodies = append(b.sent, subject), append(b.bodies, body)
+	return nil
+}
+
+// The job has nobody who looks at it, so it goes on trying, and sends a mail.
+func TestJobWithoutTheKey(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake restic is a shell script")
+	}
+	for name, noPassword := range map[string]bool{"mail works": false, "no mail password": true} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				m := newMachine(t)
+				m.program.after = nil
+				m.program.Hosted = true
+				b, err := os.ReadFile(m.dir.Config())
+				if err != nil {
+					t.Fatal(err)
+				}
+				user := ""
+				if noPassword {
+					user = ", smtp_user: me"
+				}
+				m.configure(string(b) + "alert: {mail_to: me@example.com, smtp_host: mail.example.com" + user + "}\n")
+				store := m.program.Secrets("", false)
+				if err := store.Delete(secrets.RepoKey); err != nil {
+					t.Fatal(err)
+				}
+				box := &mailbox{}
+				m.program.Mail = func(_ config.Alert, password func() (string, error)) alert.Mailer {
+					box.password = password
+					if !noPassword {
+						box.password = func() (string, error) { return "", nil }
+					}
+					return box
+				}
+				bin := filepath.Join(t.TempDir(), "restic")
+				if err := os.WriteFile(bin, []byte("#!/bin/sh\nexit 1\n"), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				m.program.Restic = func(context.Context, string) (string, error) { return bin, nil }
+
+				ctx, cancel := context.WithCancel(t.Context())
+				done := make(chan int)
+				go func() { done <- m.run(ctx, "run") }()
+				time.Sleep(time.Second) // install does not wait for long
+				if h, held := m.dir.Holder(); !held || h.Repository != "cannot-start" || h.Config == "" {
+					t.Errorf("holder %+v", h)
+				}
+				time.Sleep(14 * time.Minute)
+				if len(box.sent) > 0 {
+					t.Errorf("mails %q after 14 minutes", box.sent)
+				}
+				time.Sleep(time.Hour)
+				st, err := state.Load(m.dir.State())
+				if err != nil || st.Problems["start"].Kind != "cannot-start" {
+					t.Errorf("state %+v, %v", st, err)
+				}
+				host := hostName()
+				want := []string{"Rootcellar on " + host + ": Rootcellar cannot start the backups"}
+				if noPassword {
+					want = nil
+				}
+				if !slices.Equal(box.sent, want) {
+					t.Errorf("mails %q, want %q", box.sent, want)
+				}
+				if err := store.Set(secrets.RepoKey, "key"); err != nil {
+					t.Fatal(err)
+				}
+				time.Sleep(3 * time.Minute)
+				// The fake restic then finds no backups, which is told first in the same mail.
+				if noPassword && len(box.sent) > 0 || !noPassword && (len(box.sent) != 2 || !strings.Contains(box.bodies[1], "Solved: Rootcellar cannot start the backups.")) {
+					t.Errorf("mails %q", box.sent)
+				}
+				if h, _ := m.dir.Holder(); h.Repository == "" || h.Repository == "cannot-start" {
+					t.Errorf("holder %+v", h)
+				}
+				cancel()
+				if code := <-done; code != 0 {
+					t.Errorf("exit code %d", code)
+				}
+				if st, err := state.Load(m.dir.State()); err != nil || st.Problems["start"].Kind != "" {
+					t.Errorf("state %+v, %v", st, err)
+				}
+				logged, _ := os.ReadFile(m.dir.Log())
+				if n := strings.Count(string(logged), "has no key to the backups"); n != 1 {
+					t.Errorf("told %d times:\n%s", n, logged)
+				}
+				if got := strings.Contains(string(logged), "The password for the mail server is not stored"); got != noPassword {
+					t.Errorf("about the password %v:\n%s", got, logged)
+				}
+			})
+		})
+	}
+}
+
+// By hand, a person sees at once what is wrong.
+func TestRunByHandWithoutTheKey(t *testing.T) {
+	m := newMachine(t)
+	if err := m.program.Secrets("", false).Delete(secrets.RepoKey); err != nil {
+		t.Fatal(err)
+	}
+	m.want(1, "run", nil, "has no key to the backups")
+	m.want(0, "status", nil)
+	if strings.Contains(m.out.String(), "cannot start the backups") {
+		t.Errorf("said:\n%s", &m.out)
+	}
+}
+
+// Nobody can be mailed about a configuration that cannot be read.
+func TestStatusOfABrokenConfiguration(t *testing.T) {
+	m := newMachine(t)
+	m.job.takeLock("run", true)
+	m.configure("folders: nonsense\n")
+	m.want(1, "status", nil, "nonsense", "goes on with the configuration as it was before")
+	m.job.release()
+	m.want(1, "status", nil, "nonsense", "No backups are made until this is solved", "no mail about it")
 }

@@ -41,7 +41,11 @@ func (c *call) runAllTheTime() error {
 	if err := lock.UseConfig(s.version); err != nil {
 		return err
 	}
-	repo, err := s.open()
+	open := s.open
+	if c.Hosted {
+		open = func() (*restic.Repo, error) { return s.openInTime(lock) }
+	}
+	repo, err := open()
 	if err != nil {
 		if c.ctx.Err() != nil {
 			return nil // a normal stop
@@ -79,8 +83,10 @@ func (c *call) runAllTheTime() error {
 	if warning := s.noMail(); warning != "" {
 		log.Print(warning)
 	}
-	if err := c.openBackups(lock, repo, s.cfg); err != nil {
-		return err
+	if c.Hosted {
+		if err := c.openBackups(lock, repo, s.cfg); err != nil {
+			return err
+		}
 	}
 	if err := e.Run(c.ctx); err != nil {
 		return err
@@ -89,12 +95,59 @@ func (c *call) runAllTheTime() error {
 	return nil
 }
 
+const openAgain = time.Minute
+
+// openInTime is open for the background job. Nobody sees why it ends, so it tries until it
+// works, and tells about it in the lock, the log and a mail. The error is that of ctx.
+func (s *session) openInTime(lock *datadir.Lock) (*restic.Repo, error) {
+	alerter, told := s.alerter(), ""
+	for {
+		repo, err := s.open()
+		if err == nil {
+			if _, open := s.state.Problems[engine.StartProblem]; open {
+				log.Print("what kept the backups from starting is solved")
+				alerter.Report(engine.Event{Problem: engine.StartProblem, Solved: true})
+				s.saveState() // the engine sends the mail
+			}
+			return repo, nil
+		}
+		if s.ctx.Err() != nil {
+			return nil, s.ctx.Err()
+		}
+		alerter.Report(engine.Event{Problem: engine.StartProblem, Kind: restic.CannotStart, Text: err.Error()})
+		if first := told == ""; told != err.Error() {
+			told = err.Error()
+			log.Printf("the backups cannot start yet: %v", err)
+			if first {
+				if err := lock.ReportRepository(restic.CannotStart.String(), refused(s.cfg)); err != nil {
+					return nil, err
+				}
+				if warning := s.noMail(); warning != "" {
+					log.Print(warning)
+				}
+			}
+		}
+		s.sendMail(s.ctx, alerter)
+		select {
+		case <-s.ctx.Done():
+			return nil, s.ctx.Err()
+		case <-s.timer(openAgain):
+		}
+	}
+}
+
+// refused tells whether macOS keeps this copy out of some folders.
+func refused(cfg *config.Config) bool {
+	_, refused := access.Refused(cfg)
+	return refused
+}
+
 // openLimit is how long the first look at the backups may take. A server that does
 // not answer is given up on before that.
 var openLimit = 40 * time.Second
 
-// openBackups looks whether the backups can be opened, and whether macOS lets this copy
-// read all files. It tells others through the lock, as install waits for that. The engine
+// openBackups looks whether the backups can be opened, and whether macOS lets the
+// background job read all files. It tells others through the lock, as install waits for that. The engine
 // runs also if the backups cannot be opened, and keeps trying.
 func (c *call) openBackups(lock *datadir.Lock, repo *restic.Repo, cfg *config.Config) error {
 	ctx, cancel := context.WithTimeout(c.ctx, openLimit)
@@ -114,8 +167,7 @@ func (c *call) openBackups(lock *datadir.Lock, repo *restic.Repo, cfg *config.Co
 		log.Printf("the backups cannot be opened yet: %v", err)
 		result = kind.String()
 	}
-	_, refused := access.Refused(cfg)
-	return lock.ReportRepository(result, refused)
+	return lock.ReportRepository(result, refused(cfg))
 }
 
 // doRequests does what other copies of the program have asked this one for.

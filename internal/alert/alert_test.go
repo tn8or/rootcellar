@@ -206,10 +206,10 @@ func TestAtOnce(t *testing.T) {
 		restic.AuthRejected: "target", restic.HostKeyChanged: "target", restic.TargetFull: "target",
 		restic.SourceMissing: "folder:" + folderA, restic.SourceUnreadable: "folder:" + folderA,
 		restic.WrongPassword: "repository", restic.NoRepository: "repository", restic.Damaged: "damage",
-		restic.NoFullAccess: "access",
+		restic.NoFullAccess: "access", restic.CannotStart: "start", restic.TargetRefused: "target",
 	}
 	// Beyond the last kind are those that are added later. They must not be silent.
-	for kind := restic.Unknown; kind <= restic.NoFullAccess+3; kind++ {
+	for kind := restic.Unknown; kind <= restic.TargetRefused+3; kind++ {
 		problem, now := atOnce[kind]
 		if !now {
 			problem = "folder:" + folderA
@@ -217,6 +217,14 @@ func TestAtOnce(t *testing.T) {
 		b := newBench(t)
 		b.Folders = b.Folders[:1]
 		b.backup(folderA, problem, kind).Flush(t.Context())
+		// These may be over before a person has seen the mail.
+		if kind == restic.NoFullAccess || kind == restic.CannotStart {
+			b.at(15*time.Minute - time.Second).Flush(t.Context())
+			if len(b.mails) > 0 {
+				t.Errorf("kind %s: a mail within 15 minutes", kind)
+			}
+			b.at(15 * time.Minute).Flush(t.Context())
+		}
 		if got := len(b.mails) == 1; got != now {
 			t.Errorf("kind %s: mail at once %v, want %v", kind, got, now)
 		}
@@ -788,4 +796,33 @@ func TestStateSurvivesRestart(t *testing.T) {
 	b.State = loaded
 	b.fail("target", restic.AuthRejected).want()
 	b.solve("target").want(solved + loginRejected)
+}
+
+// Nobody has heard of a problem that is over within 15 minutes, so nobody is told that it is.
+func TestShortProblemGivesNoMail(t *testing.T) {
+	b := newBench(t)
+	b.fail(engine.AccessProblem, restic.NoFullAccess).fail(engine.StartProblem, restic.CannotStart).want()
+	b.at(14 * time.Minute).want()
+	b.solve(engine.AccessProblem).solve(engine.StartProblem).want()
+	b.at(day).want()
+}
+
+// Only the background job of a Mac can be started again, and gets access of its own.
+func TestAdviceAboutTheMacJob(t *testing.T) {
+	const again = `Then run "rootcellar stop" and "rootcellar start".`
+	for _, kind := range []restic.Kind{restic.SourceUnreadable, restic.TargetRefused} {
+		for _, job := range []bool{true, false} {
+			b := newBench(t)
+			b.MacJob = job
+			b.fail(engine.FolderProblem+folderA, kind)
+			todo := b.Issues()[0].Todo
+			b.Flush(t.Context())
+			if strings.Contains(todo, again) != job || strings.Contains(b.mails[0].body, again) != job || !strings.Contains(todo, "Full Disk Access") {
+				t.Errorf("%s, job %v: %q", kind, job, todo)
+			}
+		}
+		if advice := Advice(&restic.Error{Kind: kind}); strings.Contains(advice, "rootcellar stop") {
+			t.Errorf("%s: %q", kind, advice)
+		}
+	}
 }

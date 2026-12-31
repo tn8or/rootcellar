@@ -9,15 +9,18 @@ import (
 	"log"
 	"os"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/tn8or/rootcellar/internal/access"
 	"github.com/tn8or/rootcellar/internal/datadir"
+	"github.com/tn8or/rootcellar/internal/engine"
 	"github.com/tn8or/rootcellar/internal/logfile"
 	"github.com/tn8or/rootcellar/internal/paths"
 	"github.com/tn8or/rootcellar/internal/restic"
 	"github.com/tn8or/rootcellar/internal/service"
+	"github.com/tn8or/rootcellar/internal/state"
 )
 
 const (
@@ -27,11 +30,15 @@ const (
 	startPoll    = 500 * time.Millisecond
 )
 
+const macOS = "darwin"
+
+var onMac = runtime.GOOS == macOS
+
 // afterRestart is when the background job starts by itself.
 var afterRestart = afterRestartOn(runtime.GOOS)
 
 func afterRestartOn(system string) string {
-	if system == "darwin" { // where it belongs to the user
+	if system == macOS { // where it belongs to the user
 		return "also after a restart, when you log in"
 	}
 	return "also after a restart"
@@ -156,10 +163,6 @@ func (c *call) notStarted() error {
 // started waits until the job, which runs with this configuration, has told enough. It
 // returns what the job last told, and whether it runs.
 func (c *call) started(version string, enough func(datadir.HeldError) bool) (job datadir.HeldError, runs bool) {
-	after := c.after
-	if after == nil {
-		after = time.After
-	}
 	for waited := time.Duration(0); ; waited += startPoll {
 		holder, held := c.dir.Holder()
 		runs = held && holder.Command == "run" && holder.Config == version
@@ -174,9 +177,17 @@ func (c *call) started(version string, enough func(datadir.HeldError) bool) (job
 		select {
 		case <-c.ctx.Done():
 			return job, runs
-		case <-after(startPoll):
+		case <-c.timer(startPoll):
 		}
 	}
+}
+
+// timer is time.After, which tests replace.
+func (c *call) timer(d time.Duration) <-chan time.Time {
+	if c.after != nil {
+		return c.after(d)
+	}
+	return time.After(d)
 }
 
 // fullAccess helps a person to turn on Full Disk Access if the job says that it does not
@@ -188,7 +199,8 @@ func (c *call) fullAccess(version string, now datadir.HeldError) error {
 	}
 	c.say(`
 macOS keeps some files from Rootcellar, such as those of Mail, Messages and Safari, so
-they are not backed up. All other files are.
+they are not backed up. Other folders, such as Documents and Desktop, may be kept from
+it too. Everything that Rootcellar can read is still backed up.
 
 To back them up too, open this page, if it does not open by itself:
 
@@ -207,10 +219,16 @@ Turn on Rootcellar there.`)
 	later := func(does string) {
 		c.say(`
 Rootcellar %s Full Disk Access, so some files are not backed up,
-such as those of Mail, Messages and Safari. All other files are. When you have turned
-it on, run "rootcellar stop" and "rootcellar start". See if it worked with
+such as those of Mail, Messages and Safari, and maybe those in Documents and Desktop.
+Everything that Rootcellar can read is still backed up. After a backup, this lists what
+could not be read:
 
-  %s`, does, c.command("status"))
+  %s
+
+When you have turned on the access, run "rootcellar stop" and "rootcellar start". See if
+it worked with
+
+  %s`, does, c.command("status --files"), c.command("status"))
 	}
 	_, err := c.person.ask(c.ctx, "Press Enter when it is on, or to go on without it: ")
 	if errors.Is(err, errNoAnswer) { // nobody is there
@@ -261,6 +279,13 @@ func (c *call) uninstall() error {
 		return err
 	}
 	c.say("Rootcellar no longer runs in the background, so nothing is backed up by itself.")
+	if err == nil {
+		dir := c.dir
+		if other != "" {
+			dir = datadir.Dir(other)
+		}
+		forgetJob(dir)
+	}
 	switch {
 	case err != nil: // it is not known which setup it was for
 		c.say("\nIts data folder is kept.")
@@ -274,6 +299,32 @@ func (c *call) uninstall() error {
 		c.say("\nThe app is kept too, as it can still restore your files:\n\n  %s\n\nWhen you no longer need it, put it in the Trash.", job.App)
 	}
 	return nil
+}
+
+// jobProblems are what only the background job reports.
+var jobProblems = []string{engine.AccessProblem, engine.StartProblem}
+
+// forgetJob removes the problems of the job that was uninstalled from its state. If that
+// fails, status still does not show them.
+func forgetJob(dir datadir.Dir) {
+	lock, err := dir.Lock("uninstall")
+	if err != nil {
+		return
+	}
+	defer lock.Unlock()
+	st, err := state.Load(dir.State())
+	if err != nil {
+		return
+	}
+	before, refused := len(st.Problems), st.NoFullAccess
+	st.NoFullAccess = false
+	for _, problem := range jobProblems {
+		delete(st.Problems, problem)
+	}
+	st.Reported = slices.DeleteFunc(st.Reported, func(p string) bool { return slices.Contains(jobProblems, p) })
+	if len(st.Problems) < before || refused {
+		st.Save(dir.State())
+	}
 }
 
 // installedJob is job for what can only be done with one.

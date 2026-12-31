@@ -4,6 +4,7 @@ package alert
 
 import (
 	"strings"
+	"time"
 
 	"github.com/tn8or/rootcellar/internal/engine"
 	"github.com/tn8or/rootcellar/internal/restic"
@@ -16,7 +17,19 @@ type explanation struct {
 	title    string // the end of "Rootcellar on laptop: "
 	happened string
 	todo     string
+
+	// after is how old the problem must be before there is a mail, if atOnce is set. It is
+	// for what a person may be about to solve, or that soon goes away.
+	after time.Duration
+	// macJob is added to todo for the background job on a Mac, which gets a permission
+	// only when it starts.
+	macJob string
 }
+
+const (
+	settleFor  = 15 * time.Minute
+	startAgain = ` Then run "rootcellar stop" and "rootcellar start".`
+)
 
 // explanations has what we know of. A kind that is not here is like Unknown, so
 // that it is never silent.
@@ -79,13 +92,29 @@ var explanations = map[restic.Kind]explanation{
 		atOnce:   true,
 		title:    "{folder} cannot be read",
 		happened: "Rootcellar is not allowed to open the folder, so it is not backed up.",
-		todo:     "Give Rootcellar access to it. On a Mac, open System Settings, Privacy & Security, Full Disk Access, and turn it on for Rootcellar. Then run \"rootcellar stop\" and \"rootcellar start\".",
+		todo:     "Give Rootcellar access to it. On a Mac, open System Settings, Privacy & Security, Full Disk Access, and turn it on for Rootcellar.",
+		macJob:   startAgain,
 	},
 	restic.NoFullAccess: {
 		atOnce:   true,
+		after:    settleFor,
 		title:    "macOS does not let Rootcellar read all files",
-		happened: "Rootcellar does not have Full Disk Access. Without it, macOS keeps some files to itself, such as those of Mail, Messages and Safari, so they are not backed up. All other files are still backed up.",
-		todo:     `Open System Settings, Privacy & Security, Full Disk Access, and turn on Rootcellar. Then run "rootcellar stop" and "rootcellar start".`,
+		happened: `Rootcellar does not have Full Disk Access. Without it, macOS keeps some files from Rootcellar, such as those of Mail, Messages and Safari, so they are not backed up. Other folders, such as Documents and Desktop, may be kept from it too. Everything that Rootcellar can read is still backed up. "rootcellar status --files" lists what could not be read.`,
+		todo:     "Open System Settings, Privacy & Security, Full Disk Access, and turn on Rootcellar." + startAgain + " If you can do without the files of Mail, Messages and Safari, you can instead add ~/Library/Mail, ~/Library/Messages and ~/Library/Safari to exclude in the configuration, and stop and start in the same way. That also ends this message.",
+	},
+	restic.CannotStart: {
+		atOnce:   true,
+		after:    settleFor,
+		title:    "Rootcellar cannot start the backups",
+		happened: "Something that Rootcellar needs is missing or cannot be used, such as its key to the backups, so no backups are made. The technical message below tells what it is.",
+		todo:     "Solve what the technical message below tells, or show it to someone who can help. Rootcellar tries again every minute.",
+	},
+	restic.TargetRefused: {
+		atOnce:   true,
+		title:    "Rootcellar is not allowed to open the backup storage",
+		happened: "The folder where the backups are kept is there, but the system refuses Rootcellar access to it, so no backup can be made.",
+		todo:     "Give Rootcellar access to the folder. On a Mac, open System Settings, Privacy & Security, Full Disk Access, and turn it on for Rootcellar.",
+		macJob:   startAgain,
 	},
 	restic.WrongPassword: {
 		atOnce:   true,
@@ -146,4 +175,13 @@ func explain(problem, kind string) explanation {
 	}
 	found.title = strings.NewReplacer("{folder}", folder, "{work}", work).Replace(found.title)
 	return found
+}
+
+// explain is the function explain, for the problems of this Alerter.
+func (a *Alerter) explain(problem, kind string) explanation {
+	e := explain(problem, kind)
+	if a.MacJob {
+		e.todo += e.macJob
+	}
+	return e
 }

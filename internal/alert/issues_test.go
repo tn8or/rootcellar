@@ -88,9 +88,16 @@ func TestIssueAboutAccess(t *testing.T) {
 	b := newBench(t)
 	b.fail(engine.AccessProblem, restic.NoFullAccess)
 	issues := b.wantIssues("|macOS does not let Rootcellar read all files")
-	const todo = `Open System Settings, Privacy & Security, Full Disk Access, and turn on Rootcellar. Then run "rootcellar stop" and "rootcellar start".`
+	for _, text := range []string{
+		`Open System Settings, Privacy & Security, Full Disk Access, and turn on Rootcellar. Then run "rootcellar stop" and "rootcellar start".`,
+		"~/Library/Mail, ~/Library/Messages and ~/Library/Safari to exclude in the configuration", "also ends this message",
+	} {
+		if !strings.Contains(issues[0].Todo, text) {
+			t.Errorf("no %q in %q", text, issues[0].Todo)
+		}
+	}
 	// It is looked at before each backup, so a backup that runs does not make it doubtful.
-	if issues[0].Todo != todo || issues[0].Retried {
+	if issues[0].Retried {
 		t.Errorf("issue %+v", issues[0])
 	}
 }
