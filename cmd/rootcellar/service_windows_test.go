@@ -3,10 +3,13 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -26,9 +29,12 @@ type installation struct {
 	program  string
 }
 
-// newInstallation makes a setup in the home folder, with the program in this test. It
-// refuses if the computer has a Rootcellar, as there can only be one.
-func newInstallation(t *testing.T) *installation {
+// largeBackup is long enough to be stopped halfway.
+const largeBackup = 3 << 30
+
+// newComputer refuses if the computer has a Rootcellar, as there can only be one. After the
+// test, it has none.
+func newComputer(t *testing.T) *installation {
 	if os.Getenv("ROOTCELLAR_SERVICE_TEST") != "1" {
 		t.Skip("it installs a service. Set ROOTCELLAR_SERVICE_TEST=1 and ROOTCELLAR_APP if you want that")
 	}
@@ -36,11 +42,7 @@ func newInstallation(t *testing.T) *installation {
 	if err != nil {
 		t.Fatal(err)
 	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		t.Fatal(err)
-	}
-	i := &installation{download: os.Getenv("ROOTCELLAR_APP"), folder: filepath.Join(programs, "Rootcellar")}
+	i := &installation{world: &world{t: t}, download: os.Getenv("ROOTCELLAR_APP"), folder: filepath.Join(programs, "Rootcellar")}
 	i.program = filepath.Join(i.folder, "rootcellar.exe")
 	if _, err := os.Stat(i.download); err != nil {
 		t.Fatalf("ROOTCELLAR_APP must be the program: %v", err)
@@ -52,19 +54,36 @@ func newInstallation(t *testing.T) *installation {
 		t.Fatalf("Rootcellar is a service on this computer: %+v, %v", status, err)
 	}
 
-	dir, err := os.MkdirTemp(home, "rootcellar service test ")
-	if err != nil {
-		t.Fatal(err)
-	}
 	t.Cleanup(func() {
 		// The context of the test has ended.
 		if err := service.New().Uninstall(context.Background()); err != nil {
 			t.Error(err)
 		}
-		for _, path := range []string{dir, i.folder} {
-			if err := os.RemoveAll(path); err != nil {
-				t.Error(err)
-			}
+		if err := os.RemoveAll(i.folder); err != nil {
+			t.Error(err)
+		}
+	})
+	return i
+}
+
+// newInstallation makes a setup in the home folder of the one who runs the test, with the
+// program in this test.
+func newInstallation(t *testing.T) *installation {
+	i := newComputer(t)
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, err := os.MkdirTemp(home, "rootcellar service test ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := service.New().Uninstall(context.Background()); err != nil { // which uses the folder
+			t.Error(err)
+		}
+		if err := os.RemoveAll(dir); err != nil {
+			t.Error(err)
 		}
 	})
 	i.world = &world{t: t, dir: dir, data: datadir.Dir(filepath.Join(dir, "data & more")), docs: filepath.Join(dir, "My docs")}
@@ -175,9 +194,7 @@ func TestServiceInstall(t *testing.T) {
 	if err := datadir.OnlyAdministrators(i.folder); err != nil {
 		t.Error(err)
 	}
-	if found, err := filepath.Glob(filepath.Join(i.folder, "restic", "restic-*.exe")); err != nil || len(found) != 1 {
-		t.Errorf("restic is in %q, %v", found, err)
-	}
+	i.programs() // restic is there
 
 	// The command that install shows works in PowerShell.
 	_, shown, _ := strings.Cut(output, "See how it goes with\n\n  ")
@@ -214,11 +231,7 @@ func TestServiceControl(t *testing.T) {
 	i.say(i.program, 0, words("status"), "is installed, but stopped")
 	i.say(i.program, 0, words("stop"), "is stopped")
 	i.say(i.program, 0, words("start"), "is started")
-	running := func() bool {
-		holder, held := i.data.Holder()
-		return held && holder.Command == "run" && holder.Repository == datadir.RepositoryOpened
-	}
-	i.waitUntil("the start", time.Minute, running)
+	i.waitUntil("the start", time.Minute, i.running)
 	i.wantRunning()
 	second := i.pid()
 	if second == first {
@@ -251,7 +264,7 @@ func TestServiceControl(t *testing.T) {
 	kill()
 	begin := time.Now()
 	i.say(i.program, 0, words("status"), "has started in the background, but does not back up yet")
-	i.waitUntil("Windows starts it again", 90*time.Second, running)
+	i.waitUntil("Windows starts it again", 90*time.Second, i.running)
 	t.Logf("Windows started it again after %s", time.Since(begin).Round(time.Second))
 	kill()
 	i.say(i.program, 0, words("stop"), "is stopped")
@@ -270,4 +283,221 @@ func TestServiceControl(t *testing.T) {
 	}
 	i.install(i.download) // before the restart
 	i.wantRunning()
+}
+
+// A person who is not an administrator makes the setup, with the commands of the README and
+// in the usual data folder. An administrator installs it.
+func TestServiceBacksUpOpenFiles(t *testing.T) {
+	i := newComputer(t)
+	var err error
+	if i.data, err = datadir.Default(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(string(i.data)); err == nil {
+		t.Fatalf("there is a setup on this computer, which the test would change: %s", i.data)
+	}
+	t.Cleanup(func() {
+		if err := service.New().Uninstall(context.Background()); err != nil { // which uses the folder
+			t.Error(err)
+		}
+		if err := os.RemoveAll(string(i.data)); err != nil {
+			t.Error(err)
+		}
+	})
+	p := newPerson(t, i.download)
+	i.docs = p.home
+	p.types(1, `.\rootcellar.exe setup`, "an example was written to", i.data.Config())
+	target := filepath.Join(p.folder, "backup")
+	said := p.act(0, "setup", "target: '"+target+"'\nfolders: [{path: '~'}]\n")
+	if !strings.Contains(said, `rootcellar.exe" install`) && !strings.Contains(said, `.exe install`) || !strings.Contains(said, `"Run as administrator"`) {
+		t.Errorf("setup does not tell how to go on:\n%s", said)
+	}
+	p.types(1, `.\rootcellar.exe install`, `"Run as administrator"`, "Nothing was changed")
+
+	letter := filepath.Join(p.home, "letter.txt")
+	holder := p.start(p.tests, "person-hold", letter, "dear me")
+	t.Cleanup(holder.kill)
+	i.waitUntil("a program holds the letter open", time.Minute, func() bool { return strings.Contains(holder.output.String(), "it is open") })
+	if b, err := os.ReadFile(letter); err == nil {
+		t.Fatalf("others can read the open file: %q", b)
+	}
+
+	i.install(filepath.Join(p.folder, "rootcellar.exe"))
+	i.waitUntil("a backup", 3*time.Minute, func() bool { return i.done() == 1 })
+	if f := i.state().Folders[p.home]; !f.Shadowed || f.NoSnapshot != "" {
+		i.fatalf("not from a shadow copy: %+v", f)
+	}
+
+	installed := `& "` + i.program + `" `
+	status := p.types(0, installed+"status", "Rootcellar runs in the background.", "\n"+p.home+"\n  Last backup: ")
+	if strings.Contains(status, p.home+"\n  Last backup: never") || strings.Contains(status, "letter.txt") {
+		t.Errorf("status said:\n%s", status)
+	}
+	p.types(0, installed+`restore latest ~/letter.txt --to ~/restored`, "letter.txt")
+	i.wantFile(filepath.Join(p.home, "restored", "letter.txt"), "dear me")
+	// Windows keeps the settings of a person who is logged in locked.
+	p.types(0, installed+`restore latest ~/NTUSER.DAT --to ~/settings`, "NTUSER.DAT")
+	if b, err := os.ReadFile(filepath.Join(p.home, "settings", "NTUSER.DAT")); err != nil || !strings.HasPrefix(string(b), "regf") {
+		t.Errorf("NTUSER.DAT has %d bytes and is not what Windows makes, %v", len(b), err)
+	}
+
+	p.types(0, installed+"backup", "has been asked to do it")
+	i.waitUntil("the backup that was asked for", 3*time.Minute, func() bool { return i.done() == 2 })
+	if n := len(shortID.FindAllString(p.types(0, installed+"snapshots ~"), -1)); n != 2 {
+		t.Errorf("%d snapshots", n)
+	}
+
+	p.types(0, installed+"stop", "is stopped")
+	if i.pid() != 0 {
+		i.fatalf("it runs after stop")
+	}
+	p.types(0, installed+"status", "is installed, but stopped")
+	p.types(0, installed+"start", "is started")
+	i.waitUntil("the start", time.Minute, i.running)
+	p.types(1, installed+"uninstall", `"Run as administrator"`)
+
+	// What runs as SYSTEM can only be changed by administrators, by the access lists and
+	// when the person tries.
+	if err := datadir.OnlyAdministrators(i.folder); err != nil {
+		t.Error(err)
+	}
+	p.act(0, append([]string{"break", i.folder, i.folder}, i.programs()...)...)
+
+	i.say(i.download, 0, words("uninstall"), string(i.data))
+	p.types(0, `.\rootcellar.exe status`, `Start it with "rootcellar run"`)
+	p.types(0, `.\rootcellar.exe restore latest ~/letter.txt --to ~/after`, "letter.txt")
+	i.wantFile(filepath.Join(p.home, "after", "letter.txt"), "dear me")
+}
+
+// programs returns the installed programs.
+func (i *installation) programs() []string {
+	i.t.Helper()
+	found, err := filepath.Glob(filepath.Join(i.folder, "restic", "restic-*.exe"))
+	if err != nil || len(found) != 1 {
+		i.t.Fatalf("restic is in %q, %v", found, err)
+	}
+	return append(found, i.program)
+}
+
+// running tells whether the service has opened the backups.
+func (i *installation) running() bool {
+	holder, held := i.data.Holder()
+	return held && holder.Command == "run" && holder.Repository == datadir.RepositoryOpened
+}
+
+// sent counts the files with data at the target. restic makes the first of them after it
+// has made the shadow copy.
+func (i *installation) sent() int {
+	found, _ := filepath.Glob(filepath.Join(i.dir, "disk", "backup", "data", "*", "*"))
+	return len(found)
+}
+
+var shadowID = regexp.MustCompile(`(?i)Shadow Copy ID: (\{[0-9a-f-]{36}\})`)
+
+// shadowCopies returns the IDs of all shadow copies on this computer.
+func shadowCopies(t *testing.T) []string {
+	t.Helper()
+	b, err := exec.Command("vssadmin", "list", "shadows").CombinedOutput()
+	if !strings.Contains(string(b), "vssadmin") { // the first line of all that it says
+		t.Fatalf("vssadmin does not work: %v", err)
+	}
+	var ids []string
+	for _, found := range shadowID.FindAllStringSubmatch(string(b), -1) {
+		ids = append(ids, found[1])
+	}
+	return ids
+}
+
+// The service stops in time while it makes a shadow copy and while it reads from one, and
+// leaves none behind.
+func TestServiceStopDuringBackup(t *testing.T) {
+	before := shadowCopies(t)
+	i := newInstallation(t)
+	i.writeRandom(filepath.Join(i.docs, "large"), largeBackup)
+	newOnes := func() []string {
+		return slices.DeleteFunc(shadowCopies(t), func(id string) bool { return slices.Contains(before, id) })
+	}
+	stop := func(during string) {
+		t.Helper()
+		begin := time.Now()
+		i.say(i.program, 0, words("stop"), "is stopped")
+		if took := time.Since(begin); took > 20*time.Second {
+			t.Errorf("stop %s took %s", during, took)
+		}
+		if i.pid() != 0 || i.done() != 0 {
+			i.fatalf("it did not stop %s", during)
+		}
+		// Windows removes the copy when it sees that restic is gone.
+		begin = time.Now()
+		i.waitUntil("no shadow copy is left after a stop "+during, time.Minute, func() bool { return len(newOnes()) == 0 })
+		t.Logf("no shadow copy was left %s after a stop %s", time.Since(begin).Round(100*time.Millisecond), during)
+	}
+
+	i.install(i.download)
+	i.waitUntil("the backup begins", time.Minute, func() bool {
+		return strings.Contains(i.say(i.program, 0, words("status")), "A backup is running since")
+	})
+	if i.sent() > 0 {
+		i.fatalf("the shadow copy was made already")
+	}
+	stop("before the shadow copy was made")
+
+	i.say(i.program, 0, words("start"), "is started")
+	i.waitUntil("the backup sends data", 2*time.Minute, func() bool { return i.sent() > 0 })
+	if n := len(newOnes()); n != 1 {
+		t.Errorf("%d shadow copies during the backup, want 1", n)
+	}
+	stop("during the backup")
+
+	i.say(i.program, 0, words("start"), "is started")
+	i.waitUntil("the backup after it", 5*time.Minute, func() bool { return i.done() == 1 })
+	if f := i.state().Folders[i.docs]; !f.Shadowed {
+		t.Errorf("not from a shadow copy: %+v", f)
+	}
+	i.waitUntil("no shadow copy is left", time.Minute, func() bool { return len(newOnes()) == 0 })
+}
+
+func TestServiceInstallAgain(t *testing.T) {
+	i := newInstallation(t)
+	i.writeRandom(filepath.Join(i.docs, "large"), largeBackup)
+	i.install(i.download)
+	old := i.pid()
+	i.waitUntil("the backup sends data", 2*time.Minute, func() bool { return i.sent() > 0 })
+
+	// A program works with something after its end, and is then another one.
+	newer := filepath.Join(i.dir, "newer.exe")
+	b, err := os.ReadFile(i.download)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b = append(b, "newer"...)
+	if err := os.WriteFile(newer, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	i.install(newer)
+	stopped := strings.Index(i.log(), " stopped\n")
+	if finished := strings.Index(i.log(), " was backed up: "); stopped < 0 || finished >= 0 && finished < stopped {
+		i.fatalf("the backup did not run when it was stopped")
+	}
+	if got, err := os.ReadFile(i.program); err != nil || !bytes.Equal(got, b) {
+		t.Errorf("the program was not replaced: %v", err)
+	}
+	if left, _ := filepath.Glob(filepath.Join(i.folder, ".rootcellar-*")); len(left) > 0 {
+		t.Errorf("the old program is left in %q", left)
+	}
+	if i.pid() == old {
+		t.Error("the old program still runs")
+	}
+	i.waitUntil("the backup after it", 5*time.Minute, func() bool { return i.done() == 1 })
+
+	i.say(newer, 0, words("uninstall"), string(i.data))
+	if status, err := service.New().Query(); err != nil || status != (service.Status{}) {
+		t.Errorf("after uninstall: %+v, %v", status, err)
+	}
+	if _, err := os.Stat(i.folder); !os.IsNotExist(err) {
+		t.Errorf("the program is left: %v", err)
+	}
+	if n := len(shortID.FindAllString(i.say(newer, 0, []string{"snapshots", i.docs}), -1)); n != 1 { // which needs the data folder
+		t.Errorf("%d snapshots after uninstall", n)
+	}
 }

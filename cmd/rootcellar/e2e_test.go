@@ -3,12 +3,14 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
+	mathrand "math/rand/v2"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -41,6 +43,10 @@ const programEnv = "ROOTCELLAR_TEST_SECRETS"
 // up, so that nothing may lock it. It names the real one.
 const lockedEnv = "ROOTCELLAR_TEST_LOCKED"
 
+// acts are what the test binary does when its first argument is their name, for tests that
+// need another person to do it. They return the exit code.
+var acts = map[string]func(args []string) int{}
+
 // canSnapshot is the real one. The other tests do without shadow copies, as Windows makes
 // only one at a time, and that takes many seconds.
 var canSnapshot = restic.CanSnapshot
@@ -49,6 +55,9 @@ func TestMain(m *testing.M) {
 	restic.CanSnapshot = func() bool { return false }
 	if len(os.Args) > 1 && os.Args[1] == sshconf.LinkCommand {
 		os.Exit(start(newProgram(), os.Args[1:]))
+	}
+	if len(os.Args) > 1 && acts[os.Args[1]] != nil {
+		os.Exit(acts[os.Args[1]](os.Args[2:]))
 	}
 	if bin := os.Getenv(lockedEnv); bin != "" {
 		if !slices.Contains(os.Args, "--no-lock") {
@@ -827,4 +836,18 @@ func TestNewerState(t *testing.T) {
 	w.want(0, []string{"snapshots", w.docs})
 	w.want(0, []string{"restore", "latest", file, "--to", filepath.Join(w.dir, "restored")})
 	w.wantFile(filepath.Join(w.dir, "restored", "a"), "a")
+}
+
+// writeRandom makes a file that restic can neither compress nor find again.
+func (w *world) writeRandom(path string, bytes int64) {
+	w.t.Helper()
+	f, err := os.Create(path)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	defer f.Close()
+	random := mathrand.NewChaCha8([32]byte([]byte(w.data)[:32]))
+	if _, err := io.Copy(bufio.NewWriterSize(f, 1<<20), io.LimitReader(random, bytes)); err != nil {
+		w.t.Fatal(err)
+	}
 }

@@ -16,20 +16,29 @@ import (
 // hold keeps a file open as a program does that lets nobody else read it.
 func hold(t *testing.T, path string) {
 	t.Helper()
-	name, err := windows.UTF16PtrFromString(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	h, err := windows.CreateFile(name, windows.GENERIC_READ, 0, nil, windows.OPEN_EXISTING, 0, 0)
+	h, err := openAlone(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { windows.CloseHandle(h) })
+}
+
+func openAlone(path string) (windows.Handle, error) {
+	name, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return 0, err
+	}
+	h, err := windows.CreateFile(name, windows.GENERIC_READ, 0, nil, windows.OPEN_EXISTING, 0, 0)
+	if err != nil {
+		return 0, err
+	}
 	// An administrator could still open it, but not read what is locked.
 	const flags = windows.LOCKFILE_EXCLUSIVE_LOCK | windows.LOCKFILE_FAIL_IMMEDIATELY
 	if err := windows.LockFileEx(h, flags, 0, ^uint32(0), ^uint32(0), &windows.Overlapped{}); err != nil {
-		t.Fatal(err)
+		windows.CloseHandle(h)
+		return 0, err
 	}
+	return h, nil
 }
 
 func TestOpenFileIsBackedUp(t *testing.T) {
