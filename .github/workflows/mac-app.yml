@@ -113,6 +113,7 @@ jobs:
       # Apple usually answers in minutes, but it can take an hour. Without an
       # answer the app is still offered: macOS then asks Apple when it is opened.
       - name: Notarize
+        id: notarize
         env:
           NOTARY_KEY: ${{ secrets.NOTARY_KEY }}
           NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
@@ -155,6 +156,7 @@ jobs:
               ! grep -q 'security disabled' <<< "$assessment" || fail "Gatekeeper is turned off here, so its answer proves nothing"
               [[ $accepted == 0 ]] || fail "Gatekeeper does not accept the app"
               grep -qx 'source=Notarized Developer ID' <<< "$assessment" || fail "Gatekeeper does not see the app as notarized"
+              echo "accepted=true" >> "$GITHUB_OUTPUT"
               ;;
             "In Progress" | "") # or Apple could not be asked
               echo "::warning::Apple has not answered yet, so the app is offered without a ticket. Submission ID: $id"
@@ -175,6 +177,22 @@ jobs:
           path: ${{ runner.temp }}/Rootcellar-mac.zip
           archive: false
           if-no-files-found: error
+
+      # As a person gets it: from the zip file, which a browser marks as downloaded.
+      # Without Apple's answer, macOS would refuse it.
+      - name: Install the downloaded app, and see that it runs in the background
+        if: steps.notarize.outputs.accepted == 'true'
+        env:
+          ROOTCELLAR_SERVICE_TEST: 1
+          ROOTCELLAR_APP: ${{ runner.temp }}/downloaded/Rootcellar.app
+        run: |
+          zip=$RUNNER_TEMP/Rootcellar-mac.zip
+          xattr -w com.apple.quarantine "0083;$(printf %x "$(date +%s)");Safari;$(uuidgen)" "$zip"
+          mkdir "$RUNNER_TEMP/downloaded"
+          ditto -x -k "$zip" "$RUNNER_TEMP/downloaded"
+          # The mark must have followed the program, or this proves nothing.
+          xattr -p com.apple.quarantine "$ROOTCELLAR_APP/Contents/MacOS/rootcellar"
+          go test -count=1 -v -timeout 10m -run '^TestServiceInstall$' ./cmd/rootcellar
 
   # Adds the app to the pre-release "dev", which CI keeps at the newest main.
   publish:

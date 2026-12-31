@@ -207,9 +207,6 @@ func TestServiceInstall(t *testing.T) {
 	if n := i.snapshots(); n != 1 {
 		t.Errorf("%d snapshots", n)
 	}
-	t.Logf("launchd says:\n%s", i.launchd())
-	env, err := exec.Command("/bin/ps", "eww", "-o", "command=", "-p", strconv.Itoa(i.pid())).CombinedOutput()
-	t.Logf("TRIAL environment: %v\n%s", err, env)
 	if out, err := exec.Command("/usr/bin/codesign", "--verify", "--strict", "--deep", i.installed).CombinedOutput(); err != nil {
 		t.Errorf("the signature of the copy: %v\n%s", err, out)
 	}
