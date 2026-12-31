@@ -79,10 +79,7 @@ func (r *Runner) run(ctx context.Context, stdin string, onLine func([]byte), arg
 	lines := &lineQueue{ready: make(chan struct{}, 1)}
 	stderr := &tail{limit: stderrLimit}
 	cmd.WaitDelay = waitDelay
-	// Windows cannot send an interrupt, so it keeps the default, which kills.
-	if runtime.GOOS != "windows" {
-		cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
-	}
+	stopGently(cmd)
 
 	wait, err := start(cmd, &lineWriter{queue: lines}, io.MultiWriter(stderr, &lineWriter{queue: lines, jsonOnly: len(args) == 0 || args[0] != "repair"}))
 	if err != nil {

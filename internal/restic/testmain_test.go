@@ -302,7 +302,7 @@ func fake(mode string) int {
 			return 1
 		}
 	case "stubborn":
-		signal.Ignore(os.Interrupt)
+		signal.Notify(make(chan os.Signal, 1), os.Interrupt) // to ignore it would end the program on Windows
 		fmt.Println("ready")
 		time.Sleep(20 * time.Second)
 	case "child", "child-exit":

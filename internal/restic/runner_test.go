@@ -199,14 +199,17 @@ func cancelOnFirstLine(t *testing.T, r *Runner) (string, error, time.Duration) {
 
 func TestRunCancel(t *testing.T) {
 	// An interrupted restic exits by itself; a stubborn one is killed.
-	for mode, code := range map[string]int{"interrupt": 130, "stubborn": -1} {
+	killed := -1
+	if runtime.GOOS == "windows" {
+		killed = 1
+	}
+	for mode, code := range map[string]int{"interrupt": 130, "stubborn": killed} {
 		t.Run(mode, func(t *testing.T) {
 			r := fakeRunner(t, mode)
 			setWaitDelay(t, time.Second)
 			_, err, took := cancelOnFirstLine(t, r)
 			e := wantError(t, err, Interrupted)
-			// Windows cannot interrupt, so it kills both.
-			if runtime.GOOS != "windows" && e.ExitCode != code {
+			if e.ExitCode != code {
 				t.Errorf("exit code %d, want %d", e.ExitCode, code)
 			}
 			if took > 10*time.Second {
