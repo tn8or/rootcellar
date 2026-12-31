@@ -17,12 +17,32 @@ func stopGently(cmd *exec.Cmd) {
 	// is in another one too, which restic makes, so restic can still reach the server.
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NEW_PROCESS_GROUP}
 	cmd.Cancel = func() error {
-		if interrupt(uint32(cmd.Process.Pid)) == nil {
-			return nil
+		group := uint32(cmd.Process.Pid)
+		// As long as this is open, no other process gets the ID.
+		process, err := windows.OpenProcess(windows.SYNCHRONIZE, false, group)
+		if err != nil {
+			return cmd.Process.Kill()
 		}
-		return cmd.Process.Kill() // or it has ended
+		if interrupt(group) != nil {
+			windows.CloseHandle(process)
+			return cmd.Process.Kill() // or it has ended
+		}
+		go func() {
+			defer windows.CloseHandle(process)
+			// One that has just started may not get the first. restic only heeds one.
+			for {
+				event, err := windows.WaitForSingleObject(process, interruptAgain)
+				if err != nil || event != uint32(windows.WAIT_TIMEOUT) {
+					return
+				}
+				_ = interrupt(group)
+			}
+		}()
+		return nil
 	}
 }
+
+const interruptAgain = 500 // milliseconds
 
 var (
 	kernel        = windows.NewLazySystemDLL("kernel32.dll")
