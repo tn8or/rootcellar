@@ -60,6 +60,8 @@ func (c *call) status() error {
 		c.say("Rootcellar is running, but with an older configuration than the one in\n%s. %s, or the changes are not used.", c.dir.Config(), restart(holder))
 	case running && !holder.Hosted && job.Running:
 		c.say("Rootcellar is running in a window. The background job cannot start until you stop it there.")
+	case running && waitsToStart(holder):
+		c.say("Rootcellar runs in the background, but cannot start the backups. What is wrong is told below.")
 	case running && holder.Hosted && unknown == nil:
 		c.say("Rootcellar runs in the background.")
 	case running:

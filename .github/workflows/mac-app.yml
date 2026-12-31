@@ -2,10 +2,10 @@ name: Mac app
 
 # The signed and notarized Rootcellar.app. It is apart from CI, as Apple can take
 # long to answer, and it needs the secrets of the environment "signing", which
-# only these two branches can use.
+# only main can use after ROOT-5.
 on:
   push:
-    branches: [main, ROOT-5-mac-agent]
+    branches: [main]
 
 permissions:
   contents: read

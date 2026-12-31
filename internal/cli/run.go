@@ -57,7 +57,12 @@ func (c *call) runAllTheTime() error {
 		return err
 	}
 
-	log.SetOutput(c.Err) // the engine logs too
+	log.SetOutput(c.Err)                                        // the engine logs too
+	if _, open := s.state.Problems[engine.StartProblem]; open { // also when a run by hand is what works again
+		log.Print("what kept the backups from starting is solved")
+		s.alerter().Report(engine.Event{Problem: engine.StartProblem, Solved: true})
+		s.saveState() // the engine sends the mail
+	}
 	e := s.engine(repo)
 	report, afterTick := e.Report, e.AfterTick
 	e.Report = func(ev engine.Event) {
@@ -108,11 +113,6 @@ func (s *session) openInTime(lock *datadir.Lock) (*restic.Repo, error) {
 	for {
 		repo, err := s.open()
 		if err == nil {
-			if _, open := s.state.Problems[engine.StartProblem]; open {
-				log.Print("what kept the backups from starting is solved")
-				alerter.Report(engine.Event{Problem: engine.StartProblem, Solved: true})
-				s.saveState() // the engine sends the mail
-			}
 			return repo, nil
 		}
 		if s.ctx.Err() != nil {
@@ -138,6 +138,11 @@ func (s *session) openInTime(lock *datadir.Lock) (*restic.Repo, error) {
 		case <-s.timer(openAgain):
 		}
 	}
+}
+
+// waitsToStart tells whether the background job waits in openInTime.
+func waitsToStart(holder datadir.HeldError) bool {
+	return holder.Repository == restic.CannotStart.String()
 }
 
 // refused tells whether macOS keeps this copy out of some folders.
@@ -243,6 +248,10 @@ func (c *call) backup() error {
 			if err := c.dir.RequestBackup(f.Path); err != nil {
 				return err
 			}
+		}
+		if waitsToStart(*running) {
+			c.say(`Rootcellar is running, but cannot start the backups yet. It makes this one when that is solved. "rootcellar status" tells what is wrong.`)
+			return nil
 		}
 		c.say(`Rootcellar is already running, and has been asked to do it. It sees that within a minute. "rootcellar status" shows how it goes.`)
 		return nil

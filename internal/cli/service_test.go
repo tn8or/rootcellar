@@ -1036,6 +1036,14 @@ func TestJobWithoutTheKey(t *testing.T) {
 				if h, held := m.dir.Holder(); !held || h.Repository != "cannot-start" || h.Config == "" {
 					t.Errorf("holder %+v", h)
 				}
+				for command, want := range map[string]string{
+					"status": "Rootcellar runs in the background, but cannot start the backups.",
+					"backup": "It makes this one when that is solved.",
+				} {
+					if code := m.run(t.Context(), command); code != 0 || !strings.Contains(m.out.String(), want) {
+						t.Errorf("%s: exit code %d:\n%s", command, code, m.out.String())
+					}
+				}
 				time.Sleep(14 * time.Minute)
 				synctest.Wait()
 				if sent, _ := box.mails(); len(sent) > 0 {
