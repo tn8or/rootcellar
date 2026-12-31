@@ -6,12 +6,15 @@ package datadir
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
+
+	"github.com/tn8or/rootcellar/internal/atomicfile"
 )
 
 // Dir is the data folder.
@@ -34,6 +37,9 @@ func (d Dir) path(name string) string { return filepath.Join(string(d), name) }
 // The files and folders in it.
 func (d Dir) Config() string { return d.path("config.yaml") }
 func (d Dir) State() string  { return d.path("state.json") }
+
+// HomeFile is where SetHome saves the home folder.
+func (d Dir) HomeFile() string { return d.path("home") }
 
 // Log is for a copy that the system has started.
 func (d Dir) Log() string { return d.path("service.log") }
@@ -64,6 +70,40 @@ func (d Dir) Create() error {
 		return err
 	}
 	return checkPrivate(string(d), len(entries) == 0)
+}
+
+// Home returns the home folder of the person who made the setup, which is what ~ means
+// there. The program may run as somebody else, such as SYSTEM on Windows. Without a
+// saved one, as in a setup from before it was saved, it is that of the current user.
+func (d Dir) Home() (string, error) {
+	b, err := os.ReadFile(d.HomeFile())
+	if errors.Is(err, fs.ErrNotExist) {
+		return os.UserHomeDir()
+	} else if err != nil {
+		return "", err
+	}
+	home := strings.TrimRight(string(b), "\r\n")
+	if err := checkHome(home); err != nil {
+		return "", fmt.Errorf("the file %s is damaged: %w. Write the full path of the home folder of the person whose files are backed up in it", d.HomeFile(), err)
+	}
+	return home, nil
+}
+
+// SetHome saves what Home returns from now on, also for other users.
+func (d Dir) SetHome(home string) error {
+	if err := checkHome(home); err != nil {
+		return err
+	}
+	// It gets the access of the data folder, so that also the person who made that can
+	// read it if an administrator saves it.
+	return atomicfile.Write(d.HomeFile(), []byte(home+"\n"), nil)
+}
+
+func checkHome(home string) error {
+	if !filepath.IsAbs(home) || strings.ContainsAny(home, "\r\n") {
+		return fmt.Errorf("%q is not the full path of a home folder", home)
+	}
+	return nil
 }
 
 // HeldError means that another copy of the program has the lock.

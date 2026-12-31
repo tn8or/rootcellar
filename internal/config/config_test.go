@@ -304,18 +304,15 @@ func TestLoad(t *testing.T) {
 	if err := os.WriteFile(path, []byte(designExample), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		t.Skip("no home directory")
-	}
-	c, err := Load(path)
+	home := t.TempDir()
+	c, err := Load(path, home)
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
 	if want := filepath.Join(home, "Documents"); c.Folders[0].Path != want {
 		t.Errorf("path = %q, want %q", c.Folders[0].Path, want)
 	}
-	if _, err := Load(path + ".missing"); err == nil {
+	if _, err := Load(path+".missing", home); err == nil {
 		t.Error("no error for a missing file")
 	}
 }

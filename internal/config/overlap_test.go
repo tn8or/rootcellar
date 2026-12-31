@@ -48,7 +48,7 @@ func TestLoadRefusesOverlap(t *testing.T) {
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Load(path); err == nil || !strings.Contains(err.Error(), "target") {
+	if _, err := Load(path, t.TempDir()); err == nil || !strings.Contains(err.Error(), "target") {
 		t.Errorf("got %v", err)
 	}
 }

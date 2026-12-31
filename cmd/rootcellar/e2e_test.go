@@ -619,7 +619,7 @@ func TestMailErrorInStatus(t *testing.T) {
 	w.want(0, words("status"), shown)
 	w.mail = mailbox{}
 	// While another copy runs, only that may change the state.
-	cfg, err := config.Load(w.data.Config())
+	cfg, err := config.Load(w.data.Config(), w.dir)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -88,7 +88,7 @@ func (c *call) runAllTheTime() error {
 		log.Print(warning)
 	}
 	if c.Hosted {
-		if err := c.openBackups(lock, repo, s.cfg); err != nil {
+		if err := s.openBackups(lock, repo); err != nil {
 			return err
 		}
 	}
@@ -123,7 +123,7 @@ func (s *session) openInTime(lock *datadir.Lock) (*restic.Repo, error) {
 			told = err.Error()
 			log.Printf("the backups cannot start yet: %v", err)
 			if first {
-				if err := lock.ReportRepository(restic.CannotStart.String(), refused(s.cfg)); err != nil {
+				if err := lock.ReportRepository(restic.CannotStart.String(), s.refused()); err != nil {
 					return nil, err
 				}
 				if warning := s.noMail(); warning != "" {
@@ -141,8 +141,8 @@ func (s *session) openInTime(lock *datadir.Lock) (*restic.Repo, error) {
 }
 
 // refused tells whether macOS keeps this copy out of some folders.
-func refused(cfg *config.Config) bool {
-	_, refused := access.Refused(cfg)
+func (s *session) refused() bool {
+	_, refused := access.Refused(s.cfg, s.home)
 	return refused
 }
 
@@ -153,17 +153,17 @@ var openLimit = 40 * time.Second
 // openBackups looks whether the backups can be opened, and whether macOS lets the
 // background job read all files. It tells others through the lock, as install waits for that. The engine
 // runs also if the backups cannot be opened, and keeps trying.
-func (c *call) openBackups(lock *datadir.Lock, repo *restic.Repo, cfg *config.Config) error {
-	ctx, cancel := context.WithTimeout(c.ctx, openLimit)
+func (s *session) openBackups(lock *datadir.Lock, repo *restic.Repo) error {
+	ctx, cancel := context.WithTimeout(s.ctx, openLimit)
 	defer cancel()
 	err := repo.Open(ctx)
-	if c.ctx.Err() != nil {
+	if s.ctx.Err() != nil {
 		return nil
 	}
 	result := datadir.RepositoryOpened
 	// A locked repository has been reached.
 	if err != nil && (ctx.Err() != nil || restic.KindOf(err) != restic.Locked) {
-		err = engine.BlameTarget(cfg.Target, err)
+		err = engine.BlameTarget(s.cfg.Target, err)
 		kind := restic.KindOf(err)
 		if ctx.Err() != nil {
 			kind = restic.Offline // no answer
@@ -171,7 +171,7 @@ func (c *call) openBackups(lock *datadir.Lock, repo *restic.Repo, cfg *config.Co
 		log.Printf("the backups cannot be opened yet: %v", err)
 		result = kind.String()
 	}
-	return lock.ReportRepository(result, refused(cfg))
+	return lock.ReportRepository(result, s.refused())
 }
 
 // doRequests does what other copies of the program have asked this one for.
@@ -227,7 +227,11 @@ func (c *call) backup() error {
 	}
 	folders := s.cfg.Folders
 	if len(c.args) > 0 {
-		f, ok := findFolder(folders, c.args[0])
+		given, err := c.expandHome(c.args[0])
+		if err != nil {
+			return err
+		}
+		f, ok := findFolder(folders, given)
 		if !ok {
 			return fmt.Errorf("%s is not among the folders in %s", c.args[0], c.dir.Config())
 		}
@@ -292,7 +296,7 @@ func (c *call) backup() error {
 
 // findFolder returns the folder that the user means.
 func findFolder(folders []config.Folder, given string) (config.Folder, bool) {
-	local := localPath(given)
+	local := fullPath(given)
 	for _, same := range []func(path string) bool{
 		func(path string) bool { return paths.Same(path, local) },
 		func(path string) bool { return paths.Same(paths.Resolve(path), paths.Resolve(local)) },

@@ -14,8 +14,6 @@ import (
 // newHome makes a home folder with these folders, and looks in Safari and Mail.
 func newHome(t *testing.T, folders ...string) string {
 	home, was := t.TempDir(), Probes
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
 	Probes = []string{"Library/Safari", "Library/Mail"}
 	t.Cleanup(func() { Probes = was })
 	for _, name := range folders {
@@ -49,7 +47,7 @@ func backingUp(folders ...string) *config.Config {
 func TestRefused(t *testing.T) {
 	home := newHome(t, "Library/Safari", "Library/Mail", "Documents")
 	mail := filepath.Join(home, "Library", "Mail")
-	if path, refused := Refused(backingUp(home)); refused {
+	if path, refused := Refused(backingUp(home), home); refused {
 		t.Errorf("%s is refused before it is locked", path)
 	}
 	lockOut(t, mail)
@@ -62,7 +60,7 @@ func TestRefused(t *testing.T) {
 		"another folder":  {backingUp(filepath.Join(home, "Documents")), false},
 		"a folder in it":  {backingUp(filepath.Join(mail, "V10")), false},
 	} {
-		path, refused := Refused(tc.cfg)
+		path, refused := Refused(tc.cfg, home)
 		if refused != tc.want || refused && path != mail {
 			t.Errorf("%s: %q, %v", name, path, refused)
 		}
@@ -109,7 +107,7 @@ func TestBackedUp(t *testing.T) {
 
 func TestMissingTellsNothing(t *testing.T) {
 	home := newHome(t)
-	if path, refused := Refused(backingUp(home)); refused {
+	if path, refused := Refused(backingUp(home), home); refused {
 		t.Errorf("%s is refused, but not there", path)
 	}
 }

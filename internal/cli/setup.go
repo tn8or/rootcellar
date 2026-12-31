@@ -60,6 +60,9 @@ func (c *call) setup() error {
 	}
 	defer lock.Unlock()
 	if _, err := os.Stat(c.dir.Config()); errors.Is(err, fs.ErrNotExist) {
+		if err := c.saveHome(); err != nil {
+			return err
+		}
 		if err := atomicfile.Write(c.dir.Config(), example, atomicfile.UserAndAdministrators); err != nil {
 			return err
 		}
@@ -69,6 +72,11 @@ func (c *call) setup() error {
 	s, err := c.load()
 	if err != nil {
 		return err
+	}
+	if !s.state.RecoveryConfirmed { // or it is from a version that did not save it, and install asks
+		if err := c.saveHome(); err != nil {
+			return err
+		}
 	}
 	if err := s.connect(); err != nil {
 		return err
@@ -86,7 +94,7 @@ func (c *call) setup() error {
 	}
 	if c.join {
 		c.say("\nSetup is done.\n")
-		c.sayRestoreFirst(s.cfg.Folders[0].Path)
+		s.sayRestoreFirst(s.cfg.Folders[0].Path)
 	} else {
 		c.say("\nSetup is done. Start the backups with\n\n  %s", c.startCommand())
 		if c.dataDir != "" {
@@ -101,11 +109,11 @@ func (c *call) setup() error {
 
 // sayRestoreFirst is for a computer that may replace another one, which has backed up
 // folder.
-func (c *call) sayRestoreFirst(folder string) {
-	c.say("If this computer replaces another one, restore your files first. Otherwise the next\nbackups are of folders where they are missing. For example:\n\n  %s\n  %s\n\nWhen your files are back in place, start the backups with\n\n  %s",
-		c.command(`snapshots "`+folder+`"`),
-		c.command(`restore latest "`+folder+`" --to "`+filepath.Join(homeDir(), "restored")+`"`),
-		c.startCommand())
+func (s *session) sayRestoreFirst(folder string) {
+	s.say("If this computer replaces another one, restore your files first. Otherwise the next\nbackups are of folders where they are missing. For example:\n\n  %s\n  %s\n\nWhen your files are back in place, start the backups with\n\n  %s",
+		s.command(`snapshots "`+folder+`"`),
+		s.command(`restore latest "`+folder+`" --to "`+filepath.Join(s.home, "restored")+`"`),
+		s.startCommand())
 }
 
 // connect makes sure that the target can be used, after the user has approved the

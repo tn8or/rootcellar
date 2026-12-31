@@ -34,6 +34,7 @@ var errNoKey = errors.New(`this computer has no key to the backups. Run "rootcel
 type session struct {
 	*call
 	cfg     *config.Config
+	home    string // what ~ means in the configuration
 	state   *state.State
 	secrets secrets.Store
 	ssh     sshconf.Files
@@ -63,22 +64,39 @@ func (c *call) lock(command string) (*datadir.Lock, error) {
 
 // loadConfig reads the configuration. The state is empty.
 func (c *call) loadConfig() (*session, error) {
-	cfg, err := config.Load(c.dir.Config())
+	home, err := c.dir.Home()
+	if err != nil {
+		return nil, err
+	}
+	cfg, err := config.Load(c.dir.Config(), home)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, errNotSetUp
 	} else if err != nil {
 		return nil, err
 	}
-	return c.newSession(cfg)
+	return c.newSession(cfg, home)
 }
 
-// newSession returns a session with cfg and an empty state.
-func (c *call) newSession(cfg *config.Config) (*session, error) {
+// saveHome saves the home folder of the person who runs this, as the background job and an
+// administrator have another one. One that is saved is never changed.
+func (c *call) saveHome() error {
+	if _, err := os.Stat(c.dir.HomeFile()); !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
+	return c.dir.SetHome(home)
+}
+
+// newSession returns a session with cfg, where ~ was home, and an empty state.
+func (c *call) newSession(cfg *config.Config, home string) (*session, error) {
 	version := cfg.Fingerprint()
 	if err := leaveOut(cfg, string(c.dir)); err != nil {
 		return nil, err
 	}
-	return &session{call: c, cfg: cfg, version: version, state: &state.State{},
+	return &session{call: c, cfg: cfg, home: home, version: version, state: &state.State{},
 		secrets: c.Secrets(c.dir.Secrets(), c.dataDir != ""), ssh: sshconf.Files{Dir: c.dir.SSH(), Traffic: c.dir.Traffic()}}, nil
 }
 
@@ -286,7 +304,7 @@ func (s *session) engine(repo *restic.Repo) *engine.Engine {
 		},
 	}
 	if s.Hosted { // a copy that a person has started has the access of the terminal
-		e.Access = func() (string, bool) { return access.Refused(s.cfg) }
+		e.Access = func() (string, bool) { return access.Refused(s.cfg, s.home) }
 	}
 	return e
 }

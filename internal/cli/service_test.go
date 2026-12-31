@@ -118,7 +118,11 @@ func (m *fakeManager) takeLock(command string, current bool) {
 	}
 	version := "older"
 	if current {
-		cfg, err := config.Load(m.dir.Config())
+		home, err := m.dir.Home()
+		if err != nil {
+			m.t.Fatal(err)
+		}
+		cfg, err := config.Load(m.dir.Config(), home)
 		if err != nil {
 			m.t.Fatal(err)
 		}
@@ -321,7 +325,11 @@ func TestInstallWaitsForTheJob(t *testing.T) {
 	var lock *datadir.Lock
 	polls := 0
 	m.program.after = func(d time.Duration) <-chan time.Time {
-		cfg, err := config.Load(m.dir.Config())
+		home, err := m.dir.Home()
+		if err != nil {
+			m.t.Fatal(err)
+		}
+		cfg, err := config.Load(m.dir.Config(), home)
 		polls++
 		switch polls {
 		case 3:

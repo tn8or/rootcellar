@@ -213,3 +213,52 @@ func TestHolderTellsWhoStartedIt(t *testing.T) {
 		t.Errorf("got %+v", got)
 	}
 }
+
+func TestHomeWithoutFile(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	for name, d := range map[string]Dir{"no file": newDir(t), "no data folder": Dir(filepath.Join(home, "none"))} {
+		if got, err := d.Home(); err != nil || got != home {
+			t.Errorf("%s: %q, %v, want %q", name, got, err, home)
+		}
+	}
+}
+
+func TestSetHome(t *testing.T) {
+	d := newDir(t)
+	anna := filepath.Join(t.TempDir(), "Anna Blåbær ")
+	if err := d.SetHome(anna); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := d.Home(); err != nil || got != anna {
+		t.Errorf("got %q, %v, want %q", got, err, anna)
+	}
+	if err := d.Create(); err != nil {
+		t.Errorf("the data folder is no longer good: %v", err)
+	}
+	for _, wrong := range []string{"", "anna", "~", anna + "\nx"} {
+		if err := d.SetHome(wrong); err == nil {
+			t.Errorf("saved %q", wrong)
+		}
+	}
+	if got, err := d.Home(); err != nil || got != anna {
+		t.Errorf("a refused one changed it to %q, %v", got, err)
+	}
+	// A guess would back up the wrong folders.
+	for _, damaged := range []string{"", "\n", "anna\n"} {
+		if err := os.WriteFile(d.HomeFile(), []byte(damaged), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := d.Home(); err == nil || !strings.Contains(err.Error(), d.HomeFile()) {
+			t.Errorf("%q gave %q, %v", damaged, got, err)
+		}
+	}
+	// As Notepad saves it.
+	if err := os.WriteFile(d.HomeFile(), []byte(anna+"\r\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := d.Home(); err != nil || got != anna {
+		t.Errorf("got %q, %v, want %q", got, err, anna)
+	}
+}

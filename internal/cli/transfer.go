@@ -28,7 +28,10 @@ import (
 
 // export writes the setup to a file for another computer.
 func (c *call) export() error {
-	path := localPath(c.args[0])
+	path, err := c.localPath(c.args[0])
+	if err != nil {
+		return err
+	}
 	if _, err := os.Lstat(path); err == nil {
 		return fmt.Errorf("%s is already there. Choose the name of a new file", path)
 	}
@@ -74,15 +77,11 @@ func (s *session) exported() (b transfer.Bundle, used bool, err error) {
 	if err != nil {
 		return none, false, err
 	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return none, false, err
-	}
 	// Not the one that was loaded, as the person may be writing it now.
-	if _, err := config.Parse(text, home); err != nil {
+	if _, err := config.Parse(text, s.home); err != nil {
 		return none, false, fmt.Errorf("%s: %w", s.dir.Config(), err)
 	}
-	if err := s.checkTilde(text, home); err != nil {
+	if err := s.checkTilde(text); err != nil {
 		return none, false, err
 	}
 
@@ -130,8 +129,8 @@ func (s *session) exported() (b transfer.Bundle, used bool, err error) {
 }
 
 // checkTilde refuses paths that only fit the home folder of this user.
-func (s *session) checkTilde(text []byte, home string) error {
-	found, err := config.PathsWithoutTilde(text, home)
+func (s *session) checkTilde(text []byte) error {
+	found, err := config.PathsWithoutTilde(text, s.home)
 	if err != nil || len(found) == 0 {
 		return err
 	}
@@ -224,7 +223,10 @@ const unchanged = "Nothing was changed on this computer."
 
 // importSetup puts the setup from a file in place.
 func (c *call) importSetup() error {
-	path := localPath(c.args[0])
+	path, err := c.localPath(c.args[0])
+	if err != nil {
+		return err
+	}
 	b, err := c.openFile(path)
 	if err != nil {
 		return err
@@ -244,6 +246,11 @@ func (c *call) importSetup() error {
 	finished, edited, err := s.compare(b, text)
 	if err != nil {
 		return err
+	}
+	if !finished { // or it is from a version that did not save it, and install asks
+		if err := c.saveHome(); err != nil {
+			return err
+		}
 	}
 
 	c.say("Putting the setup in place, and checking that the backups can be opened. This can take\na few minutes the first time.")
@@ -270,7 +277,7 @@ func (c *call) importSetup() error {
 	c.say("\nIt works: this computer can open the backups. Delete the file\n\n  %s\n\nas it is no longer needed.\n", path)
 	if others != nil {
 		c.say("There are already backups from another computer.\n")
-		c.sayRestoreFirst(others.Paths[0])
+		s.sayRestoreFirst(others.Paths[0])
 	} else {
 		c.say("Start the backups with\n\n  %s", c.startCommand())
 	}
@@ -318,7 +325,7 @@ func (c *call) fit(b transfer.Bundle) (s *session, text string, err error) {
 	if text, err = transfer.ConfigFor(b, runtime.GOOS); err != nil {
 		return nil, "", err
 	}
-	home, err := os.UserHomeDir()
+	home, err := c.dir.Home()
 	if err != nil {
 		return nil, "", err
 	}
@@ -341,7 +348,7 @@ func (c *call) fit(b transfer.Bundle) (s *session, text string, err error) {
 			return nil, "", err
 		}
 	}
-	s, err = c.newSession(cfg)
+	s, err = c.newSession(cfg, home)
 	return s, text, err
 }
 
@@ -549,7 +556,7 @@ func (s *session) takeBack(b transfer.Bundle, mailBefore string, edited bool, wh
 
 func (s *session) removeImport(b transfer.Bundle, mailBefore string) error {
 	// The configuration, the state and the key are those of the file, or compare had refused.
-	err := errors.Join(removeIfThere(s.dir.Config()), removeIfThere(s.dir.State()), s.secrets.Delete(secrets.RepoKey))
+	err := errors.Join(removeIfThere(s.dir.Config()), removeIfThere(s.dir.State()), removeIfThere(s.dir.HomeFile()), s.secrets.Delete(secrets.RepoKey))
 	if t := s.cfg.Target; t.Host != "" {
 		key, keyErr := parseHostKey(b.HostKey)
 		if keyErr == nil {
