@@ -1134,6 +1134,9 @@ var replacedWhileRunning = []string{"check while run has the lock", "stop while 
 
 // The program is inside the app, so the shell does not find it.
 func TestInstallShowsTheAlias(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the line is for the shell of a Mac, and Windows has other quotes")
+	}
 	was := onMac
 	t.Cleanup(func() { onMac = was })
 	const line = "  echo 'alias rootcellar=/opt/rootcellar/rootcellar' >> ~/.zshrc\n"
