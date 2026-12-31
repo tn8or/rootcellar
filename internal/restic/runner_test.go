@@ -219,11 +219,11 @@ func TestRunCancel(t *testing.T) {
 	}
 }
 
-// A program that has just started may not get an interrupt on Windows.
+// On Windows, a program that has not begun yet cannot get an interrupt.
 func TestRunCancelWhileStarting(t *testing.T) {
-	for n := range 40 {
+	for n := range 200 {
 		r := fakeRunner(t, "interrupt")
-		after := time.Duration(n+1) * time.Millisecond
+		after := time.Duration(n%40+1) * time.Millisecond
 		ctx, cancel := context.WithTimeout(t.Context(), after)
 		start := time.Now()
 		err := r.Run(ctx, nil)

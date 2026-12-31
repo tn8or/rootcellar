@@ -3,9 +3,12 @@
 package restic
 
 import (
+	"errors"
 	"os/exec"
+	"slices"
 	"sync"
 	"syscall"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -17,53 +20,51 @@ func stopGently(cmd *exec.Cmd) {
 	// is in another one too, which restic makes, so restic can still reach the server.
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NEW_PROCESS_GROUP}
 	cmd.Cancel = func() error {
-		group := uint32(cmd.Process.Pid)
-		// As long as this is open, no other process gets the ID.
-		process, err := windows.OpenProcess(windows.SYNCHRONIZE, false, group)
-		if err != nil {
-			return cmd.Process.Kill()
+		if interrupt(uint32(cmd.Process.Pid)) == nil {
+			return nil
 		}
-		if interrupt(group) != nil {
-			windows.CloseHandle(process)
-			return cmd.Process.Kill() // or it has ended
-		}
-		go func() {
-			defer windows.CloseHandle(process)
-			// One that has just started may not get the first. restic only heeds one.
-			for {
-				event, err := windows.WaitForSingleObject(process, interruptAgain)
-				if err != nil || event != uint32(windows.WAIT_TIMEOUT) {
-					return
-				}
-				_ = interrupt(group)
-			}
-		}()
-		return nil
+		return cmd.Process.Kill() // or it has ended
 	}
 }
 
-const interruptAgain = 500 // milliseconds
-
 var (
-	kernel        = windows.NewLazySystemDLL("kernel32.dll")
-	attachConsole = kernel.NewProc("AttachConsole")
-	freeConsole   = kernel.NewProc("FreeConsole")
+	kernel           = windows.NewLazySystemDLL("kernel32.dll")
+	attachConsole    = kernel.NewProc("AttachConsole")
+	freeConsole      = kernel.NewProc("FreeConsole")
+	consoleProcesses = kernel.NewProc("GetConsoleProcessList")
 
 	consoleLock sync.Mutex // a process has only one
 )
+
+var errNotReady = errors.New("the program has not begun")
 
 // interrupt sends Ctrl-Break to a group of processes with the ID of its first one. That
 // takes the console that they use.
 func interrupt(group uint32) error {
 	consoleLock.Lock()
 	defer consoleLock.Unlock()
-	if windows.GenerateConsoleCtrlEvent(windows.CTRL_BREAK_EVENT, group) == nil {
-		return nil
-	}
 	// A service has no console, so Windows gave the group one of its own.
-	if ok, _, err := attachConsole.Call(uintptr(group)); ok == 0 {
-		return err
+	if len(onConsole()) == 0 {
+		if ok, _, err := attachConsole.Call(uintptr(group)); ok == 0 {
+			return err
+		}
+		defer freeConsole.Call()
 	}
-	defer freeConsole.Call()
+	// A program joins the console before any of its own code runs. If Ctrl-Break is sent
+	// before that, it gets neither this one nor any later one.
+	if !slices.Contains(onConsole(), group) {
+		return errNotReady
+	}
 	return windows.GenerateConsoleCtrlEvent(windows.CTRL_BREAK_EVENT, group)
+}
+
+// onConsole returns the processes that use the console of this one, or none if it has none.
+func onConsole() []uint32 {
+	for ids := make([]uint32, 64); ; {
+		n, _, _ := consoleProcesses.Call(uintptr(unsafe.Pointer(&ids[0])), uintptr(len(ids)))
+		if int(n) <= len(ids) {
+			return ids[:n]
+		}
+		ids = make([]uint32, n)
+	}
 }

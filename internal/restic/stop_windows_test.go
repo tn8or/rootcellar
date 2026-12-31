@@ -14,7 +14,7 @@ import (
 
 // A service has no console, which Windows needs for an interrupt.
 func TestRunCancelWithoutConsole(t *testing.T) {
-	cmd := exec.Command(os.Args[0], "-test.run", "^TestRunCancel$", "-test.v")
+	cmd := exec.Command(os.Args[0], "-test.run", "^TestRunCancel(WhileStarting)?$", "-test.v")
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.DETACHED_PROCESS}
 	out, err := cmd.CombinedOutput()
 	if err != nil || !strings.Contains(string(out), "--- PASS: TestRunCancel/interrupt") {
