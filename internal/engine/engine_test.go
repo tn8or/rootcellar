@@ -40,6 +40,7 @@ type fakeRepo struct {
 	errs       map[string]error
 	unreadable []restic.FileError
 	noSnapshot string
+	shadowed   bool
 	during     func(call string) // called while the call runs
 	excludes   []string
 	reindexed  int // not in calls, as it is a part of the next backup
@@ -62,7 +63,7 @@ func (f *fakeRepo) Backup(_ context.Context, folder string, excludes []string) (
 	if err := f.call("backup " + folder); err != nil {
 		return restic.BackupResult{}, err
 	}
-	return restic.BackupResult{SnapshotID: "1", Unreadable: f.unreadable, NoSnapshot: f.noSnapshot}, nil
+	return restic.BackupResult{SnapshotID: "1", Unreadable: f.unreadable, NoSnapshot: f.noSnapshot, Shadowed: f.shadowed}, nil
 }
 
 func (f *fakeRepo) Reindex(context.Context) error {
@@ -936,7 +937,7 @@ func TestNoSnapshot(t *testing.T) {
 	b := newBench(t, every4h("/a")).maintained()
 	want := func(reason string) {
 		t.Helper()
-		if got := b.saved().Folders["/a"]; got.NoSnapshot != reason || got.LastSuccess.IsZero() {
+		if got := b.saved().Folders["/a"]; got.NoSnapshot != reason || got.Shadowed != (reason == "") || got.LastSuccess.IsZero() {
 			t.Errorf("saved %+v, want %q", got, reason)
 		}
 	}
@@ -947,7 +948,7 @@ func TestNoSnapshot(t *testing.T) {
 	b.tick(4 * time.Hour) // the newest backup is still the first
 	want("no room")
 	delete(b.repo.errs, "backup /a")
-	b.repo.noSnapshot = ""
+	b.repo.noSnapshot, b.repo.shadowed = "", true
 	b.tick(8 * time.Hour)
 	want("")
 }

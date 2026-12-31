@@ -61,7 +61,7 @@ func TestStatusKnowsThatTheJobReadsOpenFiles(t *testing.T) {
 	file := `C:\Users\anna\AppData\Local\App\Cookies`
 	now := time.Now()
 	st := &state.State{MachineID: "m", RecoveryConfirmed: true, Folders: map[string]state.FolderState{
-		m.folder: {LastSuccess: now, NoSuccessSince: now, FailingFiles: map[string]time.Time{file: now}}}}
+		m.folder: {LastSuccess: now, NoSuccessSince: now, Shadowed: true, FailingFiles: map[string]time.Time{file: now}}}}
 	if err := st.Save(m.dir.State()); err != nil {
 		t.Fatal(err)
 	}

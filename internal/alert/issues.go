@@ -57,7 +57,7 @@ func (a *Alerter) Issues() []Issue {
 			files = append(files[:filesListed], fmt.Sprintf(`and %d more. "rootcellar status --files" lists them all`, more))
 		}
 		todo := filesTodo
-		if slices.ContainsFunc(names, a.lockedByProgram) {
+		if slices.ContainsFunc(names, func(name string) bool { return a.lockedByProgram(f.Path, name) }) {
 			todo += " Files in AppData belong to programs, which can keep them locked all the time. There is no mail about those."
 		}
 		issues = append(issues, Issue{f.Path, filesTitle(f.Path), since, todo, Indent(strings.Join(files, "\n")), true})

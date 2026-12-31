@@ -73,7 +73,9 @@ func (c *call) setup() error {
 	if err != nil {
 		return err
 	}
-	if !s.state.RecoveryConfirmed { // or it is from a version that did not save it, and install asks
+	// If the setup was finished, or was before its state was damaged, it is from a version
+	// that did not save the home folder. This may be another person, so install asks.
+	if _, err := os.Stat(c.damagedState()); errors.Is(err, fs.ErrNotExist) && !s.state.RecoveryConfirmed {
 		if err := c.saveHome(); err != nil {
 			return err
 		}

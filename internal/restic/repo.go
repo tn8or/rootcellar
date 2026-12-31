@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log"
 	"os"
 	"path"
 	"path/filepath"
@@ -68,6 +69,7 @@ type BackupResult struct {
 	// NoSnapshot is restic's reason if Repo.Snapshot is set, but no shadow copy was made.
 	// Files that were locked are then in Unreadable.
 	NoSnapshot string
+	Shadowed   bool // whether it read from a shadow copy
 }
 
 // Snapshot is a saved snapshot.
@@ -221,6 +223,8 @@ func (r *Repo) Backup(ctx context.Context, folder string, excludes []string) (Ba
 				switch {
 				case !about:
 					res.Unreadable = append(res.Unreadable, FileError{m.Item, m.Error.Message})
+				case reason == "":
+					log.Printf("the shadow copy of the disk may be left: %s", m.Error.Message)
 				case res.NoSnapshot == "":
 					res.NoSnapshot = reason
 				}
@@ -233,6 +237,7 @@ func (r *Repo) Backup(ctx context.Context, folder string, excludes []string) (Ba
 			err = save()
 			res.NoSnapshot = reason
 		}
+		res.Shadowed = res.NoSnapshot == ""
 	} else {
 		err = save()
 	}

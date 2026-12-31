@@ -67,8 +67,8 @@ type Alerter struct {
 	Host     string // the name of this computer in the mails
 	MacJob   bool   // whether the problems are those of the background job on a Mac
 	AllFiles bool   // whether Issues lists every file that cannot be read
-	// ReadsOpenFiles means that the backups are made from shadow copies, which have the
-	// files that programs keep locked.
+	// ReadsOpenFiles means that the backups are to be made from shadow copies, which have
+	// the files that programs keep locked. Whether one was, is in the state.
 	ReadsOpenFiles bool
 
 	failures    int       // to send, in a row
@@ -318,9 +318,10 @@ var appData = regexp.MustCompile(`(?i)^[a-z]:\\Users\\[^\\]+\\AppData\\`)
 
 // lockedByProgram tells whether path is where programs on Windows keep their own files. They
 // keep some locked all the time, and a person can do nothing about it, so there is no mail
-// about them. With shadow copies, that is not why a file cannot be read.
-func (a *Alerter) lockedByProgram(path string) bool {
-	return !a.ReadsOpenFiles && appData.MatchString(path)
+// about them. If the newest backup of the folder read from a shadow copy, that is not why a
+// file cannot be read.
+func (a *Alerter) lockedByProgram(folder, path string) bool {
+	return !(a.ReadsOpenFiles && a.State.Folders[folder].Shadowed) && appData.MatchString(path)
 }
 
 // dueFiles returns the notices about files that could not be read for days, one
@@ -337,7 +338,7 @@ func (a *Alerter) dueFiles(now time.Time) []notice {
 		var old, added []string // in the last mail or not
 		for _, path := range slices.Sorted(maps.Keys(failing)) {
 			switch {
-			case a.lockedByProgram(path): // Issues tells about these
+			case a.lockedByProgram(f.Path, path): // Issues tells about these
 				continue
 			case slices.Contains(p.Mailed, path):
 				old = append(old, path)

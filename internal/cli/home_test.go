@@ -118,6 +118,17 @@ func TestSetupAndImportSaveHome(t *testing.T) {
 		as(m, other, "", "setup", "--new-repository") // install asks which home folder is right
 		m.wantHome("")
 	})
+	t.Run("setup --join after a damaged state", func(t *testing.T) {
+		m := newMachine(t)
+		_, other := folders()
+		if err := os.WriteFile(m.dir.State(), []byte("{damaged"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		for range 2 { // the second time, the damaged file has been moved
+			as(m, other, "", "setup", "--join")
+			m.wantHome("")
+		}
+	})
 	t.Run("import", func(t *testing.T) {
 		m := newMachine(t)
 		anna, other := folders()

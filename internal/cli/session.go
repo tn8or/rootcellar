@@ -120,7 +120,7 @@ func (c *call) load() (*session, error) {
 			return nil, notedError{err, note}
 		}
 		// Joining makes what is needed of a new one.
-		aside := c.dir.State() + ".damaged"
+		aside := c.damagedState()
 		if err := os.Rename(c.dir.State(), aside); err != nil {
 			return nil, err
 		}
@@ -132,6 +132,9 @@ func (c *call) load() (*session, error) {
 	}
 	return s, nil
 }
+
+// damagedState is where a state file that cannot be read is moved.
+func (c *call) damagedState() string { return c.dir.State() + ".damaged" }
 
 // loadSetUp is load for what needs a finished setup.
 func (c *call) loadSetUp() (*session, error) {
