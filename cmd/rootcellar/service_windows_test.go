@@ -309,7 +309,7 @@ func TestServiceBacksUpOpenFiles(t *testing.T) {
 	p.types(1, `.\rootcellar.exe setup`, "an example was written to", i.data.Config())
 	target := filepath.Join(p.folder, "backup")
 	said := p.act(0, "setup", "target: '"+target+"'\nfolders: [{path: '~'}]\n")
-	if !strings.Contains(said, `rootcellar.exe" install`) && !strings.Contains(said, `.exe install`) || !strings.Contains(said, `"Run as administrator"`) {
+	if !strings.Contains(said, `& "`+p.tests+`" install`) || !strings.Contains(said, `"Run as administrator"`) {
 		t.Errorf("setup does not tell how to go on:\n%s", said)
 	}
 	p.types(1, `.\rootcellar.exe install`, `"Run as administrator"`, "Nothing was changed")
@@ -392,6 +392,12 @@ func (i *installation) sent() int {
 	return len(found)
 }
 
+// locks counts the files at the target that say that a restic works there.
+func (i *installation) locks() int {
+	found, _ := filepath.Glob(filepath.Join(i.dir, "disk", "backup", "locks", "*"))
+	return len(found)
+}
+
 var shadowID = regexp.MustCompile(`(?i)Shadow Copy ID: (\{[0-9a-f-]{36}\})`)
 
 // shadowCopies returns the IDs of all shadow copies on this computer.
@@ -408,15 +414,17 @@ func shadowCopies(t *testing.T) []string {
 	return ids
 }
 
+func otherThan(before, now []string) []string {
+	return slices.DeleteFunc(now, func(id string) bool { return slices.Contains(before, id) })
+}
+
 // The service stops in time while it makes a shadow copy and while it reads from one, and
 // leaves none behind.
 func TestServiceStopDuringBackup(t *testing.T) {
 	before := shadowCopies(t)
 	i := newInstallation(t)
 	i.writeRandom(filepath.Join(i.docs, "large"), largeBackup)
-	newOnes := func() []string {
-		return slices.DeleteFunc(shadowCopies(t), func(id string) bool { return slices.Contains(before, id) })
-	}
+	newOnes := func() []string { return otherThan(before, shadowCopies(t)) }
 	stop := func(during string) {
 		t.Helper()
 		begin := time.Now()
@@ -427,10 +435,12 @@ func TestServiceStopDuringBackup(t *testing.T) {
 		if i.pid() != 0 || i.done() != 0 {
 			i.fatalf("it did not stop %s", during)
 		}
-		// Windows removes the copy when it sees that restic is gone.
-		begin = time.Now()
-		i.waitUntil("no shadow copy is left after a stop "+during, time.Minute, func() bool { return len(newOnes()) == 0 })
-		t.Logf("no shadow copy was left %s after a stop %s", time.Since(begin).Round(100*time.Millisecond), during)
+		if n := len(newOnes()); n != 0 {
+			t.Errorf("%d shadow copies are left after a stop %s", n, during)
+		}
+		if n := i.locks(); n != 0 {
+			t.Errorf("%d locks are left after a stop %s", n, during)
+		}
 	}
 
 	i.install(i.download)
@@ -454,10 +464,13 @@ func TestServiceStopDuringBackup(t *testing.T) {
 	if f := i.state().Folders[i.docs]; !f.Shadowed {
 		t.Errorf("not from a shadow copy: %+v", f)
 	}
-	i.waitUntil("no shadow copy is left", time.Minute, func() bool { return len(newOnes()) == 0 })
+	if n := len(newOnes()); n != 0 {
+		t.Errorf("%d shadow copies are left", n)
+	}
 }
 
 func TestServiceInstallAgain(t *testing.T) {
+	before := shadowCopies(t)
 	i := newInstallation(t)
 	i.writeRandom(filepath.Join(i.docs, "large"), largeBackup)
 	i.install(i.download)
@@ -489,6 +502,9 @@ func TestServiceInstallAgain(t *testing.T) {
 		t.Error("the old program still runs")
 	}
 	i.waitUntil("the backup after it", 5*time.Minute, func() bool { return i.done() == 1 })
+	if left := otherThan(before, shadowCopies(t)); len(left) != 0 {
+		t.Errorf("%d shadow copies are left", len(left))
+	}
 
 	i.say(newer, 0, words("uninstall"), string(i.data))
 	if status, err := service.New().Query(); err != nil || status != (service.Status{}) {
