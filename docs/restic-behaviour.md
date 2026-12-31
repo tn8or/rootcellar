@@ -80,4 +80,13 @@ Tested from 2026-12-28 to 2026-12-30 with a Mac, a Windows computer and a sub-ac
 - **Files that cannot be read:** 613 in that backup, as other programs had them open. Those looked at were caches and lock files of a browser. Reading them takes VSS.
 - **Small files, on Windows:** at most 65 files a second, and about 160 after restic was excluded from scanning by Windows Defender. The files may have differed too, so this is no proof.
 
-Not tested: a full quota on a Storage Box. A Windows service, VSS, and macOS with and without Full Disk Access are tested when Rootcellar runs in the background (ROOT-5).
+Not tested: a full quota on a Storage Box.
+
+## In the background
+
+Tried on 2026-12-30 with small programs, before the background service is built. Windows was a machine at GitHub, and macOS 27.3 was a real Mac with System Integrity Protection.
+
+- **Windows service with VSS:** as SYSTEM, restic could not read a file that another program held open, or `NTUSER.DAT` of the user who was logged in. With `--use-fs-snapshot`, both were in the backup, and the content of the open file was right. Paths in the snapshot stay the same, the backup took 12 seconds, and no shadow copy was left behind.
+- **What else SYSTEM can do:** it read a file that only the user had access to, opened the data folder that a user had made with `setup`, and sent a backup with our SSH client. Its home folder is not that of the user, so `~` must be the folder of the user who ran `setup`.
+- **Full Disk Access:** launchd started a program that started another one to look in `~/Library/Safari`, `Mail` and `Messages`. All were refused without Full Disk Access. When the first program had it, the other one could read them too, so restic needs no access of its own.
+- **An update takes Full Disk Access away** when the program is not signed. After it was replaced with a new version, all were refused again, although it was still at the same path. Signed versions are not tested.
