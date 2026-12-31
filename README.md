@@ -95,14 +95,14 @@ cd ~\Downloads
 .\rootcellar.exe install
 ```
 
-This copies the program to `C:\Program Files\Rootcellar` and starts the service. You can then delete the downloaded one. Windows does not know the command `rootcellar`, so write the whole path. The person who made the setup needs no administrator for these:
+This copies the program to `C:\Program Files\Rootcellar`, makes the command `rootcellar` known, and starts the service. You can then delete the downloaded one. Open a new PowerShell window, as those that were open do not know the command yet. The person who made the setup needs no administrator for these:
 
 ```powershell
-& "C:\Program Files\Rootcellar\rootcellar.exe" status   # when each folder was backed up, and what is wrong
-& "C:\Program Files\Rootcellar\rootcellar.exe" backup   # now, and not when it is time
-& "C:\Program Files\Rootcellar\rootcellar.exe" restore latest ~/Documents/letter.txt --to ~/restored
-& "C:\Program Files\Rootcellar\rootcellar.exe" stop     # until the computer restarts, or you start it
-& "C:\Program Files\Rootcellar\rootcellar.exe" start
+rootcellar status   # when each folder was backed up, and what is wrong
+rootcellar backup   # now, and not when it is time
+rootcellar restore latest ~/Documents/letter.txt --to ~/restored
+rootcellar stop     # until the computer restarts, or you start it
+rootcellar start
 ```
 
 To update, download the new program and run `install` with it as administrator. To remove Rootcellar, run `.\rootcellar.exe uninstall` as administrator, with a downloaded program. It keeps the setup in `C:\ProgramData\Rootcellar`, and the backups.
@@ -110,7 +110,9 @@ To update, download the new program and run `install` with it as administrator. 
 **What you should know first:**
 
 - **The service can read every file on the computer.** So the person who made the setup can have any file backed up and can restore it, also files of other people who use the computer. An administrator can do that too.
-- **A share on the network** is opened by the service as the computer, and not as you. Many servers and home storage boxes refuse that, and `install` then tells. A server with SFTP does not have this problem. Write a share as `\\server\share`, as the service does not see your drive letters.
+- **The backups must go to a place that nobody can misuse.** The service may change every file on the computer, and a link in the folder with the backups could make it delete others. So `install` refuses a folder on this computer that people other than administrators can change or move, and a share on this same computer. Use a server with SFTP, which is best anyway, as a disk in the same room can be lost with the computer. A disk with exFAT works too, as it has no links, but everybody who uses the computer can read and delete the files on it. Otherwise, leave out `install` and use `rootcellar run` in an ordinary window, which has only your own rights.
+- **The service keeps to one setup.** `install` saves which data folder it is for and who made it. If that folder is replaced by a link, or somebody else gets access to change it, the service does not start the backups, and `status` tells where the log is.
+- **A share on the network** is opened by the service as the computer, and not as you. Many servers and home storage boxes refuse that, and `install` then tells. A server with SFTP does not have this problem. Write a share as `\\server\share`, as the service does not see your drive letters. It must be an ordinary Windows share (SMB).
 - **Not tested yet:** a real share, a restart or shutdown during a backup, and Windows on ARM.
 
 ### Faster backups on Windows
