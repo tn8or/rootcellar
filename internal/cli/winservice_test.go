@@ -252,7 +252,7 @@ func TestQuotedProgram(t *testing.T) {
 		t.Skip("elsewhere it is quoted")
 	}
 	for program, want := range map[string]string{
-		`C:\rootcellar.exe`: `C:\rootcellar.exe`, `C:\Program Files\Rootcellar\rootcellar.exe`: `C:\"Program Files"\Rootcellar\rootcellar.exe`,
+		`C:\rootcellar.exe`: `C:\rootcellar.exe`, `C:\Program Files\Rootcellar\rootcellar.exe`: `& "C:\Program Files\Rootcellar\rootcellar.exe"`,
 	} {
 		if got := quotedProgram(program); got != want {
 			t.Errorf("%s is %s, want %s", program, got, want)

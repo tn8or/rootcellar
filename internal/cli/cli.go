@@ -315,17 +315,14 @@ func (c *call) command(rest string) string {
 	return "rootcellar " + rest + " --data-dir " + quoted(c.dataDir)
 }
 
-// quotedProgram returns the path of a program as the start of a command. PowerShell takes a
-// path that begins with a quote for a text, but knows this, and so does the older window.
+// quotedProgram returns the path of a program as the start of a command. On Windows, that is
+// for PowerShell, which takes what begins with a quote for a text.
 func quotedProgram(path string) string {
-	if runtime.GOOS != "windows" {
-		return quoted(path)
+	q := quoted(path)
+	if runtime.GOOS == "windows" && q != path {
+		return "& " + q
 	}
-	names := strings.Split(path, `\`)
-	for i, name := range names {
-		names[i] = quoted(name)
-	}
-	return strings.Join(names, `\`)
+	return q
 }
 
 // quoted returns a path as one argument for the shell, with quotes only if it needs them.

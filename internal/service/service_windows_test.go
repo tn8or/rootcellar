@@ -56,12 +56,14 @@ func (h hosting) wantEnd() {
 
 func TestHostStops(t *testing.T) {
 	for _, cmd := range []svc.Cmd{svc.Stop, svc.Shutdown} {
-		finish := make(chan struct{})
+		began, finish := make(chan struct{}), make(chan struct{})
 		h := newHosting(t, func(ctx context.Context) int {
+			close(began)
 			<-ctx.Done()
 			<-finish // as when it saves the state
 			return 1
 		})
+		<-began
 		h.requests <- svc.ChangeRequest{Cmd: svc.Interrogate}
 		if s := <-h.status; s.State != svc.Running {
 			t.Errorf("asked how it is: %+v", s)

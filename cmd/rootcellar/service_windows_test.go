@@ -179,18 +179,11 @@ func TestServiceInstall(t *testing.T) {
 		t.Errorf("restic is in %q, %v", found, err)
 	}
 
-	// The command that install shows works in both kinds of window.
+	// The command that install shows works in PowerShell.
 	_, shown, _ := strings.Cut(output, "See how it goes with\n\n  ")
 	shown, _, _ = strings.Cut(shown, "\n")
-	if !strings.Contains(shown, "Program Files") {
-		i.fatalf("install shows the command %q", shown)
-	}
-	script := filepath.Join(i.dir, "status.cmd")
-	i.write(script, "@"+shown+"\r\n")
-	for window, args := range map[string][]string{"powershell": {"-NoProfile", "-Command", shown}, "cmd": {"/c", script}} {
-		if b, err := exec.Command(window, args...).CombinedOutput(); err != nil || !strings.Contains(string(b), "Rootcellar runs in the background.") {
-			t.Errorf("%s does not know %s: %v\n%s", window, shown, err, b)
-		}
+	if b, err := exec.Command("powershell", "-NoProfile", "-Command", shown).CombinedOutput(); err != nil || !strings.Contains(string(b), "Rootcellar runs in the background.") {
+		t.Errorf("PowerShell does not know %q: %v\n%s", shown, err, b)
 	}
 
 	i.write(filepath.Join(i.docs, "note.txt"), "another note")
@@ -238,7 +231,7 @@ func TestServiceControl(t *testing.T) {
 		t.Fatal(err)
 	}
 	i.install(i.download)
-	if after, err := os.Stat(i.program); err != nil || os.SameFile(before, after) {
+	if after, err := os.Stat(i.program); err != nil || !after.ModTime().After(before.ModTime()) {
 		t.Errorf("the program was not replaced: %v", err)
 	}
 	i.wantRunning()

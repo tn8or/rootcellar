@@ -127,7 +127,7 @@ func (c *call) install() error {
 		about += fmt.Sprintf("The command rootcellar is only known in Terminal when you have pasted this line there\nonce, and opened a new window:\n\n  %s\n\n", aliasLine(installed.Program))
 	}
 	if onWindows {
-		about += "Windows does not know the command rootcellar, so write the whole path. "
+		about += "Windows does not know the command rootcellar, so write the whole path in PowerShell. "
 	}
 	about += "See how it goes with\n\n  " + c.installedCommand(installed.Program, "status")
 	switch {
