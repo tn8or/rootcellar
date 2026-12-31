@@ -20,6 +20,10 @@ import (
 // RESTIC_, because Run removes those.
 const fakeEnv = "ROOTCELLAR_FAKE_RESTIC"
 
+// fakeStart is how long it takes until there would be something to clean up. On Windows,
+// restic is killed before that.
+const fakeStart = 700 * time.Millisecond
+
 var resticBin string
 
 func TestMain(m *testing.M) {
@@ -294,6 +298,7 @@ func fake(mode string) int {
 	case "interrupt":
 		c := make(chan os.Signal, 1)
 		signal.Notify(c, os.Interrupt)
+		time.Sleep(fakeStart)
 		fmt.Println("ready")
 		select {
 		case <-c:
@@ -303,6 +308,7 @@ func fake(mode string) int {
 		}
 	case "stubborn":
 		signal.Notify(make(chan os.Signal, 1), os.Interrupt) // to ignore it would end the program on Windows
+		time.Sleep(fakeStart)
 		fmt.Println("ready")
 		time.Sleep(20 * time.Second)
 	case "child", "child-exit":
