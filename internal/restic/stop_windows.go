@@ -3,15 +3,18 @@
 package restic
 
 import (
-	"errors"
 	"os/exec"
-	"slices"
 	"sync"
 	"syscall"
-	"unsafe"
+	"time"
 
 	"golang.org/x/sys/windows"
 )
+
+// youngest is how old restic must be to get an interrupt. In the first milliseconds, it can
+// be lost, also if it is sent again later, and restic would go on. It has nothing to remove
+// so early, as it needs longer than this to open the repository.
+const youngest = 500 * time.Millisecond
 
 // stopGently makes the end of the context of cmd an interrupt, as restic must then remove
 // its shadow copy and its lock. Windows keeps the shadow copy of a program that is killed.
@@ -20,71 +23,48 @@ func stopGently(cmd *exec.Cmd) {
 	// is in another one too, which restic makes, so restic can still reach the server.
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NEW_PROCESS_GROUP}
 	cmd.Cancel = func() error {
-		group := uint32(cmd.Process.Pid)
-		// As long as this is open, no other process gets the ID.
-		process, err := windows.OpenProcess(windows.SYNCHRONIZE, false, group)
-		if err != nil {
-			return cmd.Process.Kill()
+		id := uint32(cmd.Process.Pid)
+		if age(id) >= youngest && interrupt(id) == nil {
+			return nil
 		}
-		if interrupt(group) != nil {
-			windows.CloseHandle(process)
-			return cmd.Process.Kill() // or it has ended
-		}
-		go func() {
-			defer windows.CloseHandle(process)
-			// The first can be lost while the program begins. restic only heeds one.
-			for {
-				event, err := windows.WaitForSingleObject(process, interruptAgain)
-				if err != nil || event != uint32(windows.WAIT_TIMEOUT) {
-					return
-				}
-				_ = interrupt(group)
-			}
-		}()
-		return nil
+		return cmd.Process.Kill() // or it has ended
 	}
 }
 
-const interruptAgain = 500 // milliseconds
+// age returns how long ago a process was made, or 0 if that is not known.
+func age(process uint32) time.Duration {
+	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, process)
+	if err != nil {
+		return 0
+	}
+	defer windows.CloseHandle(h)
+	var made, ended, kernel, user windows.Filetime
+	if err := windows.GetProcessTimes(h, &made, &ended, &kernel, &user); err != nil {
+		return 0
+	}
+	return time.Since(time.Unix(0, made.Nanoseconds()))
+}
 
 var (
-	kernel           = windows.NewLazySystemDLL("kernel32.dll")
-	attachConsole    = kernel.NewProc("AttachConsole")
-	freeConsole      = kernel.NewProc("FreeConsole")
-	consoleProcesses = kernel.NewProc("GetConsoleProcessList")
+	kernel        = windows.NewLazySystemDLL("kernel32.dll")
+	attachConsole = kernel.NewProc("AttachConsole")
+	freeConsole   = kernel.NewProc("FreeConsole")
 
 	consoleLock sync.Mutex // a process has only one
 )
-
-var errNotReady = errors.New("the program has not begun")
 
 // interrupt sends Ctrl-Break to a group of processes with the ID of its first one. That
 // takes the console that they use.
 func interrupt(group uint32) error {
 	consoleLock.Lock()
 	defer consoleLock.Unlock()
+	if windows.GenerateConsoleCtrlEvent(windows.CTRL_BREAK_EVENT, group) == nil {
+		return nil
+	}
 	// A service has no console, so Windows gave the group one of its own.
-	if len(onConsole()) == 0 {
-		if ok, _, err := attachConsole.Call(uintptr(group)); ok == 0 {
-			return err
-		}
-		defer freeConsole.Call()
+	if ok, _, err := attachConsole.Call(uintptr(group)); ok == 0 {
+		return err
 	}
-	// A program joins the console before any of its own code runs. If Ctrl-Break is sent
-	// before that, it gets neither this one nor any later one.
-	if !slices.Contains(onConsole(), group) {
-		return errNotReady
-	}
+	defer freeConsole.Call()
 	return windows.GenerateConsoleCtrlEvent(windows.CTRL_BREAK_EVENT, group)
-}
-
-// onConsole returns the processes that use the console of this one, or none if it has none.
-func onConsole() []uint32 {
-	for ids := make([]uint32, 64); ; {
-		n, _, _ := consoleProcesses.Call(uintptr(unsafe.Pointer(&ids[0])), uintptr(len(ids)))
-		if int(n) <= len(ids) {
-			return ids[:n]
-		}
-		ids = make([]uint32, n)
-	}
 }

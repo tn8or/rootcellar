@@ -219,16 +219,21 @@ func TestRunCancel(t *testing.T) {
 	}
 }
 
-// On Windows, a program that has not begun yet cannot get an interrupt.
+// On Windows, a program that has just started can miss an interrupt, so it is killed. A
+// little later, it must get one.
 func TestRunCancelWhileStarting(t *testing.T) {
-	for n := range 200 {
-		r := fakeRunner(t, "interrupt")
-		after := time.Duration(n%40+1) * time.Millisecond
+	for n := range 60 {
+		after, code := time.Duration(n+1)*time.Millisecond, 0
+		if n >= 40 {
+			after, code = 700*time.Millisecond+time.Duration(n)*time.Millisecond, 130
+		}
 		ctx, cancel := context.WithTimeout(t.Context(), after)
 		start := time.Now()
-		err := r.Run(ctx, nil)
+		err := fakeRunner(t, "interrupt").Run(ctx, nil)
 		cancel()
-		wantError(t, err, Interrupted)
+		if e := wantError(t, err, Interrupted); code != 0 && e.ExitCode != code {
+			t.Errorf("stopped after %v: exit code %d, want %d", after, e.ExitCode, code)
+		}
 		if took := time.Since(start); took > 10*time.Second {
 			t.Fatalf("stopped after %v, it took %v", after, took)
 		}
