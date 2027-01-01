@@ -5,13 +5,11 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -93,25 +91,16 @@ func (i *installation) bo(from string) (data datadir.Dir, file, password string)
 	return datadir.Dir(filepath.Join(i.dir, "data of bo")), file, password
 }
 
-// asApp runs the program, a copy of this test, with the file.
-func (i *installation) asApp(program string, data datadir.Dir, file, password string) appRun {
+// told reads what useFile has found.
+func (i *installation) told(out, errOut, password string, err error) (run appRun) {
 	i.t.Helper()
-	ctx, cancel := context.WithTimeout(i.t.Context(), 6*time.Minute)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, program, appAct, string(data), file)
-	withoutConsole(cmd)
-	cmd.Stdin = strings.NewReader(password)
-	var out, errOut bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &errOut
-	err := cmd.Run()
-	var run appRun
 	if err == nil {
-		err = json.Unmarshal(out.Bytes(), &run)
+		err = json.Unmarshal([]byte(out), &run)
 	}
 	if err != nil {
-		i.fatalf("as the app: %v\n%s%s", err, &out, &errOut)
+		i.fatalf("as the app: %v\n%s%s", err, out, errOut)
 	}
-	if strings.Contains(out.String()+errOut.String()+i.log(), password) {
+	if strings.Contains(out+errOut+i.log(), password) {
 		i.t.Error("the password of the file is shown or in the log")
 	}
 	return run

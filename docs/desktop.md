@@ -87,7 +87,7 @@ The errors of what the person asks for have a code too. Those for the first star
 ### Installing on a Mac
 
 - The app installs by itself, as the person has the rights that it needs.
-- An app that is opened where it was downloaded runs from a folder that macOS makes up, `/private/var/folders/…/AppTranslocation/…/d/Rootcellar.app`, and that only can be read. `os.Executable` gives that path, and the bundle there is complete, so `install` copies the right one. The copy lacks the mark of a download, so macOS runs it where it is. A test in CI does this with the function of macOS that makes such a folder.
+- An app that is opened where it was downloaded runs from a folder that macOS makes up, `/private/var/folders/…/AppTranslocation/…/d/Rootcellar.app`, and that only can be read. `os.Executable` gives that path, and the bundle there is complete, so `install` copies the right one. The copy lacks the mark of a download, so macOS runs it where it is. A test in CI opens an app with the mark of a download, so that macOS does this.
 - After that, the app ends, and the one in the Applications folder opens and goes on.
 - **Full Disk Access:** only the background job can tell if it has it, and it must be started again to get it. The app starts it again when the person comes back from System Settings, and once by itself when it sees that it can read the protected folders, which it asks every 3 seconds and when it starts. macOS may quit the app and open it again when the access is given, and the last point is for that.
 

@@ -3,11 +3,14 @@
 package main
 
 import (
+	"bytes"
+	"context"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"golang.org/x/sys/windows"
 
@@ -15,12 +18,7 @@ import (
 	"github.com/tn8or/rootcellar/internal/service"
 )
 
-// withoutConsole starts a program as the app is, which has none.
-func withoutConsole(cmd *exec.Cmd) {
-	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.DETACHED_PROCESS}
-}
-
-// download puts this test beside rootcellar.exe, as the app is. The folder has a name that
+// appIn puts this test beside rootcellar.exe, as the app is. The folder has a name that
 // must be quoted.
 func (i *installation) appIn(folder string) (app, program string) {
 	i.t.Helper()
@@ -34,6 +32,20 @@ func (i *installation) appIn(folder string) (app, program string) {
 		i.t.Fatalf("%v: %s", err, out)
 	}
 	return app, program
+}
+
+// asApp runs the program, a copy of this test, with the file.
+func (i *installation) asApp(program string, data datadir.Dir, file, password string) appRun {
+	i.t.Helper()
+	ctx, cancel := context.WithTimeout(i.t.Context(), 6*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, program, appAct, string(data), file)
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.DETACHED_PROCESS} // as the app, which has no console
+	cmd.Stdin = strings.NewReader(password)
+	var out, errOut bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errOut
+	err := cmd.Run()
+	return i.told(out.String(), errOut.String(), password, err)
 }
 
 // Somebody gets a file, and the window does the rest. Here Windows does not ask for an
