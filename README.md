@@ -87,14 +87,14 @@ folders:
 photos:
   enabled: true
   portion: 10GB     # fetched before it is backed up and emptied again
-  keep_free: 20GB   # nothing is fetched when less is free
+  keep_free: 10GB   # nothing is fetched when less is free
 ```
 
 Then run `rootcellar restart`. macOS asks if Rootcellar may read your photos. Choose full access. Nothing in Photos or iCloud is changed. The first time can take days, and other folders are backed up in between. `status` shows how far it is. To restore, use `photos` as the folder: `rootcellar restore latest photos/2024/05 --to ~/restored`.
 
 If you also back up your whole home folder or `~/Pictures`, add `~/Pictures/*.photoslibrary` to `exclude`. That is where Photos keeps its own files: previews, which it can make again, and copies of what is fetched, which would be read twice. It also holds keywords and the names of people, which `photos` does not get. Leave the rule out if you want a copy of those.
 
-Photos keeps a copy of what is fetched, and macOS removes it only when it finds space short. We do not know yet how short, but 20 GB free was not enough to make it. So the disk may fill up to the limit in `keep_free`. Rootcellar then waits for more space and goes on by itself. You can set `keep_free` as low as 5GB.
+Photos keeps a copy of what is fetched, and macOS removes it only when it finds space short. On the Mac where we tried it, nothing was removed at 20 GB free, but it was with a limit of 10 GB. So expect the disk to fill up to about the limit in `keep_free`. If macOS removes too little, Rootcellar waits for more space and goes on by itself. You can set `keep_free` as low as 5GB, but a higher limit than 10GB may keep it waiting.
 
 ### Windows
 

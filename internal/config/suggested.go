@@ -188,13 +188,13 @@ func PhotosSetting(system string) string {
 	return `
 # enabled: true backs up the Photos library, also what is only in iCloud. That is
 # fetched in portions, and nothing is fetched when less than keep_free is free on this
-# Mac. Photos keeps a copy of what is fetched, so the disk fills up to that limit, if
-# macOS does not remove the copies again. It needs Rootcellar.app.
+# Mac. Photos keeps a copy of what is fetched, so the disk fills up to about that
+# limit, as macOS does not remove the copies before space is short. It needs Rootcellar.app.
 photos:
   enabled: false
   every: 24h
   portion: 10GB
-  keep_free: 20GB
+  keep_free: 10GB
 `
 }
 

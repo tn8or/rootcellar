@@ -98,7 +98,7 @@ const (
 
 	gigabyte        = 1_000_000_000
 	defaultPortion  = 10 * gigabyte
-	defaultKeepFree = 20 * gigabyte
+	defaultKeepFree = 10 * gigabyte // with 20, macOS removed nothing that Photos had fetched
 	leastKeepFree   = 5 * gigabyte // macOS gets into trouble with less
 )
 
