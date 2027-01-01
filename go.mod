@@ -6,6 +6,7 @@ require (
 	filippo.io/age v1.4.0
 	github.com/pkg/sftp v1.13.13
 	go.yaml.in/yaml/v3 v3.0.6
+	go.yaml.in/yaml/v4 v4.0.0
 	golang.org/x/crypto v0.62.0
 	golang.org/x/sys v0.51.0
 	golang.org/x/term v0.49.0
