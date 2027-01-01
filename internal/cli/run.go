@@ -286,10 +286,8 @@ func (c *call) backup() error {
 		} else if running.Config != s.version {
 			return fmt.Errorf("the copy of Rootcellar that is running uses an older configuration. %s, and try again", restart(*running))
 		}
-		for _, f := range folders {
-			if err := c.dir.RequestBackup(f.Path); err != nil {
-				return err
-			}
+		if err := c.requestBackups(folders); err != nil {
+			return err
 		}
 		if waitsToStart(*running) {
 			c.say(`Rootcellar is running, but cannot start the backups yet. It makes this one when that is solved. "rootcellar status" tells what is wrong.`)
@@ -340,6 +338,16 @@ func (c *call) backup() error {
 	if left > 0 || failed > 0 {
 		c.say("\nIt is only tried again by itself while this runs:\n\n  %s", c.command("run"))
 		return errDone
+	}
+	return nil
+}
+
+// requestBackups asks the copy that runs.
+func (c *call) requestBackups(folders []config.Folder) error {
+	for _, f := range folders {
+		if err := c.dir.RequestBackup(f.Path); err != nil {
+			return err
+		}
 	}
 	return nil
 }

@@ -368,9 +368,13 @@ it worked with
 // jobLog returns the log of the job. On Windows, it has another one for when it does not use
 // the data folder, as that is not the one that was approved.
 func (c *call) jobLog() string {
+	job, _, _ := c.job() // empty if it is not known
+	return c.logOf(job)
+}
+
+func (c *call) logOf(job service.Status) string {
 	usual := c.dir.Log()
-	job, _, err := c.job()
-	if err != nil || job.Folder == "" {
+	if job.Folder == "" {
 		return usual
 	}
 	refused := datadir.Dir(job.Folder).Log()

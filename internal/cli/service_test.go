@@ -48,6 +48,7 @@ type fakeManager struct {
 	noPath  error            // why the command rootcellar is not known
 	fails   map[string]error // by the name of the method, in lower case
 	did     []string
+	queries int
 	job     service.Job
 	running *datadir.Lock
 }
@@ -104,6 +105,7 @@ func (m *fakeManager) Stop(context.Context) error {
 
 // Query tells about a job for this setup, unless the test says something else.
 func (m *fakeManager) Query() (service.Status, error) {
+	m.queries++
 	status := m.status
 	if status.Installed && status.DataDir == "" {
 		status.DataDir = string(m.dir)

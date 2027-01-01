@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -20,6 +21,7 @@ import (
 	"github.com/tn8or/rootcellar/desktop/internal/bridge"
 	"github.com/tn8or/rootcellar/desktop/internal/status"
 	"github.com/tn8or/rootcellar/desktop/ui"
+	"github.com/tn8or/rootcellar/internal/cli"
 )
 
 // showAnyway is how long the window waits for its page before it is shown without.
@@ -43,13 +45,27 @@ type shell struct {
 
 	telling sync.Mutex
 	watch   status.Watch
+	told    struct { // what the tray icon shows
+		level status.Level
+		line  string
+	}
+
+	engine     *cli.App
+	acting     sync.Mutex   // while it does something for the person
+	restarting atomic.Bool  // the background job
+	asked      atomic.Int64 // how often the page or the tray icon has asked how the backups are
+	looked     atomic.Int64 // when the backups were last looked at, in nanoseconds
 }
 
 func newShell(test *selfTest) *shell {
-	s := &shell{test: test, dock: dock.New(), notes: newNotifier()}
+	s := &shell{test: test, dock: dock.New(), notes: newNotifier(), engine: newEngine()}
 	s.page = ui.New(bridge.New(map[string]bridge.Func{
-		"about": bridge.Call(s.about),
-		"ready": bridge.Call(s.ready),
+		"about":     bridge.Call(s.about),
+		"ready":     bridge.Call(s.ready),
+		"overview":  bridge.Call(s.overview),
+		"backUpNow": bridge.Call(s.backUpNow),
+		"start":     bridge.Call(s.start),
+		"restart":   bridge.Call(s.restart),
 	}))
 	options := application.Options{
 		Name:        "Rootcellar",
@@ -108,6 +124,7 @@ func newShell(test *selfTest) *shell {
 			return
 		}
 		time.AfterFunc(showAnyway, s.openFirst)
+		go s.look()
 	})
 	s.makeTray()
 	return s

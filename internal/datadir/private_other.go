@@ -55,8 +55,14 @@ func realPath(f *os.File) (string, error) {
 
 func checkOwned(f *os.File, _ Approval) error { return checkPrivate(f.Name(), false) }
 
-func lockFile(f *os.File) error {
-	err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+func lockFile(f *os.File) error { return flock(f, syscall.LOCK_EX) }
+
+// probeLock gives errLocked if lockFile has locked the file. Two of these at a time do not
+// see each other.
+func probeLock(f *os.File) error { return flock(f, syscall.LOCK_SH) }
+
+func flock(f *os.File, how int) error {
+	err := syscall.Flock(int(f.Fd()), how|syscall.LOCK_NB)
 	if errors.Is(err, syscall.EWOULDBLOCK) {
 		return errLocked
 	}

@@ -282,14 +282,15 @@ func (l *Lock) write() error {
 // Unlock lets another copy take the lock.
 func (l *Lock) Unlock() { l.f.Close() }
 
-// Holder tells which copy has the lock, if one has it.
+// Holder tells which copy has the lock, if one has it. It changes nothing, and many may ask
+// at the same time.
 func (d Dir) Holder() (holder HeldError, held bool) {
 	f, err := os.OpenFile(d.path(lockName), os.O_RDWR, 0)
 	if err != nil {
 		return HeldError{}, false
 	}
 	defer f.Close()
-	if !errors.Is(lockFile(f), errLocked) {
+	if !errors.Is(probeLock(f), errLocked) {
 		return HeldError{}, false
 	}
 	return readHolder(f), true

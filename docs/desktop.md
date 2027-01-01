@@ -17,7 +17,7 @@ The command `wails3` is not used. The tag `production` must be: without it, Wail
 
 `rootcellar-app --self-test <file>` opens the window, waits until the page has called Go, looks for the tray icon, tries to leave the page, and hides the window. It writes `{"window":true,"tray":true,"bridge":true}` and ends with 0. If anything fails, or after 30 seconds, it ends with 1, and `detail` in the file says why. CI runs it on both systems.
 
-The page can also be opened in any browser, without Go: serve `desktop/ui` with a `/bridge` that answers.
+The page can also be opened in any browser, without Go: `node desktop/ui/test/server.cjs attention` shows one of the states in `desktop/ui/test/states.json`. `node --test desktop/ui/test/page.test.cjs` tests the page so, with Playwright and its Chromium, and CI does too. With `PICTURES=<folder>`, it saves how each state looks in light and dark. Go checks that `states.json` has the same fields as what the program sends.
 
 ## The page and Go
 
@@ -25,6 +25,18 @@ The page can also be opened in any browser, without Go: serve `desktop/ui` with 
 - Wails has a way of its own, `/wails/runtime`, with which a page can open files, read the clipboard and more. It answers 404 here, as our handler stands in front of it. So Go cannot send events to the page either: the page asks.
 - A call can be 1 MiB at most, as WebView2 cuts longer ones at about 2 MB.
 - All texts of the window are in `texts.js`. Those of the tray icon, the menus and the dialogs are in Go.
+
+## How the state is found
+
+`cli.App` in `internal/cli` is what the window uses. `App.Overview` and the command `status` use the same functions for how Rootcellar runs, what is wrong, times and progress, so they cannot disagree.
+
+- **Order:** `look.decide` in `app_status.go` decides what comes first: stopped, attention, unknown, working, ok. What is wrong comes before what goes on, and "ok" needs the background job, no problem, and a backup of every folder that is new enough. That is `no_success_for`, or for a folder with a longer interval that interval plus `no_success_for`, as for the mails.
+- **A problem that the backup that runs now may solve** is a note and not a problem until that has ended, as in `status`.
+- **Cheap:** the page asks every 2 seconds while it can be seen, and the tray icon every 30 seconds otherwise. Each time reads a few files in the data folder. The system is asked about the background job at most every 10 seconds, or when the lock has changed, as that starts `launchctl` on a Mac. The disks with the folders and the target are only looked at once for each version of the configuration, and nobody waits more than a second for them, as they may be on a network.
+- **No secrets are read.** So the window does not tell that the password for mail is missing before a mail has failed, which `status` does.
+- **Files that are read all the time:** Windows does not let a file be replaced while another program reads it. `atomicfile` tries again for half a second, both when it reads and when it replaces.
+- **The tray icon** has a mark of its own shape for each level but "ok", and is pale when the state is not known. `status.IconFor` draws it from the two files in `assets/icon`.
+- **Notifications** come when it gets worse, once for each cause, unless that was gone for an hour. There are none about what was there when the app was opened, or about what may go away by itself, such as no network, before it has lasted too long. `alert.Issue.Waits` tells which those are.
 
 ## What the window may do
 
@@ -67,6 +79,8 @@ Rootcellar is under MPL-2.0. These are in the finished programs, and all may be 
 | Its `webviewloader` | ISC | Windows |
 | Its `go-common-file-dialog` | MIT | Windows |
 | Its `w32`, from the projects W32 and Winc | Names their authors, without a licence text in Wails. To be looked up before the release | Windows |
+| `go.yaml.in/yaml/v3` | MIT and Apache-2.0 | Both, as in `rootcellar` |
+| `filippo.io/age`, `filippo.io/hpke` | BSD, 3 clauses | Both, as in `rootcellar` |
 | `ebitengine/purego` | Apache-2.0 | Mac |
 | `go-ole/go-ole` | MIT | Windows |
 | `go-toast/v2` | Unlicense or MIT | Windows |

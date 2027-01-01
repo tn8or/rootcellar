@@ -434,6 +434,9 @@ func sentence(s string) string {
 // quote does not escape anything, as that would make Windows paths hard to read.
 func quote(name string) string { return `"` + clean(name) + `"` }
 
+// Clean makes a name from a disk fit for a line of text, as it is in the titles of issues.
+func Clean(name string) string { return clean(name) }
+
 // clean makes s one line of valid UTF-8, without characters that change how the
 // text around it is shown.
 func clean(s string) string {

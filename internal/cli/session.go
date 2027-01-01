@@ -295,6 +295,14 @@ func (s *session) noMail() string {
 		}
 		return ""
 	}
+	return s.noMailSetUp()
+}
+
+// noMailSetUp is the part of noMail that reads no password.
+func (s *session) noMailSetUp() string {
+	if s.cfg.Alert.MailTo != "" {
+		return ""
+	}
 	return fmt.Sprintf("No mail is set up, so nobody will be told when a backup fails. For that, add alert.mail_to and alert.smtp_host to %s.", s.dir.Config())
 }
 

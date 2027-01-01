@@ -1,0 +1,54 @@
+// SPDX-License-Identifier: MPL-2.0
+
+// The page with a bridge that is not Go. It is served as ui.go does it, with the same policy.
+// "node server.cjs <state>" shows one of states.json in any browser.
+const fs = require("node:fs");
+const http = require("node:http");
+const path = require("node:path");
+
+const folder = path.dirname(__dirname);
+const kinds = { ".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+xml" };
+const policy = /const policy = ([^]*?)\n\n/.exec(fs.readFileSync(path.join(folder, "ui.go"), "utf8"))[1]
+  .split(/\+\s*/).map((part) => JSON.parse(part)).join("");
+
+// serve calls answer(name, args) for each call of the page. What it returns is the result, and
+// a thrown { code, text, do } is an error. Without a result for ever, it is a promise that
+// stays open.
+function serve(answer, port = 0) {
+  const server = http.createServer(async (request, response) => {
+    response.setHeader("Content-Security-Policy", policy);
+    if (request.url === "/bridge") {
+      let body = "";
+      for await (const part of request) body += part;
+      const { name, args } = JSON.parse(body);
+      let out;
+      try {
+        out = { result: (await answer(name, args)) ?? null };
+      } catch (error) {
+        out = { error };
+      }
+      response.setHeader("Content-Type", "application/json");
+      response.end(JSON.stringify(out));
+      return;
+    }
+    const file = { "/": path.join(folder, "index.html"), "/icon.svg": path.join(folder, "../../assets/icon/icon.svg") }[request.url]
+      ?? path.join(folder, path.basename(request.url));
+    if (!fs.existsSync(file) || !kinds[path.extname(file)]) {
+      response.writeHead(404).end();
+      return;
+    }
+    response.setHeader("Content-Type", kinds[path.extname(file)]);
+    response.end(fs.readFileSync(file));
+  });
+  return new Promise((ready) => server.listen(port, "127.0.0.1", () => ready(server)));
+}
+
+const states = JSON.parse(fs.readFileSync(path.join(__dirname, "states.json"), "utf8"));
+const about = { version: "0.1.42", system: "darwin", accent: "rgb(0,122,255)" };
+
+module.exports = { about, serve, states };
+
+if (require.main === module) {
+  const state = states[process.argv[2] ?? "ok"];
+  serve((name) => ({ about, overview: state })[name], 8080).then(() => console.log("http://127.0.0.1:8080/"));
+}

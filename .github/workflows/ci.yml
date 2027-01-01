@@ -60,6 +60,22 @@ jobs:
       - run: go test ./internal/... ./ui
         working-directory: desktop
 
+  # The page of the desktop app in a browser, with a bridge that is not Go.
+  page:
+    runs-on: ubuntu-latest
+    env:
+      PLAYWRIGHT_VERSION: 1.63.0
+      NODE_PATH: ${{ github.workspace }}/../page/node_modules
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Playwright and its Chromium
+        run: |
+          mkdir ../page
+          cd ../page
+          npm install --no-save --no-audit --no-fund "playwright@$PLAYWRIGHT_VERSION"
+          npx playwright install --with-deps --only-shell chromium
+      - run: node --test desktop/ui/test/page.test.cjs
+
   # Installs the service, which only this may do, as the test takes the name Rootcellar.
   windows-service:
     runs-on: windows-latest

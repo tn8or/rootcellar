@@ -99,7 +99,30 @@ func (t *selfTest) run(s *shell) {
 	}
 	s.hide()
 	until(func() bool { return !s.window.IsVisible() })
+	if problem := t.rests(s); problem != "" {
+		t.end(problem)
+	}
 	t.end("")
+}
+
+// rests tells what is wrong if the page goes on asking while nobody can see it, or does not
+// when it is shown again.
+func (t *selfTest) rests(s *shell) string {
+	const long = 5 * time.Second // the page asks every other second
+	time.Sleep(time.Second)      // for what was asked already
+	before := s.asked.Load()
+	time.Sleep(long)
+	if n := s.asked.Load() - before; n > 0 {
+		return fmt.Sprintf("the hidden page asked %d times in %v", n, long)
+	}
+	s.open()
+	time.Sleep(long)
+	if s.asked.Load() == before {
+		return "the page did not ask when it was shown again"
+	}
+	s.hide()
+	until(func() bool { return !s.window.IsVisible() })
+	return ""
 }
 
 // stays tells what is wrong if the window can show a page from somewhere else.

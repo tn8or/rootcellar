@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
@@ -18,18 +19,13 @@ func (s *shell) makeTray() {
 	s.line = menu.Add("").SetEnabled(false)
 	menu.AddSeparator()
 	menu.Add("Open Rootcellar").OnClick(func(*application.Context) { s.open() })
-	menu.Add("Back up now").SetEnabled(false) // until the app can ask for it
+	menu.Add("Back up now").OnClick(func(*application.Context) { go s.backUpFromTray() })
 	menu.AddSeparator()
 	menu.Add("Quit").OnClick(func(*application.Context) { s.quit() })
 
 	s.tray = s.app.SystemTray.New()
-	if icon := status.IconFor(runtime.GOOS); icon.Template {
-		s.tray.SetTemplateIcon(icon.Light)
-		s.tray.SetIconPosition(application.NSImageOnly)
-	} else {
-		s.tray.SetIcon(icon.Light)
-		s.tray.SetDarkModeIcon(icon.Dark)
-	}
+	s.tray.SetIconPosition(application.NSImageOnly)
+	s.setTrayIcon(status.Unknown)
 	s.tray.SetMenu(menu)
 	if runtime.GOOS == "windows" { // on a Mac, a click opens the menu
 		s.tray.OnClick(func() { go s.open() })
@@ -41,11 +37,29 @@ func (s *shell) makeTray() {
 func (s *shell) setStatus(now status.Status) {
 	s.telling.Lock()
 	defer s.telling.Unlock()
-	s.line.SetLabel(now.Line())
-	s.tray.SetTooltip(now.Tooltip())
-	if s.watch.Worse(now) {
+	// The page asks all the time, and an icon that is set again may blink.
+	if line := now.Line(); line != s.told.line {
+		s.told.line = line
+		s.line.SetLabel(line)
+		s.tray.SetTooltip(now.Tooltip())
+	}
+	if now.Level != s.told.level {
+		s.told.level = now.Level
+		s.setTrayIcon(now.Level)
+	}
+	if !s.restarting.Load() && s.watch.Worse(now, time.Now()) {
 		go s.notes.send(now.Line())
 	}
+}
+
+func (s *shell) setTrayIcon(level status.Level) {
+	icon := status.IconFor(runtime.GOOS, level)
+	if icon.Template {
+		s.tray.SetTemplateIcon(icon.Light)
+		return
+	}
+	s.tray.SetIcon(icon.Light)
+	s.tray.SetDarkModeIcon(icon.Dark)
 }
 
 const quitText = "This closes the window and the icon. It does not stop backups that run in the background."

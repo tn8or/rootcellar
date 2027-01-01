@@ -10,13 +10,55 @@
     <script type="module" src="/app.js"></script>
   </head>
   <body>
+    <!-- One shape for each state, as colour alone does not tell everybody. -->
+    <svg width="0" height="0" hidden>
+      <symbol id="ok" viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="currentColor"/><path d="m7 12.5 3.4 3.4L17.2 9" class="cut"/></symbol>
+      <symbol id="working" viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="currentColor"/><path d="M12 17.5v-10m-4.2 4L12 7.3l4.2 4.2" class="cut"/></symbol>
+      <symbol id="attention" viewBox="0 0 24 24"><path d="M12 2.6 22.4 21H1.6Z" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12 9.2v5m0 3.3v.1" class="cut"/></symbol>
+      <symbol id="stopped" viewBox="0 0 24 24"><path d="M7.4 1h9.2L23 7.4v9.2L16.6 23H7.4L1 16.6V7.4Z" fill="currentColor"/><path d="m8.5 8.5 7 7m0-7-7 7" class="cut"/></symbol>
+      <symbol id="unknown" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9.3 9.4a2.8 2.8 0 1 1 4.3 2.4c-1 .6-1.6 1.1-1.6 2.2m0 3v.1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    </svg>
+    <div id="announce" class="unseen" role="status"></div>
     <main>
-      <div class="empty">
+      <div id="begin" class="empty" hidden>
         <img src="/icon.svg" alt="" width="96" height="96" draggable="false">
-        <h1 id="name"></h1>
-        <p id="message"></p>
-        <p id="do" class="quiet"></p>
-        <code id="command" class="copy"></code>
+        <h1 id="begin-title"></h1>
+        <p id="begin-text" class="quiet"></p>
+        <dl id="ways"></dl>
+      </div>
+      <div id="status" hidden>
+        <header id="state">
+          <svg class="symbol" aria-hidden="true"><use id="symbol" href="#unknown"/></svg>
+          <div class="words">
+            <p id="level"></p>
+            <h1 id="headline"></h1>
+            <p id="do" class="copy"></p>
+          </div>
+          <div class="buttons">
+            <button id="fix" class="main" type="button"></button>
+            <button id="all" type="button"></button>
+          </div>
+        </header>
+        <div id="answer" class="answer" role="alert" hidden>
+          <p class="copy"><strong id="answer-text"></strong> <span id="answer-do"></span></p>
+          <button id="answer-start" type="button"></button>
+        </div>
+        <section id="folders" aria-labelledby="folders-title">
+          <h2 id="folders-title"></h2>
+          <ul class="card"></ul>
+        </section>
+        <section id="problems" aria-labelledby="problems-title">
+          <h2 id="problems-title"></h2>
+          <ul class="card"></ul>
+        </section>
+        <section id="notes" aria-labelledby="notes-title">
+          <h2 id="notes-title"></h2>
+          <ul class="plain copy"></ul>
+        </section>
+        <details id="left-out">
+          <summary></summary>
+          <ul class="plain copy"></ul>
+        </details>
       </div>
       <footer id="version" class="quiet copy"></footer>
     </main>

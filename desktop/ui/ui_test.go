@@ -3,11 +3,18 @@
 package ui
 
 import (
+	"bytes"
+	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/tn8or/rootcellar/internal/cli"
 )
 
 func get(p *Page, method, path string) *httptest.ResponseRecorder {
@@ -20,7 +27,7 @@ func TestPage(t *testing.T) {
 	p := New(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("bridge")) }))
 	for path, kind := range map[string]string{
 		"/": "text/html", "/style.css": "text/css", "/app.js": "text/javascript", "/bridge.js": "text/javascript",
-		"/texts.js": "text/javascript", "/icon.svg": "image/svg+xml", "/bridge": "",
+		"/paths.js": "text/javascript", "/texts.js": "text/javascript", "/icon.svg": "image/svg+xml", "/bridge": "",
 	} {
 		w := get(p, http.MethodGet, path)
 		if w.Code != http.StatusOK || !strings.HasPrefix(w.Header().Get("Content-Type"), kind) || w.Body.Len() == 0 {
@@ -39,13 +46,36 @@ func TestPage(t *testing.T) {
 		t.Error(got)
 	}
 	// Above all not what Wails offers a page.
-	for _, path := range []string{"/wails/runtime", "/wails/runtime.js", "/wails/custom.js", "/ui.go", "/ui_test.go", "/../ui.go", "/index.html/", "/bridge/x"} {
+	for _, path := range []string{"/wails/runtime", "/wails/runtime.js", "/wails/custom.js", "/test/server.cjs", "/test/states.json", "/ui.go", "/ui_test.go", "/../ui.go", "/index.html/", "/bridge/x"} {
 		if w := get(p, http.MethodGet, path); w.Code != http.StatusNotFound {
 			t.Errorf("%s: %d", path, w.Code)
 		}
 	}
 	if w := get(p, http.MethodPost, "/"); w.Code != http.StatusMethodNotAllowed {
 		t.Errorf("POST: %d", w.Code)
+	}
+}
+
+// The tests of the page do not use Go, so this keeps what they show the page like the real
+// thing.
+func TestStatesOfThePage(t *testing.T) {
+	text, err := os.ReadFile("test/states.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var states map[string]cli.Overview
+	d := json.NewDecoder(bytes.NewReader(text))
+	d.DisallowUnknownFields()
+	if err := d.Decode(&states); err != nil {
+		t.Fatal(err)
+	}
+	var got, want any
+	again, err := json.Marshal(states)
+	if err := errors.Join(err, json.Unmarshal(again, &got), json.Unmarshal(text, &want)); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Error("states.json lacks something that the program sends")
 	}
 }
 

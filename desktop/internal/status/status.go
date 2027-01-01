@@ -5,10 +5,10 @@
 package status
 
 import (
+	"maps"
 	"strings"
+	"time"
 	"unicode/utf16"
-
-	"github.com/tn8or/rootcellar/assets/icon"
 )
 
 // Level is how the backups are.
@@ -29,6 +29,7 @@ var badness = map[Level]int{OK: 0, Working: 0, Attention: 1, Stopped: 2}
 type Status struct {
 	Level    Level
 	Headline string
+	Causes   []string // a name for each thing that is wrong and does not go away by itself
 }
 
 func (s Status) known() bool {
@@ -61,27 +62,42 @@ func (s Status) Tooltip() string {
 	return text
 }
 
-// Icon is the tray icon as PNG.
-type Icon struct {
-	Light, Dark []byte // for a light and a dark taskbar
-	Template    bool   // Light is for the system to colour
-}
-
-// IconFor returns the tray icon for a system, by its name in Go.
-func IconFor(system string) Icon {
-	return Icon{Light: icon.TrayBlack, Dark: icon.TrayWhite, Template: system == "darwin"}
-}
+// forgetAfter is how long a cause must be gone before it is a new one.
+const forgetAfter = time.Hour
 
 // Watch finds out when the person must be told.
-type Watch struct{ last Level }
+type Watch struct {
+	began bool
+	last  int                  // how bad it was, by badness
+	seen  map[string]time.Time // each cause that the person knows of, and when it was last there
+}
 
-// Worse tells if now is worse than what was last known. The first that is known is not, as
-// it may have been so for long.
-func (w *Watch) Worse(now Status) bool {
+// Worse tells whether the person must be told about now, at the time at: when it has got
+// worse, and for a cause that was not there before. What is there at first is not news, as it
+// may have been so for long. Nor is what goes away by itself, such as no network on a
+// journey, which has no cause. Until it has lasted too long, that is, which has one.
+func (w *Watch) Worse(now Status, at time.Time) bool {
 	if !now.known() {
 		return false
 	}
-	before := w.last
-	w.last = now.Level
-	return before != "" && badness[now.Level] > badness[before]
+	bad := 0
+	if len(now.Causes) > 0 {
+		bad = badness[now.Level]
+	}
+	if w.seen == nil {
+		w.seen = map[string]time.Time{}
+	}
+	maps.DeleteFunc(w.seen, func(_ string, last time.Time) bool { return at.Sub(last) > forgetAfter })
+	isNew := false
+	for _, cause := range now.Causes {
+		if _, known := w.seen[cause]; !known {
+			isNew = true
+		}
+	}
+	tell := w.began && bad > w.last && isNew
+	for _, cause := range now.Causes {
+		w.seen[cause] = at
+	}
+	w.began, w.last = true, bad
+	return tell
 }

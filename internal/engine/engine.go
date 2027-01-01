@@ -146,13 +146,32 @@ func passed(d time.Duration, t, now time.Time) bool {
 
 // waiting tells whether it is too early to try again after a failure.
 func waiting(f state.Failures, lastAttempt, now time.Time) bool {
-	var wait time.Duration
+	return !passed(waitAfter(f), lastAttempt, now)
+}
+
+// waitAfter returns how long to wait after the last attempt.
+func waitAfter(f state.Failures) time.Duration {
 	if f.Offline > 0 {
-		wait = min(nextWait(f.Offline), offlineRetryAfter)
+		return min(nextWait(f.Offline), offlineRetryAfter)
 	} else if f.Count > 0 {
-		wait = nextWait(f.Count)
+		return nextWait(f.Count)
 	}
-	return !passed(wait, lastAttempt, now)
+	return 0
+}
+
+// NextBackup returns when the folder is due if nobody asks for it before. It is not after
+// now if it is due already.
+func NextBackup(f config.Folder, s state.FolderState, now time.Time) time.Time {
+	// A person may have asked for one before the interval had passed. If that
+	// failed, it is due as soon as the wait after a failure is over.
+	last, wait := s.LastSuccess, f.Every
+	if s.Failures.Count+s.Failures.Offline > 0 {
+		last, wait = s.LastAttempt, waitAfter(s.Failures)
+	}
+	if passed(wait, last, now) {
+		return now
+	}
+	return last.Add(wait)
 }
 
 func nextWait(failures int) time.Duration {
@@ -167,10 +186,7 @@ func (e *Engine) Due(now time.Time) []config.Folder {
 	var due []config.Folder
 	for _, f := range e.Cfg.Folders {
 		s := e.State.Folders[f.Path]
-		// A person may have asked for one before the interval had passed. If that
-		// failed, it is due as soon as the wait after a failure is over.
-		failed := s.Failures.Count+s.Failures.Offline > 0
-		if !e.soon[f.Path] && (!failed && !passed(f.Every, s.LastSuccess, now) || waiting(s.Failures, s.LastAttempt, now)) {
+		if !e.soon[f.Path] && NextBackup(f, s, now).After(now) {
 			continue
 		}
 		if !s.LastSuccess.IsZero() && !s.LastSuccess.After(now) {

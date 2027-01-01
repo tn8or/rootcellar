@@ -1,0 +1,528 @@
+{
+ "ok": {
+  "setup": "done",
+  "level": "ok",
+  "headline": "All folders are backed up, the oldest backup 3 hours ago",
+  "service": "running",
+  "folders": [
+   {
+    "path": "/Users/anna/Documents",
+    "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
+    "next": "today at 16:04",
+    "asked": false,
+    "progress": null,
+    "problem": "",
+    "unread": 0
+   },
+   {
+    "path": "/Users/anna/Pictures",
+    "lastBackup": "1 January 2027 at 09:10 (3 hours ago)",
+    "next": "tomorrow at 09:10",
+    "asked": false,
+    "progress": null,
+    "problem": "",
+    "unread": 0
+   },
+   {
+    "path": "/Users/anna/Library/Mobile Documents/com~apple~CloudDocs/Work/Customers/Example Company/2026/Projects/Website/Final version",
+    "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
+    "next": "today at 16:04",
+    "asked": true,
+    "progress": null,
+    "problem": "",
+    "unread": 0
+   }
+  ],
+  "problems": [],
+  "leftOut": [
+   "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, set cloud_files to true in the configuration. Then they are fetched, and take up space on this computer.",
+   "In all folders, what matches these rules: *.tmp, node_modules, .DS_Store",
+   "In /Users/anna, the folder /Users/anna/Library/Application Support/Rootcellar, which holds the keys of Rootcellar."
+  ],
+  "notes": [],
+  "command": "/Applications/Rootcellar.app/Contents/MacOS/rootcellar"
+ },
+ "working": {
+  "setup": "done",
+  "level": "working",
+  "headline": "Backing up \"Documents\", 25%",
+  "service": "running",
+  "folders": [
+   {
+    "path": "/Users/anna/Documents",
+    "lastBackup": "31 December 2026 at 12:04 (24 hours ago)",
+    "next": "",
+    "asked": false,
+    "progress": {
+     "percent": 25,
+     "done": "Done: 25.0 GB of 100.0 GB, and 1200 of 5000 files (25%)",
+     "left": "about 3 hours",
+     "speed": "10.0 MB/s, 43 files/s",
+     "running": "1 hour",
+     "note": ""
+    },
+    "problem": "",
+    "unread": 0
+   },
+   {
+    "path": "/Users/anna/Pictures",
+    "lastBackup": "never",
+    "next": "soon",
+    "asked": false,
+    "progress": null,
+    "problem": "",
+    "unread": 0
+   }
+  ],
+  "problems": [],
+  "leftOut": [
+   "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, set cloud_files to true in the configuration. Then they are fetched, and take up space on this computer.",
+   "In all folders, what matches these rules: *.tmp, node_modules, .DS_Store",
+   "In /Users/anna, the folder /Users/anna/Library/Application Support/Rootcellar, which holds the keys of Rootcellar."
+  ],
+  "notes": [
+   "Before the backup that runs now: the backup storage cannot be reached."
+  ],
+  "command": "/Applications/Rootcellar.app/Contents/MacOS/rootcellar"
+ },
+ "counting": {
+  "setup": "done",
+  "level": "working",
+  "headline": "Backing up \"Documents\"",
+  "service": "running",
+  "folders": [
+   {
+    "path": "/Users/anna/Documents",
+    "lastBackup": "never",
+    "next": "",
+    "asked": false,
+    "progress": {
+     "percent": -1,
+     "done": "Done: 1.0 GB and 120 files. Still counting: 40.0 GB and 5000 files found so far",
+     "left": "",
+     "speed": "10.0 MB/s, 43 files/s",
+     "running": "1 hour",
+     "note": "No backup has been completed yet, this session will try to resume previous transfers if possible"
+    },
+    "problem": "",
+    "unread": 0
+   }
+  ],
+  "problems": [],
+  "leftOut": [
+   "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, set cloud_files to true in the configuration. Then they are fetched, and take up space on this computer.",
+   "In all folders, what matches these rules: *.tmp, node_modules, .DS_Store",
+   "In /Users/anna, the folder /Users/anna/Library/Application Support/Rootcellar, which holds the keys of Rootcellar."
+  ],
+  "notes": [],
+  "command": "/Applications/Rootcellar.app/Contents/MacOS/rootcellar"
+ },
+ "attention": {
+  "setup": "done",
+  "level": "attention",
+  "headline": "3 problems need attention",
+  "service": "running",
+  "folders": [
+   {
+    "path": "/Users/anna/Documents",
+    "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
+    "next": "today at 16:04",
+    "asked": false,
+    "progress": null,
+    "problem": "Some files in the folder \"/Users/anna/Documents\" cannot be read",
+    "unread": 2
+   },
+   {
+    "path": "/Users/anna/Pictures",
+    "lastBackup": "27 December 2026 at 09:10 (5 days ago)",
+    "next": "soon",
+    "asked": false,
+    "progress": null,
+    "problem": "The folder \"/Users/anna/Pictures\" has not been backed up for too long",
+    "unread": 0
+   }
+  ],
+  "problems": [
+   {
+    "title": "The backup storage rejects the login",
+    "do": "Check that the account on the server still exists and is open, and that this computer's SSH key is still on its list of allowed keys.",
+    "since": "31 December 2026 at 09:10",
+    "folder": "",
+    "details": "  ssh: handshake failed: unable to authenticate",
+    "service": false,
+    "fix": ""
+   },
+   {
+    "title": "Some files in the folder \"/Users/anna/Documents\" cannot be read",
+    "do": "Close the programs that use the files, and check that Rootcellar is allowed to read them. If you do not need them in the backup, exclude them in the configuration.",
+    "since": "30 December 2026 at 18:00",
+    "folder": "/Users/anna/Documents",
+    "details": "  /Users/anna/Documents/budget.numbers\n  /Users/anna/Documents/plan.pages",
+    "service": false,
+    "fix": ""
+   },
+   {
+    "title": "The folder \"/Users/anna/Pictures\" has not been backed up for too long",
+    "do": "Leave this computer on, awake and online, with Rootcellar running, until it is done.",
+    "since": "27 December 2026 at 09:10",
+    "folder": "/Users/anna/Pictures",
+    "details": "",
+    "service": false,
+    "fix": ""
+   }
+  ],
+  "leftOut": [
+   "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, set cloud_files to true in the configuration. Then they are fetched, and take up space on this computer.",
+   "In all folders, what matches these rules: *.tmp, node_modules, .DS_Store",
+   "In /Users/anna, the folder /Users/anna/Library/Application Support/Rootcellar, which holds the keys of Rootcellar."
+  ],
+  "notes": [
+   "No mail is set up, so nobody will be told when a backup fails. For that, add alert.mail_to and alert.smtp_host to /Users/anna/Library/Application Support/Rootcellar/config.yaml."
+  ],
+  "command": "/Applications/Rootcellar.app/Contents/MacOS/rootcellar"
+ },
+ "stopped": {
+  "setup": "done",
+  "level": "stopped",
+  "headline": "Backups are stopped",
+  "service": "stopped",
+  "folders": [
+   {
+    "path": "/Users/anna/Documents",
+    "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
+    "next": "",
+    "asked": false,
+    "progress": null,
+    "problem": "",
+    "unread": 0
+   },
+   {
+    "path": "/Users/anna/Pictures",
+    "lastBackup": "1 January 2027 at 09:10 (3 hours ago)",
+    "next": "",
+    "asked": false,
+    "progress": null,
+    "problem": "",
+    "unread": 0
+   }
+  ],
+  "problems": [
+   {
+    "title": "Backups are stopped",
+    "do": "Rootcellar does not run, so nothing is backed up by itself. Press Start.",
+    "since": "",
+    "folder": "",
+    "details": "",
+    "service": true,
+    "fix": "start"
+   }
+  ],
+  "leftOut": [
+   "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, set cloud_files to true in the configuration. Then they are fetched, and take up space on this computer.",
+   "In all folders, what matches these rules: *.tmp, node_modules, .DS_Store",
+   "In /Users/anna, the folder /Users/anna/Library/Application Support/Rootcellar, which holds the keys of Rootcellar."
+  ],
+  "notes": [],
+  "command": "/Applications/Rootcellar.app/Contents/MacOS/rootcellar"
+ },
+ "older": {
+  "setup": "done",
+  "level": "attention",
+  "headline": "Your changes are not used yet",
+  "service": "running",
+  "folders": [
+   {
+    "path": "/Users/anna/Documents",
+    "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
+    "next": "today at 16:04",
+    "asked": false,
+    "progress": null,
+    "problem": "",
+    "unread": 0
+   }
+  ],
+  "problems": [
+   {
+    "title": "Your changes are not used yet",
+    "do": "Rootcellar runs with older settings. Press Start again. Until then, the changes are not used.",
+    "since": "",
+    "folder": "",
+    "details": "",
+    "service": true,
+    "fix": "restart"
+   }
+  ],
+  "leftOut": [
+   "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, set cloud_files to true in the configuration. Then they are fetched, and take up space on this computer.",
+   "In all folders, what matches these rules: *.tmp, node_modules, .DS_Store",
+   "In /Users/anna, the folder /Users/anna/Library/Application Support/Rootcellar, which holds the keys of Rootcellar."
+  ],
+  "notes": [],
+  "command": "/Applications/Rootcellar.app/Contents/MacOS/rootcellar"
+ },
+ "window": {
+  "setup": "done",
+  "level": "attention",
+  "headline": "Backups end when a window is closed",
+  "service": "window",
+  "folders": [
+   {
+    "path": "/Users/anna/Documents",
+    "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
+    "next": "today at 16:04",
+    "asked": false,
+    "progress": null,
+    "problem": "",
+    "unread": 0
+   }
+  ],
+  "problems": [
+   {
+    "title": "Backups end when a window is closed",
+    "do": "Somebody has started \"rootcellar run\" in a window, and backups are only made until that ends. To let it run in the background: Open Terminal and run: /Applications/Rootcellar.app/Contents/MacOS/rootcellar install",
+    "since": "",
+    "folder": "",
+    "details": "",
+    "service": true,
+    "fix": ""
+   }
+  ],
+  "leftOut": [
+   "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, set cloud_files to true in the configuration. Then they are fetched, and take up space on this computer.",
+   "In all folders, what matches these rules: *.tmp, node_modules, .DS_Store",
+   "In /Users/anna, the folder /Users/anna/Library/Application Support/Rootcellar, which holds the keys of Rootcellar."
+  ],
+  "notes": [],
+  "command": "/Applications/Rootcellar.app/Contents/MacOS/rootcellar"
+ },
+ "starting": {
+  "setup": "done",
+  "level": "working",
+  "headline": "Rootcellar is starting",
+  "service": "starting",
+  "folders": [
+   {
+    "path": "/Users/anna/Documents",
+    "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
+    "next": "",
+    "asked": false,
+    "progress": null,
+    "problem": "",
+    "unread": 0
+   }
+  ],
+  "problems": [],
+  "leftOut": [
+   "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, set cloud_files to true in the configuration. Then they are fetched, and take up space on this computer.",
+   "In all folders, what matches these rules: *.tmp, node_modules, .DS_Store",
+   "In /Users/anna, the folder /Users/anna/Library/Application Support/Rootcellar, which holds the keys of Rootcellar."
+  ],
+  "notes": [],
+  "command": "/Applications/Rootcellar.app/Contents/MacOS/rootcellar"
+ },
+ "unknown": {
+  "setup": "done",
+  "level": "unknown",
+  "headline": "Rootcellar cannot tell how your backups are",
+  "service": "unknown",
+  "folders": [
+   {
+    "path": "/Users/anna/Documents",
+    "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
+    "next": "",
+    "asked": false,
+    "progress": null,
+    "problem": "",
+    "unread": 0
+   }
+  ],
+  "problems": [],
+  "leftOut": [
+   "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, set cloud_files to true in the configuration. Then they are fetched, and take up space on this computer.",
+   "In all folders, what matches these rules: *.tmp, node_modules, .DS_Store",
+   "In /Users/anna, the folder /Users/anna/Library/Application Support/Rootcellar, which holds the keys of Rootcellar."
+  ],
+  "notes": [
+   "Rootcellar cannot tell whether it runs in the background: no answer"
+  ],
+  "command": "/Applications/Rootcellar.app/Contents/MacOS/rootcellar"
+ },
+ "broken": {
+  "setup": "broken",
+  "level": "stopped",
+  "headline": "The settings cannot be used",
+  "service": "stopped",
+  "folders": [],
+  "problems": [
+   {
+    "title": "The settings cannot be used",
+    "do": "The message tells what to correct. No backups are made until this is solved.",
+    "since": "",
+    "folder": "",
+    "details": "  config.yaml: line 3: unknown setting \"folder\", misspelled or from a newer version of Rootcellar",
+    "service": false,
+    "fix": ""
+   }
+  ],
+  "leftOut": [],
+  "notes": [],
+  "command": "/Applications/Rootcellar.app/Contents/MacOS/rootcellar"
+ },
+ "none": {
+  "setup": "none",
+  "level": "stopped",
+  "headline": "Rootcellar is not set up yet",
+  "service": "missing",
+  "folders": [],
+  "problems": [],
+  "leftOut": [],
+  "notes": [],
+  "command": "/Applications/Rootcellar.app/Contents/MacOS/rootcellar"
+ },
+ "unfinished": {
+  "setup": "unfinished",
+  "level": "stopped",
+  "headline": "The setup is not finished",
+  "service": "missing",
+  "folders": [],
+  "problems": [],
+  "leftOut": [],
+  "notes": [],
+  "command": "/Applications/Rootcellar.app/Contents/MacOS/rootcellar"
+ },
+ "odd": {
+  "setup": "done",
+  "level": "attention",
+  "headline": "6 problems need attention",
+  "service": "running",
+  "folders": [
+   {
+    "path": "/Users/anna/<img src=x onerror=\"document.title='ran'\">",
+    "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
+    "next": "today at 16:04",
+    "asked": false,
+    "progress": null,
+    "problem": "The folder \"/Users/anna/<img src=x onerror=\"document.title='ran'\">\" is missing",
+    "unread": 0
+   },
+   {
+    "path": "/Users/anna/\"quotes\" & 'more' </li><script>document.title='ran'</script>",
+    "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
+    "next": "today at 16:04",
+    "asked": false,
+    "progress": null,
+    "problem": "The folder \"/Users/anna/\"quotes\" & 'more' </li><script>document.title='ran'</script>\" is missing",
+    "unread": 0
+   },
+   {
+    "path": "/Users/anna/👩‍👩‍👧‍👦 family 🥕",
+    "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
+    "next": "today at 16:04",
+    "asked": false,
+    "progress": null,
+    "problem": "The folder \"/Users/anna/👩‍👩‍👧‍👦 family 🥕\" is missing",
+    "unread": 0
+   },
+   {
+    "path": "/Users/anna/a-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-name/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
+    "next": "today at 16:04",
+    "asked": false,
+    "progress": null,
+    "problem": "The folder \"/Users/anna/a-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-name/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" is missing",
+    "unread": 0
+   },
+   {
+    "path": "/Users/anna/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep",
+    "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
+    "next": "today at 16:04",
+    "asked": false,
+    "progress": null,
+    "problem": "The folder \"/Users/anna/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep\" is missing",
+    "unread": 0
+   },
+   {
+    "path": "/Users/anna/{time} $& ‮gnp.exe",
+    "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
+    "next": "today at 16:04",
+    "asked": false,
+    "progress": null,
+    "problem": "The folder \"/Users/anna/{time} $& ‮gnp.exe\" is missing",
+    "unread": 0
+   }
+  ],
+  "problems": [
+   {
+    "title": "The folder \"/Users/anna/<img src=x onerror=\"document.title='ran'\">\" is missing",
+    "do": "If it was moved, change its path. /Users/anna/<img src=x onerror=\"document.title='ran'\">",
+    "since": "now",
+    "folder": "/Users/anna/<img src=x onerror=\"document.title='ran'\">",
+    "details": "  /Users/anna/<img src=x onerror=\"document.title='ran'\">",
+    "service": false,
+    "fix": ""
+   },
+   {
+    "title": "The folder \"/Users/anna/\"quotes\" & 'more' </li><script>document.title='ran'</script>\" is missing",
+    "do": "If it was moved, change its path. /Users/anna/\"quotes\" & 'more' </li><script>document.title='ran'</script>",
+    "since": "now",
+    "folder": "/Users/anna/\"quotes\" & 'more' </li><script>document.title='ran'</script>",
+    "details": "  /Users/anna/\"quotes\" & 'more' </li><script>document.title='ran'</script>",
+    "service": false,
+    "fix": ""
+   },
+   {
+    "title": "The folder \"/Users/anna/👩‍👩‍👧‍👦 family 🥕\" is missing",
+    "do": "If it was moved, change its path. /Users/anna/👩‍👩‍👧‍👦 family 🥕",
+    "since": "now",
+    "folder": "/Users/anna/👩‍👩‍👧‍👦 family 🥕",
+    "details": "  /Users/anna/👩‍👩‍👧‍👦 family 🥕",
+    "service": false,
+    "fix": ""
+   },
+   {
+    "title": "The folder \"/Users/anna/a-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-name/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" is missing",
+    "do": "If it was moved, change its path. /Users/anna/a-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-name/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "since": "now",
+    "folder": "/Users/anna/a-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-name/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "details": "  /Users/anna/a-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-name/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "service": false,
+    "fix": ""
+   },
+   {
+    "title": "The folder \"/Users/anna/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep\" is missing",
+    "do": "If it was moved, change its path. /Users/anna/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep",
+    "since": "now",
+    "folder": "/Users/anna/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep",
+    "details": "  /Users/anna/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep",
+    "service": false,
+    "fix": ""
+   },
+   {
+    "title": "The folder \"/Users/anna/{time} $& ‮gnp.exe\" is missing",
+    "do": "If it was moved, change its path. /Users/anna/{time} $& ‮gnp.exe",
+    "since": "now",
+    "folder": "/Users/anna/{time} $& ‮gnp.exe",
+    "details": "  /Users/anna/{time} $& ‮gnp.exe",
+    "service": false,
+    "fix": ""
+   }
+  ],
+  "leftOut": [
+   "/Users/anna/<img src=x onerror=\"document.title='ran'\">",
+   "/Users/anna/\"quotes\" & 'more' </li><script>document.title='ran'</script>",
+   "/Users/anna/👩‍👩‍👧‍👦 family 🥕",
+   "/Users/anna/a-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-name/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "/Users/anna/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep",
+   "/Users/anna/{time} $& ‮gnp.exe"
+  ],
+  "notes": [
+   "/Users/anna/<img src=x onerror=\"document.title='ran'\">",
+   "/Users/anna/\"quotes\" & 'more' </li><script>document.title='ran'</script>",
+   "/Users/anna/👩‍👩‍👧‍👦 family 🥕",
+   "/Users/anna/a-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-name/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "/Users/anna/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep",
+   "/Users/anna/{time} $& ‮gnp.exe"
+  ],
+  "command": "/Applications/Rootcellar.app/Contents/MacOS/rootcellar"
+ }
+}

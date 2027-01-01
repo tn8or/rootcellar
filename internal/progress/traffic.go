@@ -4,7 +4,6 @@ package progress
 
 import (
 	"encoding/json"
-	"os"
 	"time"
 
 	"github.com/tn8or/rootcellar/internal/atomicfile"
@@ -54,7 +53,7 @@ func (w *TrafficWriter) Update(now time.Time, bytes int64, connections int) {
 // backup that began at started and runs now.
 func ReadTraffic(path string, started, now time.Time) (Traffic, bool) {
 	var t Traffic
-	b, err := os.ReadFile(path)
+	b, err := atomicfile.Read(path)
 	if err != nil || json.Unmarshal(b, &t) != nil {
 		return Traffic{}, false
 	}

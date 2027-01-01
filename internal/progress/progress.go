@@ -6,7 +6,6 @@ package progress
 
 import (
 	"encoding/json"
-	"os"
 	"time"
 
 	"github.com/tn8or/rootcellar/internal/atomicfile"
@@ -113,7 +112,7 @@ func (w *Writer) Update(folder string, p restic.Progress) {
 // began at started, or false if there is none that tells about now.
 func Read(path, folder string, started, now time.Time) (Report, bool) {
 	var r Report
-	b, err := os.ReadFile(path)
+	b, err := atomicfile.Read(path)
 	if err != nil || json.Unmarshal(b, &r) != nil {
 		return Report{}, false
 	}

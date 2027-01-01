@@ -21,6 +21,11 @@ type Issue struct {
 	Todo    string
 	Message string // the technical one, or the files, on indented lines; may be empty
 	Retried bool   // whether the next backup, of that folder if there is one, may solve it
+	// Cause is the same for as long as the same thing is wrong.
+	Cause string
+	// Waits is whether it may go away by itself, or has just begun, so that there is no mail
+	// about it yet.
+	Waits bool
 }
 
 // Issues returns everything that is wrong now, also what no mail is due about yet.
@@ -37,7 +42,8 @@ func (a *Alerter) Issues() []Issue {
 		p := a.State.Problems[key]
 		e := a.explain(key, p.Kind)
 		issues = append(issues, Issue{path, e.title, earliest(p.Since, now), e.todo, Indent(p.Text),
-			path != "" || key == engine.TargetProblem || key == engine.LocalDiskProblem || key == engine.RepositoryProblem})
+			path != "" || key == engine.TargetProblem || key == engine.LocalDiskProblem || key == engine.RepositoryProblem,
+			key + " " + p.Kind, !e.atOnce || now.Sub(p.Since) < e.after})
 	}
 	for _, f := range a.Folders {
 		failing := a.State.Folders[f.Path].FailingFiles
@@ -60,19 +66,21 @@ func (a *Alerter) Issues() []Issue {
 		if slices.ContainsFunc(names, func(name string) bool { return a.lockedByProgram(f.Path, name) }) {
 			todo += " Files in AppData belong to programs, which can keep them locked all the time. There is no mail about those."
 		}
-		issues = append(issues, Issue{f.Path, filesTitle(f.Path), since, todo, Indent(strings.Join(files, "\n")), true})
+		issues = append(issues, Issue{f.Path, filesTitle(f.Path), since, todo, Indent(strings.Join(files, "\n")), true,
+			filesProblem + f.Path, now.Sub(since) < filesFailFor})
 	}
 	for _, u := range engine.UpkeepOf(a.State) {
 		// The engine has reported the others.
 		if f := u.State.Failures; f.Kind != "" && f.Newest == "" {
 			e := explain(overdueProblem+u.Name, f.Kind)
-			issues = append(issues, Issue{"", e.title, earliest(f.At, now), e.todo, Indent(shorten(f.Text)), false})
+			issues = append(issues, Issue{"", e.title, earliest(f.At, now), e.todo, Indent(shorten(f.Text)), false,
+				u.Name + " " + f.Kind, true})
 		}
 	}
 	for _, j := range a.jobs() {
 		if since := j.since(now); !j.paused && now.Sub(since) >= j.limit {
 			issues = append(issues, Issue{folderOf(j.key), overdueTitle([]string{j.key}), since,
-				"Leave this computer on, awake and online, with Rootcellar running, until it is done.", "", folderOf(j.key) != ""})
+				"Leave this computer on, awake and online, with Rootcellar running, until it is done.", "", folderOf(j.key) != "", j.key, false})
 		}
 	}
 	return issues

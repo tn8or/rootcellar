@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import { bridge } from "./bridge.js";
+import { baseName, shortName, showPath } from "./paths.js";
 import { fill, texts } from "./texts.js";
+
+const askEvery = 2000; // while the window can be seen
+const patience = 15000; // before no answer is told as that
+const firstPatience = 1500; // before the window is shown without the state
 
 const root = document.documentElement;
 const element = (id) => document.getElementById(id);
@@ -16,11 +21,15 @@ addEventListener("contextmenu", (event) => {
   if (!field && getSelection().isCollapsed) event.preventDefault();
 });
 
+let system = navigator.userAgent.includes("Macintosh") ? "darwin" : navigator.userAgent.includes("Windows") ? "windows" : "other";
+const own = (choices) => choices[system] ?? choices.other;
+
 // useSystem takes the system and its accent colour from Go, as not all web views know the
 // colour.
-function useSystem({ system, accent }) {
+function useSystem(about) {
+  system = about.system;
   root.dataset.system = system;
-  const rgb = /^rgb\((\d+),\s*(\d+),\s*(\d+)\)$/.exec(accent);
+  const rgb = /^rgb\((\d+),\s*(\d+),\s*(\d+)\)$/.exec(about.accent);
   if (!rgb) return;
   const [r, g, b] = rgb.slice(1).map((v) => {
     const c = v / 255;
@@ -28,28 +37,249 @@ function useSystem({ system, accent }) {
   });
   // White text, as the systems do, until it is hard to read.
   const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  root.style.setProperty("--accent", accent);
+  root.style.setProperty("--accent", about.accent);
   root.style.setProperty("--on-accent", 1.05 / (luminance + 0.05) >= 3 ? "#fff" : "#000");
 }
 
-function show(about) {
-  const own = (choices) => choices[about.system] ?? choices.other;
-  document.title = texts.name;
-  element("name").textContent = texts.name;
-  element("message").textContent = texts.notYet;
-  element("do").textContent = fill(texts.useTerminal, { terminal: own(texts.terminal) });
-  element("command").textContent = texts.command;
-  element("version").textContent = about.version ? fill(texts.version, about) : texts.versionUnknown;
+// The page is written again every two seconds, so nothing is touched that stays the same: a
+// person may be reading it, have selected a text, or have the keyboard on a button.
+function say(at, text) {
+  if (at.textContent !== text) at.textContent = text;
+  const hide = text === "";
+  if (at.hidden !== hide) at.hidden = hide;
 }
 
-function showNoAnswer() {
-  const mac = navigator.userAgent.includes("Macintosh");
-  const system = mac ? "darwin" : navigator.userAgent.includes("Windows") ? "windows" : "other";
-  element("name").textContent = texts.name;
-  element("message").textContent = texts.noAnswer;
-  element("do").textContent = fill(texts.noAnswerDo, { place: texts.place[system] });
-  element("command").hidden = true;
-  element("version").textContent = "";
+// list shows one element for each item. make gives a new one, and update fills it in.
+function list(at, items, key, make, update) {
+  const old = new Map(Array.from(at.children, (child) => [child.dataset.key, child]));
+  const all = items.map((item, i) => {
+    let name = key(item);
+    if (items.findIndex((other) => key(other) === name) < i) name += `\0${i}`;
+    const child = old.get(name) ?? make();
+    child.dataset.key = name;
+    update(child, item);
+    return child;
+  });
+  if (all.length !== at.children.length || all.some((child, i) => child !== at.children[i])) at.replaceChildren(...all);
+}
+
+function make(name, className, ...children) {
+  const made = document.createElement(name);
+  if (className) made.className = className;
+  made.append(...children);
+  return made;
+}
+
+const part = (of, name) => of.querySelector(`.${name}`);
+
+function makeFolder() {
+  const button = make("button", "one");
+  button.type = "button";
+  button.textContent = texts.backUp;
+  const words = make("div", "words", make("h3", "name path"), make("p", "where path quiet copy"), make("p", "times"),
+    make("p", "problem"), make("p", "unread quiet"));
+  const progress = make("div", "progress", make("progress"), make("p", "done quiet"), make("p", "note quiet"));
+  return make("li", "folder", words, button, progress);
+}
+
+function updateFolder(row, folder) {
+  const name = baseName(folder.path, system);
+  showPath(part(row, "name"), name);
+  showPath(part(row, "where"), folder.path, name);
+  const times = [fill(texts.last, { time: folder.lastBackup })];
+  if (folder.asked) times.push(texts.waiting);
+  else if (folder.next) times.push(fill(texts.next, { time: folder.next }));
+  say(part(row, "times"), times.join(" · "));
+  say(part(row, "problem"), folder.problem && shortTitle({ title: folder.problem, folder: folder.path }));
+  say(part(row, "unread"), folder.unread ? (folder.unread === 1 ? texts.unread.one : fill(texts.unread.more, { count: folder.unread })) : "");
+
+  const button = part(row, "one");
+  button.ariaLabel = fill(texts.backUpOne, { name });
+  button.onclick = () => act(button, "backUpNow", { folder: folder.path });
+
+  const now = folder.progress;
+  const box = part(row, "progress");
+  button.hidden = !!now || row.dataset.only === "true"; // the button for all is enough then
+  box.hidden = !now;
+  if (!now) return;
+  const bar = box.querySelector("progress");
+  bar.ariaLabel = fill(texts.progress, { name });
+  if (now.percent < 0) bar.removeAttribute("value");
+  else {
+    bar.max = 100;
+    bar.value = now.percent;
+  }
+  const told = [now.running ? fill(texts.runningFor, { time: now.running }) : texts.running];
+  if (now.left) told.push(fill(texts.left, { time: now.left }));
+  if (now.speed) told.push(fill(texts.speed, { speed: now.speed }));
+  say(part(box, "done"), [now.done, told.join(" · ")].filter(Boolean).join("\n"));
+  say(part(box, "note"), now.note);
+}
+
+// shortTitle has only the name of a folder. Its path is shown below.
+const shortTitle = ({ title, folder }) => (folder ? title.replace(`"${folder}"`, () => `"${shortName(baseName(folder, system))}"`) : title);
+
+function makeProblem() {
+  return make("li", "trouble", make("h3", "title"), make("p", "where path quiet copy"), make("p", "since quiet"), make("p", "todo copy"),
+    make("details", "", make("summary", "", texts.details), make("pre", "message copy")));
+}
+
+function updateProblem(row, problem) {
+  say(part(row, "title"), shortTitle(problem));
+  const where = part(row, "where");
+  where.hidden = !problem.folder;
+  if (problem.folder) showPath(where, problem.folder, baseName(problem.folder, system));
+  say(part(row, "since"), problem.since && fill(texts.since, { time: problem.since }));
+  say(part(row, "todo"), problem.do);
+  say(part(row, "message"), problem.details);
+  row.querySelector("details").hidden = !problem.details;
+}
+
+const makeLine = () => document.createElement("li");
+
+function showOverview(overview) {
+  if (overview.setup === "none" || overview.setup === "unfinished") {
+    showBegin(overview);
+    return;
+  }
+  element("begin").hidden = true;
+  element("status").hidden = false;
+  // How Rootcellar runs belongs to the state, and the rest to the list.
+  const service = overview.problems.find((p) => p.service);
+  const others = overview.problems.filter((p) => p !== service);
+  const title = service && service.title !== overview.headline ? `${service.title}. ` : "";
+  showState(overview.level, overview.headline, service ? title + service.do : "");
+
+  const fix = element("fix");
+  say(fix, service?.fix ? texts.fix[service.fix] : "");
+  fix.onclick = () => act(fix, service.fix);
+  say(element("all"), ["", texts.backUp][overview.folders.length] ?? texts.backUpAll);
+
+  element("folders").hidden = overview.folders.length === 0;
+  list(element("folders").querySelector("ul"), overview.folders, (f) => f.path, makeFolder, (row, folder) => {
+    row.dataset.only = overview.folders.length === 1;
+    updateFolder(row, folder);
+  });
+  element("problems").hidden = others.length === 0;
+  list(element("problems").querySelector("ul"), others, (p) => p.title, () => {
+    const row = makeProblem();
+    // Without working settings, the message is all there is to go by.
+    row.querySelector("details").open = overview.setup === "broken";
+    return row;
+  }, updateProblem);
+  element("notes").hidden = overview.notes.length === 0;
+  list(element("notes").querySelector("ul"), overview.notes, (n) => n, makeLine, say);
+  element("left-out").hidden = overview.leftOut.length === 0;
+  list(element("left-out").querySelector("ul"), overview.leftOut, (l) => l, makeLine, say);
+}
+
+let told = "";
+
+function showState(level, headline, what) {
+  const known = Object.hasOwn(texts.level, level) ? level : "unknown";
+  element("state").dataset.level = known;
+  const symbol = element("symbol");
+  if (symbol.getAttribute("href") !== `#${known}`) symbol.setAttribute("href", `#${known}`);
+  say(element("level"), texts.level[known]);
+  say(element("headline"), headline);
+  element("headline").title = headline;
+  say(element("do"), what);
+  // A screen reader hears when the state changes, and not each percent.
+  if (told !== known) element("announce").textContent = `${texts.level[known]}. ${headline}`;
+  told = known;
+}
+
+// showBegin is for a computer that is not set up yet.
+function showBegin(overview) {
+  const none = overview.setup === "none";
+  element("status").hidden = true;
+  element("begin").hidden = false;
+  say(element("begin-title"), none ? texts.none : texts.unfinished);
+  const terminal = own(texts.terminal);
+  say(element("begin-text"), none ? `${texts.noneText} ${fill(texts.inTerminal, { terminal })}` : texts.unfinishedText);
+  const ways = none ? ["import", "setup"] : ["finish"];
+  const shown = ways.join();
+  if (element("ways").dataset.shown === shown + overview.command) return;
+  element("ways").dataset.shown = shown + overview.command;
+  element("ways").replaceChildren(...ways.flatMap((way) => {
+    const [what, command] = texts.ways[way];
+    return [make("dt", "", fill(what, { terminal })), make("dd", "", make("code", "copy", fill(command, { command: overview.command })))];
+  }));
+  told = "";
+}
+
+// showNoAnswer leaves nothing that may no longer be true.
+function showNoAnswer(error) {
+  const fromGo = error.code !== "no-answer" && error.code !== "cancelled";
+  element("begin").hidden = true;
+  element("status").hidden = false;
+  showState("unknown", fromGo ? error.message : texts.noAnswer, fromGo ? error.do : fill(texts.noAnswerDo, { place: own(texts.place) }));
+  for (const id of ["folders", "problems", "notes", "left-out", "fix", "all"]) element(id).hidden = true;
+}
+
+function answer(text, what = "", start = false, good = false) {
+  const box = element("answer");
+  element("answer-text").textContent = text;
+  element("answer-do").textContent = what;
+  element("answer-start").hidden = !start;
+  box.dataset.good = good;
+  box.hidden = text === "";
+}
+
+let acting = false;
+
+// act asks Go to do something, one thing at a time.
+async function act(button, name, args = {}) {
+  if (acting) return;
+  acting = true;
+  answer("");
+  clearTimeout(act.timer);
+  // Not disabled, as that takes the keyboard away from it.
+  button.ariaDisabled = "true";
+  const label = button.textContent;
+  if (name !== "backUpNow") button.textContent = texts.fixing;
+  try {
+    await bridge.call(name, args);
+    if (name === "backUpNow") {
+      answer(texts.asked, texts.askedDo, false, true);
+      act.timer = setTimeout(() => answer(""), 30000);
+    }
+  } catch (error) {
+    if (error.code === "no-answer") answer(texts.noAnswer, fill(texts.noAnswerDo, { place: own(texts.place) }));
+    else answer(error.message, error.do, error.code === "not-running");
+  }
+  button.ariaDisabled = "false";
+  if (button.textContent === texts.fixing) button.textContent = label;
+  acting = false;
+  refresh();
+}
+
+let asking = null;
+let timer = 0;
+
+// refresh asks how the backups are, and again after a while for as long as the window can be
+// seen. The tray icon asks by itself.
+function refresh() {
+  clearTimeout(timer);
+  asking ??= ask().finally(() => {
+    asking = null;
+    if (document.visibilityState === "visible") timer = setTimeout(refresh, askEvery);
+  });
+  return asking;
+}
+
+async function ask() {
+  const stop = new AbortController();
+  const limit = setTimeout(() => stop.abort(), patience);
+  try {
+    const overview = await bridge.call("overview", {}, { signal: stop.signal });
+    // What is being started has a button that says so.
+    if (!acting) showOverview(overview);
+  } catch (error) {
+    showNoAnswer(error);
+  } finally {
+    clearTimeout(limit);
+  }
 }
 
 // inlineIsRefused tells if the Content-Security-Policy works in this web view.
@@ -62,16 +292,26 @@ function inlineIsRefused() {
 }
 
 async function start() {
-  try {
-    const about = await bridge.call("about");
-    useSystem(about);
-    show(about);
-    // The window is shown after this.
-    await bridge.call("ready", { version: about.version, guarded: inlineIsRefused() });
-  } catch {
-    showNoAnswer();
-    return;
+  document.title = texts.name;
+  for (const [id, text] of Object.entries({ "folders-title": texts.folders, "problems-title": texts.problems, "notes-title": texts.notes, "answer-start": texts.fix.start })) {
+    element(id).textContent = text;
   }
+  element("left-out").querySelector("summary").textContent = texts.leftOut;
+  element("all").onclick = () => act(element("all"), "backUpNow", { folder: "" });
+  element("answer-start").onclick = () => act(element("answer-start"), "start");
+  addEventListener("visibilitychange", () => (document.visibilityState === "visible" ? refresh() : clearTimeout(timer)));
+
+  let about = null;
+  try {
+    about = await bridge.call("about");
+    useSystem(about);
+  } catch {
+    // The state says that there is no answer.
+  }
+  element("version").textContent = about?.version ? fill(texts.version, about) : texts.versionUnknown;
+  await Promise.race([refresh(), new Promise((done) => setTimeout(done, firstPatience))]);
+  // The window is shown after this.
+  if (about) bridge.call("ready", { version: about.version, guarded: inlineIsRefused() }).catch(() => {});
   // The person may have changed the accent colour.
   addEventListener("focus", () => bridge.call("about").then(useSystem, () => {}));
 }

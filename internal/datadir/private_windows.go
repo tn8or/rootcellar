@@ -348,10 +348,16 @@ func realPath(f *os.File) (string, error) {
 	}
 }
 
-func lockFile(f *os.File) error {
+func lockFile(f *os.File) error { return lockBytes(f, windows.LOCKFILE_EXCLUSIVE_LOCK) }
+
+// probeLock gives errLocked if lockFile has locked the file. Two of these at a time do not
+// see each other.
+func probeLock(f *os.File) error { return lockBytes(f, 0) }
+
+func lockBytes(f *os.File, how uint32) error {
 	// Others cannot read the bytes that are locked, so these are far behind the text.
 	at := &windows.Overlapped{OffsetHigh: 1}
-	err := windows.LockFileEx(windows.Handle(f.Fd()), windows.LOCKFILE_EXCLUSIVE_LOCK|windows.LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, at)
+	err := windows.LockFileEx(windows.Handle(f.Fd()), how|windows.LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, at)
 	if errors.Is(err, windows.ERROR_LOCK_VIOLATION) || errors.Is(err, windows.ERROR_IO_PENDING) {
 		return errLocked
 	}
