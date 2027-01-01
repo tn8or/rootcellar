@@ -934,7 +934,7 @@ func CannotLock(err error) bool {
 		return true
 	}
 	// An SFTP server has no code for a full disk. That of OpenSSH then says only "Failure".
-	for _, text := range []string{"permission denied", "(ssh_fx_failure)"} {
+	for _, text := range []string{"permission denied", "read-only file system", "(ssh_fx_failure)"} {
 		if strings.Contains(why, text) {
 			return true
 		}
