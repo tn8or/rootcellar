@@ -355,6 +355,60 @@ test("a newer one is installed", async (t) => {
   }
 });
 
+test("an update", async (t) => {
+  const new42 = { ...installed, version: "version 0.1.42", before: "version 0.1.13" };
+  let overview = states["older-version"];
+  const { page, calls, count } = await open(t, { overview: () => overview, leaveSetup: null, install: () => { overview = states.ok; return new42; } });
+  await button(page, "Update…").click();
+  await title(page, "Update Rootcellar");
+  assert.equal(count("install"), 0);
+  assert.equal(count("resumeSetup"), 0);
+  await button(page, "Update now").click();
+  await title(page, states.ok.headline);
+  await page.getByText("Version 0.1.42 makes your backups now.").waitFor();
+  assert.deepEqual(calls.filter((c) => c.name === "install").map((c) => c.args), [{ newer: "", update: true }]);
+});
+
+test("an update does not stop a backup without asking", async (t) => {
+  let overview = { ...states["older-version"], folders: states.working.folders };
+  const { page, count } = await open(t, { overview: () => overview, leaveSetup: null, install: () => { overview = states.starting; return { ...installed, state: "starting", version: "version 0.1.42" }; } });
+  await button(page, "Update…").click();
+  await button(page, "Update now").click();
+  await page.getByText("A backup of Documents runs now. It stops for a moment").waitFor();
+  assert.equal(count("install"), 0);
+  await button(page, "Back").click();
+  await title(page, states["older-version"].headline);
+  await button(page, "Update…").click();
+  await button(page, "Update now").click();
+  await button(page, "Stop the backup and update").click();
+  await title(page, states.starting.headline);
+  await page.getByText("Version 0.1.42 is installed, and is starting.").waitFor();
+  assert.equal(count("install"), 1);
+});
+
+test("an update that goes another way", async (t) => {
+  const overview = states["older-version"];
+  const app = applications;
+  for (const [answer, seen] of [[{ ...installed, app, restarts: true }, `The newest one is here: ${app}.`], [fail("does-not-start", "It does not start.", "The log tells why."), "It does not start."]]) {
+    const { page } = await open(t, { overview, install: answer });
+    await button(page, "Update…").click();
+    await button(page, "Update now").click();
+    await page.getByText(seen).waitFor();
+  }
+  const { page, calls } = await open(t, { overview, about: windows, leaveSetup: null,
+    install: ({ newer }) => (newer ? { ...installed, state: "kept", app } : fail("newer-installed", "Another one is newer.", "")()) });
+  await button(page, "Update…").click();
+  await page.getByText("Windows asks if you allow that.").waitFor();
+  await button(page, "Update now").click();
+  await title(page, "A newer Rootcellar is here already");
+  await button(page, "Back").click();
+  await title(page, "Update Rootcellar");
+  await button(page, "Update now").click();
+  await button(page, "Keep the newer one").click();
+  await page.getByText("open that one").waitFor();
+  assert.ok(calls.filter((c) => c.name === "install").every((c) => c.args.update));
+});
+
 test("what the file and its password open is not kept", async (t) => {
   const { page, count } = await open(t, good(), { clock: true });
   await until(page, "preview");

@@ -13,6 +13,8 @@ import (
 	"runtime"
 	"runtime/debug"
 	"strings"
+
+	"github.com/tn8or/rootcellar/desktop/internal/applog"
 )
 
 // number is the version, as in 0.1.42. The build sets it.
@@ -20,7 +22,7 @@ var number string
 
 func main() {
 	forgetOrders()
-	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn})))
+	slog.SetDefault(applog.New(os.Stderr))
 	var test *selfTest
 	hidden := len(os.Args) == 2 && os.Args[1] == "--hidden" // see renew
 	// Windows adds arguments of its own when a notification is clicked, so others are no error.
@@ -30,6 +32,9 @@ func main() {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
+	}
+	if test == nil { // which leaves nothing of its own
+		startLog()
 	}
 	if problem := cannotRun(); problem != "" {
 		if test != nil {
@@ -44,6 +49,18 @@ func main() {
 		}
 		tellBeforeStart("Rootcellar cannot open its window: " + err.Error())
 		os.Exit(1)
+	}
+}
+
+// startLog also writes to a file what goes wrong in the app, as it is mostly opened without a
+// terminal.
+func startLog() {
+	folder, err := ownFolder()
+	if err == nil {
+		err = applog.Start(folder, os.Stderr)
+	}
+	if err != nil {
+		slog.Warn("the app has no log", "error", err)
 	}
 }
 

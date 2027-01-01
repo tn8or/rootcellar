@@ -251,10 +251,23 @@ func (f *Flow) mark(r replaced) {
 
 // install is finished also if the page goes away or the app is about to end.
 // Newer is "keep" or "replace" if a newer version is installed and the person has chosen.
-func (f *Flow) install(_ context.Context, args struct{ Newer string }) (installed, error) {
+// Update is set when the backups run already, from an older version. Then the pages for the
+// first start do not go on after it.
+func (f *Flow) install(_ context.Context, args struct {
+	Newer  string
+	Update bool
+}) (installed, error) {
 	do := map[string]func(context.Context) (cli.Installed, error){"": f.Engine.Install, "keep": f.Engine.Keep, "replace": f.Engine.Replace}[args.Newer]
 	if do == nil {
 		return installed{}, &bridge.Error{Code: "bad-arguments", Text: "The window asked for something that there is not."}
+	}
+	if args.Update {
+		f.Work.Lock()
+		defer f.Work.Unlock()
+		f.Quiet.Store(true)
+		defer f.Quiet.Store(false)
+		done, err := do(context.Background())
+		return f.opened(done, err)
 	}
 	f.active.Store(true)
 	f.Work.Lock()
@@ -278,6 +291,11 @@ func (f *Flow) install(_ context.Context, args struct{ Newer string }) (installe
 	} else {
 		f.mark(replaced{done.Version, done.Before})
 	}
+	return f.opened(done, err)
+}
+
+// opened is the answer about an install. On a Mac, it opens the app that was installed.
+func (f *Flow) opened(done cli.Installed, err error) (installed, error) {
 	if err != nil {
 		return installed{}, Shown(err)
 	}

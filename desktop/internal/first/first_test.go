@@ -254,6 +254,27 @@ func TestUnfinished(t *testing.T) {
 	}
 }
 
+// An update is not the first start, so its pages do not come after it.
+func TestUpdate(t *testing.T) {
+	f := newFlow(t)
+	f.engine.job = true
+	f.engine.install = cli.Installed{State: "opened", App: "/Applications/Rootcellar.app"}
+	var into string
+	f.Restart = func(app string) bool { into = app; return true }
+	f.engine.during = func() {
+		if !f.Quiet.Load() || f.Active() || f.Unfinished() {
+			t.Error("it is news, or the first start")
+		}
+	}
+	f.want("install", `{"newer":"","update":true}`, `"state":"opened"`, `"restarts":true`)
+	f.want("install", `{"newer":"replace","update":true}`, `"state":"opened"`)
+	if got := strings.Join(f.engine.did, " "); got != "install replace" || into != f.engine.install.App || f.Unfinished() || f.Quiet.Load() {
+		t.Errorf("did %s, opened %q", got, into)
+	}
+	f.engine.err = &cli.AppError{Code: "newer-installed", Text: "no"}
+	f.want("install", `{"newer":"","update":true}`, `"code":"newer-installed"`)
+}
+
 func TestNewer(t *testing.T) {
 	f := newFlow(t)
 	f.engine.install = cli.Installed{State: "opened", Version: "version 0.1.42", Before: "version 0.1.50"}

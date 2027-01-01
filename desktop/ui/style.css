@@ -1072,7 +1072,11 @@ progress {
   white-space: pre-line;
 }
 
-.trouble .todo + .where,
+.trouble .solve {
+  margin-top: 0.5rem;
+}
+
+.trouble .todo ~ .where,
 .trouble .where[hidden] + .since {
   margin-top: 0.4rem;
 }

@@ -98,10 +98,7 @@ func (s *shell) restart(ctx context.Context, _ struct{}) (any, error) {
 	return s.act(ctx, func(ctx context.Context) error {
 		s.restarting.Store(true)
 		defer s.restarting.Store(false)
-		if err := s.engine.Stop(ctx); err != nil {
-			return err
-		}
-		return s.engine.Start(ctx)
+		return s.engine.Restart(ctx)
 	})
 }
 

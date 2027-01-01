@@ -3,7 +3,7 @@
 // The pages for somebody who was given a setup file: the file, its password, what will be
 // backed up, the start, and the access on a Mac. Each has one main thing to do.
 import { bridge } from "./bridge.js";
-import { isPhotos, showPath } from "./paths.js";
+import { baseName, isPhotos, shortName, showPath } from "./paths.js";
 import { fill, texts } from "./texts.js";
 
 const words = texts.setup;
@@ -24,7 +24,7 @@ function make(name, className, ...children) {
 const upper = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 const paragraph = (text, className = "") => make("p", className, text);
 
-// Setup shows the pages in place of the state. leave is called when the person has left them,
+// Setup shows the pages in place of the state. leave is called when the person has left them, with what the state should tell, if anything,
 // system tells the system, announce tells a screen reader, and getBack shows the pages for
 // getting files back and calls what it is given when the person has left those.
 export class Setup {
@@ -39,6 +39,7 @@ export class Setup {
   #preview = null;
   #others = null;
   #installed = null;
+  #updating = false; // an older version makes the backups, so this is not the first start
   #onlyAccess = false; // the person came for that, from the state
   #timer = 0;
   #away = 0; // since when nobody can see the window; 0 if somebody can
@@ -362,6 +363,30 @@ export class Setup {
     check();
   }
 
+  // update puts this version in place of an older one that makes the backups. running has the
+  // name of a backup that would be stopped by it, when that is known.
+  update(running = "") {
+    this.#updating = true;
+    const body = [
+      paragraph(words.updateText),
+      ...(this.#system() === "windows" ? [paragraph(words.updateWindows)] : []),
+      ...(running ? [paragraph(fill(words.updateStops, { name: running }), "note copy")] : []),
+    ];
+    const update = async () => {
+      const overview = await this.#work(words.updateLooking, "overview");
+      if (!overview) return;
+      const folder = overview.folders.find((f) => f.progress);
+      if (folder && !running) this.update(shortName(baseName(folder.path, this.#system())));
+      else this.#install("");
+    };
+    this.#page("update", { title: words.updateTitle, body, main: [running ? words.updateAnyway : words.updateNow, update], back: [words.back, () => this.leave()] });
+  }
+
+  #updated() {
+    const { state, version } = this.#installed;
+    this.leave({ text: words.updated, do: upper(fill(state === "opened" ? words.updatedDo : words.updatedStarts, { version: version || words.thisVersion })), good: state === "opened" });
+  }
+
   #showOthers() {
     const o = this.#others;
     const folder = make("p", "strong copy", this.#path(isPhotos(o.folder) ? texts.photos : o.folder));
@@ -396,13 +421,14 @@ export class Setup {
   // install starts the backups. newer is "keep" or "replace" if a newer one is installed and
   // the person has chosen, or "".
   async #install(newer) {
-    const installed = await this.#work(this.#system() === "windows" ? words.installingWindows : words.installing, "install", { newer }, {
+    const text = this.#system() === "windows" ? words.installingWindows : this.#updating ? words.updating : words.installing;
+    const installed = await this.#work(text, "install", { newer, update: this.#updating }, {
       failed: (error) => {
         if (error.code === "newer-installed") {
           this.#newer(error);
           return true;
         }
-        if (this.#step === "start") element("setup-main").textContent = words.again;
+        if (this.#step === "start" || this.#step === "update") element("setup-main").textContent = words.again;
         return false;
       },
     });
@@ -415,12 +441,12 @@ export class Setup {
   // newer asks before an older one takes the place of a newer one.
   #newer(error) {
     this.#page("newer", { title: words.newerTitle, text: error.message, body: [paragraph(words.newerText)],
-      main: [words.keepNewer, () => this.#install("keep")], other: [words.useThis, () => this.#install("replace")], back: [words.back, () => this.#start()] });
+      main: [words.keepNewer, () => this.#install("keep")], other: [words.useThis, () => this.#install("replace")], back: [words.back, () => (this.#updating ? this.update() : this.#start())] });
   }
 
   // restarts is for the moment before the app opens again in its new place, where finish goes on.
   #restarts() {
-    this.#page("restarts", { title: words.restartsTitle, body: [paragraph(fill(this.#installed.state === "kept" ? words.restartsKept : words.restartsText, { app: this.#installed.app }), "copy")] });
+    this.#page("restarts", { title: words.restartsTitle, body: [paragraph(fill(this.#updating ? words.updateRestarts : this.#installed.state === "kept" ? words.restartsKept : words.restartsText, { app: this.#installed.app }), "copy")] });
     element("setup-work-text").textContent = words.restartsTitle;
     element("setup-work").hidden = false;
     element("setup-cancel").hidden = true;
@@ -438,8 +464,8 @@ export class Setup {
 
   #afterInstall() {
     const { state, app, noFullAccess } = this.#installed;
-    if (state !== "kept") return this.#next(noFullAccess);
-    return this.#page("kept", { title: words.keptTitle, body: [paragraph(fill(words.keptText, { app }), "copy")], back: [words.back, () => this.leave()] });
+    if (state !== "kept") return this.#updating ? this.#updated() : this.#next(noFullAccess);
+    return this.#page("kept", { title: words.keptTitle, body: [paragraph(fill(this.#updating ? words.updateKept : words.keptText, { app }), "copy")], back: [words.back, () => this.leave()] });
   }
 
   #next(noAccess) {
@@ -559,12 +585,13 @@ export class Setup {
     return [words.doneWrongTitle, words.doneStarting, false];
   }
 
-  leave() {
+  leave(told) {
     bridge.call("leaveSetup").catch(() => {});
-    this.#hide();
+    this.#hide(told);
   }
 
-  #hide() {
+  #hide(told) {
+    this.#updating = false;
     this.#step = "";
     this.#visit++;
     this.#working = false;
@@ -573,6 +600,6 @@ export class Setup {
     this.#preview = this.#others = this.#installed = null;
     element("setup").hidden = true;
     element("setup-body").replaceChildren();
-    this.#leave();
+    this.#leave(told);
   }
 }

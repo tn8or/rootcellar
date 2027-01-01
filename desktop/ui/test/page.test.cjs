@@ -385,6 +385,16 @@ test("start and start again", async (t) => {
   }
 });
 
+test("each problem that the window can solve has its button", async (t) => {
+  const { page, calls } = await open(t, { overview: states.several, restart: null });
+  await page.getByRole("button", { name: "Start again", exact: true }).waitFor();
+  assert.equal(await page.getByRole("button", { name: "Start again", exact: true }).count(), 1); // once, at the top
+  const second = page.locator("#problems .trouble, #lead .trouble", { has: page.getByText("An older version of Rootcellar makes your backups") });
+  await second.getByRole("button", { name: "Update…" }).click();
+  await page.getByRole("heading", { name: "Update Rootcellar" }).waitFor();
+  assert.ok(!calls.some((c) => c.name === "restart"));
+});
+
 test("pictures", { skip: !process.env.PICTURES }, async (t) => {
   for (const colorScheme of ["light", "dark"]) {
     for (const name of Object.keys(states)) {

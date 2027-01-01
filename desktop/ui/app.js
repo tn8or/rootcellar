@@ -129,12 +129,25 @@ function updateFolder(row, folder) {
 const shortTitle = ({ title, folder }) => (folder ? title.replace(`"${folder}"`, () => `"${shortName(baseName(folder, system))}"`) : title);
 
 function makeProblem(element) {
-  return make(element, "trouble", make("h3", "title"), make("p", "todo copy"), make("p", "where path quiet copy"), make("p", "since quiet"),
+  const solve = make("button", "solve");
+  solve.type = "button";
+  return make(element, "trouble", make("h3", "title"), make("p", "todo copy"), solve, make("p", "where path quiet copy"), make("p", "since quiet"),
     make("details", "", make("summary", "", texts.details), make("pre", "message copy")));
 }
 
-// updateProblem fills it in. headline is the code of what the headline tells already.
-function updateProblem(row, problem, headline = "") {
+// solve does what the button of a problem is for.
+function solve(button, fix) {
+  if (acting) return;
+  const pages = { install: () => setup.resume(), update: () => setup.update(), access: () => setup.access() };
+  (pages[fix] ?? (() => act(button, fix)))();
+}
+
+// updateProblem fills it in. offered is the fix that has its button at the top, and headline is
+// the code of what the headline tells already.
+function updateProblem(row, problem, offered, headline = "") {
+  const button = part(row, "solve");
+  say(button, problem.fix && problem.fix !== offered ? texts.fix[problem.fix] : "");
+  button.onclick = () => solve(button, problem.fix);
   say(part(row, "title"), problem.code === headline ? "" : shortTitle(problem));
   const where = part(row, "where");
   where.hidden = !problem.folder || isPhotos(problem.folder);
@@ -166,14 +179,12 @@ function showOverview(overview) {
     row.querySelector("details").open = overview.setup === "broken";
     return row;
   };
-  list(element("lead"), lead ? [lead] : [], keyOf, makeRow("div"), (row, p) => updateProblem(row, p, headlineCode));
-
   const fixable = problems.find((p) => p.fix);
+  list(element("lead"), lead ? [lead] : [], keyOf, makeRow("div"), (row, p) => updateProblem(row, p, fixable?.fix, headlineCode));
   const fix = element("fix");
   say(fix, fixable ? texts.fix[fixable.fix] : "");
   say(element("restore"), texts.getBack);
-  const pages = { install: () => setup.resume(), access: () => setup.access() };
-  fix.onclick = pages[fixable?.fix] ?? (() => act(fix, fixable.fix));
+  fix.onclick = () => solve(fix, fixable.fix);
   if (fixable?.fix === "start") element("answer-start").hidden = true; // one is enough
   // Where nothing runs, it could only fail.
   const stopped = overview.level === "stopped";
@@ -185,7 +196,7 @@ function showOverview(overview) {
     updateFolder(row, folder);
   });
   element("problems").hidden = others.length === 0;
-  list(element("problems").querySelector("ul"), others, keyOf, makeRow("li"), (row, p) => updateProblem(row, p));
+  list(element("problems").querySelector("ul"), others, keyOf, makeRow("li"), (row, p) => updateProblem(row, p, fixable?.fix));
   element("notes").hidden = overview.notes.length === 0;
   list(element("notes").querySelector("ul"), overview.notes, (n) => `${n.code} ${n.text}`, makeLine, (row, n) => say(row, n.text));
   element("left-out").hidden = overview.leftOut.length === 0;
@@ -283,22 +294,25 @@ function backToState() {
   refresh();
 }
 
+// leftWith is backToState with something to tell there, or nothing.
+function leftWith(told) {
+  clearTimeout(act.timer);
+  answer(told?.text ?? "", told?.do, told?.start, told?.good);
+  backToState();
+}
+
 // The pages for the first start stand in place of the state.
 const setup = new Setup({
   getBack: (leave) => past.open(leave),
   system: () => system,
   announce: (text) => { element("announce").textContent = text; },
-  leave: backToState,
+  leave: leftWith,
 });
 
 const folders = new FoldersPage({
   system: () => system,
   announce: (text) => { element("announce").textContent = text; },
-  leave: (told) => {
-    clearTimeout(act.timer);
-    answer(told?.text ?? "", told?.do, told?.start, told?.good);
-    backToState();
-  },
+  leave: leftWith,
 });
 
 // away tells if another page stands in place of the state.
@@ -324,7 +338,7 @@ async function act(button, name, args = {}) {
     }
   } catch (error) {
     if (error.code === "no-answer") answer(texts.noAnswer, fill(texts.noAnswerDo, { place: own(texts.place) }));
-    else answer(error.message, error.do, error.code === "not-running");
+    else answer(error.message, error.do, error.code === "not-running" || error.code === "not-started");
   }
   button.ariaDisabled = "false";
   if (button.textContent === texts.fixing) button.textContent = label;

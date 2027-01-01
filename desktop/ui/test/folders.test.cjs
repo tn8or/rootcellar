@@ -48,13 +48,16 @@ test("shows what is backed up and all rules", async (t) => {
 });
 
 test("the Photos library is told, and is nothing to change here", async (t) => {
-  for (const [photos, text] of [["on", "Your photos and videos are backed up"], ["off", "It is not backed up as such."], ["", ""]]) {
-    const { page } = await start(t, { folders: { ...folders.settings, photos } });
+  for (const [photos, text] of [["on", "Photos is turned on, also for what is only in iCloud. Nothing of it is in the backup yet."],
+    ["on", "In the backup: 8200 of 24100 photos and videos (61.3 GB)."], ["off", "It is not backed up as such."], ["", ""]]) {
+    const photosSaved = photos === "on" ? text.replace(/^Photos.*iCloud. /, "") : "";
+    const { page } = await start(t, { folders: { ...folders.settings, photos, photosSaved } });
     const part = page.locator("#edit-body section", { has: page.getByRole("heading", { name: "The Photos library" }) });
     assert.equal(await part.count(), text ? 1 : 0);
     if (!text) continue;
     const told = await part.textContent();
-    assert.ok(told.includes(text) && told.includes(folders.settings.file), told);
+    assert.ok(told.includes(text) && told.includes(folders.settings.file) && told.includes("must be stopped and started again"), told);
+    assert.ok(!/are backed up/.test(told), told); // which is not known
     assert.equal(await part.locator("button, input, select").count(), 0);
   }
 });

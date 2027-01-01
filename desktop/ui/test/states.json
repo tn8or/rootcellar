@@ -555,7 +555,7 @@
    {
     "code": "window",
     "title": "Backups end when a window is closed",
-    "do": "Somebody has started \"rootcellar run\" in a window, and backups are only made until that ends. To let it run in the background: Open Terminal and run: /Applications/Rootcellar.app/Contents/MacOS/rootcellar install",
+    "do": "Somebody has started Rootcellar in a window, and backups are only made until that ends. To let it run in the background: Open Terminal and run: /Applications/Rootcellar.app/Contents/MacOS/rootcellar install",
     "since": "",
     "folder": "",
     "details": "",
@@ -928,6 +928,120 @@
       "Of the Photos library, 2 that could not be fetched from Photos."
     ],
     "notes": [],
+    "command": "/Applications/Rootcellar.app/Contents/MacOS/rootcellar"
+  },
+  "older-version": {
+    "setup": "done",
+    "level": "attention",
+    "headline": "An older version of Rootcellar makes your backups",
+    "headlineCode": "older-version",
+    "service": "running",
+    "folders": [
+      {
+        "path": "/Users/anna/Documents",
+        "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
+        "began": "It began 1 January 2027 at 11:59, and took 5 minutes",
+        "next": "today at 16:04",
+        "asked": false,
+        "progress": null,
+        "problem": "",
+        "unread": 0,
+        "photos": []
+      }
+    ],
+    "problems": [
+      {
+        "code": "older-version",
+        "title": "An older version of Rootcellar makes your backups",
+        "do": "It is version 0.1.13, and this window belongs to version 0.1.42. Press Update…, and this one makes the backups from then on.",
+        "since": "",
+        "folder": "",
+        "details": "",
+        "service": false,
+        "fix": "update"
+      }
+    ],
+    "leftOut": [
+      "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, set cloud_files to true in the configuration. Then they are fetched, and take up space on this computer.",
+      "In all folders, what matches these rules: *.tmp, node_modules, .DS_Store",
+      "In /Users/anna, the folder /Users/anna/Library/Application Support/Rootcellar, which holds the keys of Rootcellar."
+    ],
+    "notes": [],
+    "command": "/Applications/Rootcellar.app/Contents/MacOS/rootcellar"
+  },
+  "several": {
+    "setup": "done",
+    "level": "attention",
+    "headline": "3 problems need attention",
+    "headlineCode": "problems",
+    "service": "running",
+    "folders": [
+      {
+        "path": "/Users/anna/Documents",
+        "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
+        "began": "It began 1 January 2027 at 11:59, and took 5 minutes",
+        "next": "today at 16:04",
+        "asked": false,
+        "progress": null,
+        "problem": "The folder \"/Users/anna/Documents\" cannot be read",
+        "unread": 0,
+        "photos": []
+      },
+      {
+        "path": "/Users/anna/Pictures",
+        "lastBackup": "27 December 2026 at 09:10 (5 days ago)",
+        "began": "It began 27 December 2026 at 09:10, and took less than a minute",
+        "next": "soon",
+        "asked": false,
+        "progress": null,
+        "problem": "",
+        "unread": 0,
+        "photos": []
+      }
+    ],
+    "problems": [
+      {
+        "code": "source-unreadable",
+        "title": "The folder \"/Users/anna/Documents\" cannot be read",
+        "do": "Give Rootcellar access to it. On a Mac, open System Settings, Privacy & Security, Full Disk Access, and turn it on for Rootcellar. Then press Start again.",
+        "since": "31 December 2026 at 09:10",
+        "folder": "/Users/anna/Documents",
+        "details": "  open /Users/anna/Documents: operation not permitted",
+        "service": false,
+        "fix": "restart"
+      },
+      {
+        "code": "damaged",
+        "title": "The backups are damaged",
+        "do": "Take good care of the original files. Open a terminal and run “/Applications/Rootcellar.app/Contents/MacOS/rootcellar check”, which now reads all data in the backups and can take long. If it finds damage, show what it says to someone who can help, and run it again after that. When it finds none, run “/Applications/Rootcellar.app/Contents/MacOS/rootcellar resume-cleanup”.",
+        "since": "31 December 2026 at 09:10",
+        "folder": "",
+        "details": "  pack 1f2e is missing",
+        "service": false,
+        "fix": ""
+      },
+      {
+        "code": "older-version",
+        "title": "An older version of Rootcellar makes your backups",
+        "do": "It is version 0.1.13, and this window belongs to version 0.1.42. Press Update…, and this one makes the backups from then on.",
+        "since": "",
+        "folder": "",
+        "details": "",
+        "service": false,
+        "fix": "update"
+      }
+    ],
+    "leftOut": [
+      "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, set cloud_files to true in the configuration. Then they are fetched, and take up space on this computer.",
+      "In all folders, what matches these rules: *.tmp, node_modules, .DS_Store",
+      "In /Users/anna, the folder /Users/anna/Library/Application Support/Rootcellar, which holds the keys of Rootcellar."
+    ],
+    "notes": [
+      {
+        "code": "no-mail",
+        "text": "No mail is set up, so nobody will be told when a backup fails. For that, add alert.mail_to and alert.smtp_host to /Users/anna/Library/Application Support/Rootcellar/config.yaml."
+      }
+    ],
     "command": "/Applications/Rootcellar.app/Contents/MacOS/rootcellar"
   }
 }
