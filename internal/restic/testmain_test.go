@@ -3,6 +3,7 @@
 package restic
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -122,6 +123,12 @@ func fakeSnapshotError(trouble string) int {
 
 func fake(mode string) int {
 	switch mode {
+	case "parent": // is not restic, but runs one that starts another program
+		os.Setenv(fakeEnv, "child")
+		r := &Runner{Bin: os.Args[0], Repo: "repo", Password: "x"}
+		if err := r.Run(context.Background(), func(line []byte) { fmt.Println(string(line)) }); err != nil {
+			return 1
+		}
 	case "args":
 		for _, a := range os.Args[1:] {
 			fmt.Println("arg " + a)

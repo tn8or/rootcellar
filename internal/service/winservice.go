@@ -24,6 +24,10 @@ const (
 	// restartAfter is how long after a failure the service starts again.
 	restartAfter = time.Minute
 	startLimit   = time.Minute
+
+	// delayed is how long after the computer Windows has started all services. It waits two
+	// minutes with ours, and longer on a busy computer.
+	delayed = 10 * time.Minute
 )
 
 // winService is the Manager on Windows. The service runs as SYSTEM, so its program is in a
@@ -41,6 +45,7 @@ type winService struct {
 	removeLater   func(path string) error // at the next restart
 	path          winPath
 	pause         func(context.Context, time.Duration) error
+	uptime        func() time.Duration // of the computer
 }
 
 // winPath is the PATH of the computer, where the shells look for commands.
@@ -72,6 +77,7 @@ type winState struct {
 	installed bool
 	phase     winPhase
 	crashed   bool     // it is stopped as its process is gone, and Windows starts it again soon
+	waits     bool     // Windows has not started it since the computer started, but does it by itself
 	command   []string // the program and its arguments
 }
 
@@ -301,7 +307,8 @@ func (w winService) Query() (Status, error) {
 	if err != nil || !state.installed {
 		return Status{}, err
 	}
-	status := Status{Installed: true, Running: state.phase != stopped || state.crashed, DataDir: dataDirIn(state.command)}
+	status := Status{Installed: true, Running: state.phase != stopped || state.crashed, DataDir: dataDirIn(state.command),
+		Soon: state.phase == stopped && state.waits && w.uptime() < delayed}
 	if _, err := os.Stat(w.folder); !errors.Is(err, fs.ErrNotExist) {
 		status.Folder = w.folder
 	}

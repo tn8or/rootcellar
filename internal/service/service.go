@@ -38,6 +38,7 @@ type Manager interface {
 // Status is how the job is. The rest is only known if it is installed.
 type Status struct {
 	Installed, Running bool
+	Soon               bool   // it does not run yet, but the system starts it soon, as the computer has just started
 	DataDir            string // as in Job
 	App                string // the app that uninstall leaves in place; "" if there is none
 	Folder             string // the folder with the program that uninstall removes; "" if there is none

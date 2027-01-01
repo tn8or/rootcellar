@@ -32,6 +32,7 @@ type windowsPC struct {
 	later    []string // what is removed at the next restart
 	inUse    []string // what cannot be removed now
 	paused   time.Duration
+	uptime   time.Duration
 	onPause  func()
 }
 
@@ -57,6 +58,7 @@ func newWindowsPC(t *testing.T) *windowsPC {
 			return pc.fails["later"]
 		},
 		services: pc,
+		uptime:   func() time.Duration { return pc.uptime },
 		path:     pathOf{pc},
 		rename: func(from, to string) error {
 			if strings.HasSuffix(to, programExe) && !strings.HasPrefix(filepath.Base(filepath.Dir(to)), workPrefix) {
@@ -447,6 +449,26 @@ func TestApprovalIsRead(t *testing.T) {
 	}
 	if _, err := readApproval(dir); err == nil || !strings.Contains(err.Error(), "damaged") {
 		t.Errorf("a damaged one: %v", err)
+	}
+}
+
+// Windows starts it a little after the computer.
+func TestWindowsHasNotStartedItYet(t *testing.T) {
+	pc := newWindowsPC(t)
+	for _, tc := range []struct {
+		state  winState
+		uptime time.Duration
+		soon   bool
+	}{
+		{winState{installed: true, waits: true}, time.Minute, true},
+		{winState{installed: true, waits: true}, time.Hour, false},
+		{winState{installed: true}, time.Minute, false}, // a person has stopped it
+		{winState{installed: true, waits: true, phase: starting}, time.Minute, false},
+	} {
+		pc.service, pc.uptime = tc.state, tc.uptime
+		if got, err := pc.Query(); err != nil || got.Soon != tc.soon {
+			t.Errorf("%+v after %v: %+v, %v", tc.state, tc.uptime, got, err)
+		}
 	}
 }
 

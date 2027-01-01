@@ -32,7 +32,7 @@ func newHosting(t *testing.T, run func(context.Context) int) hosting {
 		_, code := host{run: run, again: 20 * time.Millisecond, beat: 10 * time.Millisecond}.Execute(nil, h.requests, h.status)
 		h.ended <- code
 	}()
-	if s := <-h.status; s.State != svc.Running || s.Accepts != svc.AcceptStop|svc.AcceptShutdown {
+	if s := <-h.status; s.State != svc.Running || s.Accepts != svc.AcceptStop|svc.AcceptShutdown|svc.AcceptPreShutdown {
 		t.Errorf("at first %+v", s)
 	}
 	return h
@@ -55,7 +55,7 @@ func (h hosting) wantEnd() {
 }
 
 func TestHostStops(t *testing.T) {
-	for _, cmd := range []svc.Cmd{svc.Stop, svc.Shutdown} {
+	for _, cmd := range []svc.Cmd{svc.Stop, svc.Shutdown, svc.PreShutdown} {
 		began, finish := make(chan struct{}), make(chan struct{})
 		h := newHosting(t, func(ctx context.Context) int {
 			close(began)

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -30,7 +31,7 @@ func New() Manager {
 	return winService{
 		folder: filepath.Join(programs, "Rootcellar"), administrator: account.IsAdministrator, executable: os.Executable,
 		makeFolder: makeProgramFolder, check: datadir.OnlyAdministrators, services: serviceManager(serviceName),
-		rename: os.Rename, remove: os.RemoveAll, removeLater: removeLater, path: newComputerPath(), pause: pause,
+		rename: os.Rename, remove: os.RemoveAll, removeLater: removeLater, path: newComputerPath(), pause: pause, uptime: windows.DurationSinceBoot,
 	}
 }
 
@@ -109,6 +110,7 @@ func (m serviceManager) state() (winState, error) {
 	switch status.State {
 	case svc.Stopped:
 		state.crashed = status.Win32ExitCode == uint32(windows.ERROR_PROCESS_ABORTED)
+		state.waits = status.Win32ExitCode == uint32(windows.ERROR_SERVICE_NEVER_STARTED) && config.StartType == mgr.StartAutomatic
 	case svc.StartPending:
 		state.phase = starting
 	case svc.StopPending:
@@ -153,6 +155,11 @@ func (m serviceManager) save(command []string, user string) error {
 	defer s.Close()
 	if err == nil {
 		err = s.SetRecoveryActions([]mgr.RecoveryAction{{Type: mgr.ServiceRestart, Delay: restartAfter}}, 24*60*60)
+	}
+	if err == nil {
+		// Without this, Windows may wait too short for restic to remove its shadow copy.
+		limit := uint32(stopLimit / time.Millisecond) // SERVICE_PRESHUTDOWN_INFO
+		err = windows.ChangeServiceConfig2(s.Handle, windows.SERVICE_CONFIG_PRESHUTDOWN_INFO, (*byte)(unsafe.Pointer(&limit)))
 	}
 	if err == nil {
 		err = windows.SetSecurityInfo(s.Handle, windows.SE_SERVICE, windows.DACL_SECURITY_INFORMATION, nil, nil, access, nil)

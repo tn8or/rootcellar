@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
@@ -247,6 +248,26 @@ func (i *installation) pid() int {
 	return int(status.ProcessId)
 }
 
+// shutdownLimit returns how long Windows waits for the service when the computer is turned off.
+func (i *installation) shutdownLimit() time.Duration {
+	i.t.Helper()
+	manager, err := mgr.Connect()
+	if err != nil {
+		i.t.Fatal(err)
+	}
+	defer manager.Disconnect()
+	s, err := manager.OpenService("Rootcellar")
+	if err != nil {
+		i.t.Fatal(err)
+	}
+	defer s.Close()
+	var limit, needed uint32
+	if err := windows.QueryServiceConfig2(s.Handle, windows.SERVICE_CONFIG_PRESHUTDOWN_INFO, (*byte)(unsafe.Pointer(&limit)), uint32(unsafe.Sizeof(limit)), &needed); err != nil {
+		i.t.Fatal(err)
+	}
+	return time.Duration(limit) * time.Millisecond
+}
+
 func (i *installation) install(program string) string {
 	i.t.Helper()
 	return i.say(program, 0, words("install"), "now runs in the background, also after a restart", i.docs, "any file on this computer", "\n  "+i.program+"\n")
@@ -272,6 +293,9 @@ func TestServiceInstall(t *testing.T) {
 		t.Error(err)
 	}
 	i.programs() // restic is there
+	if got := i.shutdownLimit(); got != time.Minute {
+		t.Errorf("Windows gives it %v when the computer is turned off", got)
+	}
 
 	// The command that install shows works in a new window with PowerShell.
 	path, kind := computerPath(t)

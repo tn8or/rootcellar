@@ -75,7 +75,7 @@ func (h host) Execute(_ []string, requests <-chan svc.ChangeRequest, status chan
 			_ = pause(ctx, h.again)
 		}
 	}()
-	now := svc.Status{State: svc.Running, Accepts: svc.AcceptStop | svc.AcceptShutdown}
+	now := svc.Status{State: svc.Running, Accepts: svc.AcceptStop | svc.AcceptShutdown | svc.AcceptPreShutdown}
 	status <- now
 	beat := time.NewTicker(h.beat)
 	defer beat.Stop()
@@ -84,7 +84,8 @@ func (h host) Execute(_ []string, requests <-chan svc.ChangeRequest, status chan
 		case <-ended:
 			return false, 0
 		case r := <-requests:
-			if r.Cmd == svc.Stop || r.Cmd == svc.Shutdown {
+			// PreShutdown comes before Shutdown, and gives more time.
+			if r.Cmd == svc.Stop || r.Cmd == svc.Shutdown || r.Cmd == svc.PreShutdown {
 				stop()
 				now = svc.Status{State: svc.StopPending, WaitHint: uint32(10 * h.beat / time.Millisecond)}
 			}
