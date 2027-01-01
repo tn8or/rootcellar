@@ -66,8 +66,10 @@ type Error struct {
 	// damage may also be a target that has disappeared.
 	WrongData bool
 	// Items are what a restore reported errors about: paths below its target, with
-	// slashes. Other files may be missing too if the restore did not get to its end.
+	// slashes. All that is in a folder may be missing too. So may other files if the restore
+	// did not get to its end, which Ended tells. It does not verify the files after an error.
 	Items []string
+	Ended bool
 }
 
 func (e *Error) Error() string {

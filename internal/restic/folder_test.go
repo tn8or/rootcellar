@@ -3,6 +3,7 @@
 package restic
 
 import (
+	"errors"
 	"os"
 	"path"
 	"path/filepath"
@@ -93,20 +94,49 @@ func TestRestoreTellsHowFar(t *testing.T) {
 	}
 }
 
-// restic writes a lock also when it only reads, which a full or protected target refuses.
+// Only a restic that has come to its end has tried all the other files.
+func TestRestoreTellsIfItCameToItsEnd(t *testing.T) {
+	for mode, want := range map[string]bool{"restore-some": true, "restore-killed": false} {
+		r := &Repo{R: fakeRunner(t, mode), Machine: "m"}
+		err := r.Restore(t.Context(), fakeSnapshot, "", filepath.Join(t.TempDir(), "out"))
+		var e *Error
+		if !errors.As(err, &e) || e.Ended != want || !slices.Equal(e.Items, []string{"/a"}) {
+			t.Errorf("%s: %+v", mode, e)
+		}
+	}
+}
+
+// restic writes a lock also when it only reads. To go on without one is only for a target that
+// is full or that refuses it, and not for one that did not answer for a moment.
+func TestCannotLockText(t *testing.T) {
+	const lock = "unable to create lock in backend: "
+	messages := map[string]bool{
+		lock + "write /r/locks/1-tmp-2: no space left on device":                                          true,
+		lock + "sftp: \"Permission denied\" (SSH_FX_PERMISSION_DENIED)":                                   true,
+		lock + "sftp: \"Disk quota exceeded\" (SSH_FX_FAILURE)":                                           true,
+		lock + "sftp: \"Failure\" (SSH_FX_FAILURE)":                                                       true,
+		lock + "open /r/locks/1-tmp-2: read-only file system":                                             true,
+		lock + "open /r/locks/1-tmp-2: permission denied\nsubprocess ssh: note: something":                true,
+		"unable to open config file: open unable to create lock in backend: permission denied":            false,
+		lock + "connection lost":                                                                          false,
+		lock + "ssh command exited: exit status 255\nsubprocess ssh: u@h: Permission denied (publickey).": false,
+		lock + "context deadline exceeded":                                                                false,
+		lock + "open /r/permission denied/locks/1: no such file or directory":                             false,
+		"Fatal: no space left on device":                                                                  false,
+	}
+	for _, refused := range systemRefusals {
+		messages[lock+"open C:\\r\\locks\\1: "+refused.Error()] = true // in the language of the system
+	}
+	for message, want := range messages {
+		if got := CannotLock(&Error{Message: message}); got != want {
+			t.Errorf("%s: %v", message, got)
+		}
+	}
+}
+
 func TestCannotLock(t *testing.T) {
 	if runtime.GOOS == "windows" || os.Getuid() == 0 {
-		// The rights of a folder do not stop restic here, so the text has to do.
-		for message, want := range map[string]bool{
-			"unable to create lock in backend: write /r/locks/1-tmp-2: no space left on device":            true,
-			"unable to create lock in backend: sftp: \"Permission denied\" (SSH_FX_PERMISSION_DENIED)":     true,
-			"unable to open config file: open unable to create lock in backend: no such file or directory": false,
-		} {
-			if got := CannotLock(&Error{Message: message}); got != want {
-				t.Errorf("%s: %v", message, got)
-			}
-		}
-		return
+		return // the rights of a folder do not stop restic here
 	}
 	r := newRepo(t)
 	src := t.TempDir()

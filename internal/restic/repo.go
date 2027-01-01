@@ -811,7 +811,7 @@ var ErrNotEmpty = errors.New("is not empty")
 // targetDir, under its own name, and verifies the content. The path "" or "/"
 // means the whole snapshot. targetDir must be empty or not exist. The error is
 // LocalDiskFull if the disk with targetDir is full.
-// Items of an *Error tells what failed. The error is ErrNotEmpty if nothing was done
+// Items of an *Error tells what failed, and Ended whether all the rest was restored. The error is ErrNotEmpty if nothing was done
 // because targetDir has files.
 func (r *Repo) Restore(ctx context.Context, snapshotID, item, targetDir string) (err error) {
 	if err := checkSnapshotID(snapshotID); err != nil {
@@ -824,12 +824,12 @@ func (r *Repo) Restore(ctx context.Context, snapshotID, item, targetDir string) 
 		return fmt.Errorf("%s %w", targetDir, ErrNotEmpty)
 	}
 
-	restored := 0
+	restored, ended := 0, false
 	var items []string
 	seen := map[string]bool{}
 	defer func() {
 		if e := (*Error)(nil); errors.As(err, &e) {
-			e.Items = items
+			e.Items, e.Ended = items, ended && e.ExitCode == 1
 		}
 	}()
 	fileKind, fileMessage := Unknown, ""
@@ -838,7 +838,7 @@ func (r *Repo) Restore(ctx context.Context, snapshotID, item, targetDir string) 
 		switch m.Type {
 		case "status", "summary":
 			if m.Type == "summary" {
-				restored = m.TotalFiles
+				restored, ended = m.TotalFiles, true
 			}
 			if r.OnRestore != nil {
 				r.OnRestore(RestoreProgress{m.BytesRestored, m.TotalBytes})
@@ -853,7 +853,8 @@ func (r *Repo) Restore(ctx context.Context, snapshotID, item, targetDir string) 
 			if kind == TargetFull {
 				kind = LocalDiskFull // a restore writes nothing to the target
 			}
-			if kind == Damaged || kind == LocalDiskFull && fileKind == Unknown {
+			// Data that is wrong says more than data that is missing.
+			if wrong := strings.Contains(reason(fileMessage), wrongText); kind == Damaged && !wrong || kind == LocalDiskFull && fileKind == Unknown {
 				fileKind, fileMessage = kind, m.Error.Message
 			}
 			if lost == "" && lostData.MatchString(m.Error.Message) {
@@ -919,11 +920,26 @@ func (r *Repo) RestoreSize(ctx context.Context, snapshotID, item, targetDir stri
 	return size, r.checkLost(ctx, err)
 }
 
-// CannotLock tells whether restic stopped as the target did not let it write its lock, such as
-// one that is full. It can still read with Runner.NoLock.
+// CannotLock tells whether restic stopped as the target is full, or does not let this person
+// write, so that it got no lock. It can still read with Runner.NoLock. A target that did not
+// answer is not meant, as it may take the lock the next time.
 func CannotLock(err error) bool {
 	var e *Error
-	return errors.As(err, &e) && strings.HasPrefix(e.Message, "unable to create lock in backend: ")
+	if !errors.As(err, &e) || !strings.HasPrefix(e.Message, "unable to create lock in backend: ") {
+		return false
+	}
+	first, _, _ := strings.Cut(e.Message, "\n") // what ssh wrote comes after it
+	why := strings.ToLower(reason(first))
+	if textKind(why) == TargetFull {
+		return true
+	}
+	// An SFTP server has no code for a full disk. That of OpenSSH then says only "Failure".
+	for _, text := range []string{"permission denied", "(ssh_fx_failure)"} {
+		if strings.Contains(why, text) {
+			return true
+		}
+	}
+	return slices.ContainsFunc(systemRefusals, func(refused error) bool { return strings.HasSuffix(why, strings.ToLower(refused.Error())) })
 }
 
 // checkLost returns err as Damaged if it is about a missing data file, unless the

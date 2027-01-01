@@ -298,6 +298,17 @@ func fake(mode string) int {
 		fmt.Println(`{"message_type":"status","percent_done":0.4,"total_files":3,"files_restored":1,"total_bytes":100,"bytes_restored":40}`)
 		fmt.Println(`{"message_type":"summary","total_files":3,"files_restored":3,"total_bytes":100,"bytes_restored":100}`)
 		return 0
+	case "restore-some", "restore-killed":
+		fmt.Fprintln(os.Stderr, `{"message_type":"error","error":{"message":"open /x/a: permission denied"},"during":"restore","item":"/a"}`)
+		if mode == "restore-killed" {
+			if p, err := os.FindProcess(os.Getpid()); err == nil {
+				p.Kill()
+			}
+			time.Sleep(20 * time.Second)
+		}
+		fmt.Println(`{"message_type":"summary","total_files":3,"files_restored":2,"total_bytes":100,"bytes_restored":90}`)
+		fmt.Fprintln(os.Stderr, `{"message_type":"exit_error","code":1,"message":"Fatal: There were 1 errors"}`)
+		return 1
 	case "restore-full":
 		fmt.Fprintln(os.Stderr, `{"message_type":"error","error":{"message":"write /x/f1: no space left on device"},"during":"restore","item":"/f1"}`)
 		fmt.Fprintln(os.Stderr, `{"message_type":"exit_error","code":1,"message":"Fatal: There were 1 errors"}`)
