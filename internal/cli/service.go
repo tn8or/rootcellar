@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/tn8or/rootcellar/internal/access"
+	"github.com/tn8or/rootcellar/internal/account"
 	"github.com/tn8or/rootcellar/internal/datadir"
 	"github.com/tn8or/rootcellar/internal/engine"
 	"github.com/tn8or/rootcellar/internal/paths"
@@ -71,63 +72,26 @@ func (c *call) install() error {
 	if err := c.Service.Check(); err != nil {
 		return c.asAdministrator(err, "install")
 	}
-	s, err := c.loadSetUp()
+	p, err := c.planInstall()
 	if err != nil {
 		return err
 	}
-	job, other, err := c.job()
-	if err != nil {
-		return err
-	} else if other != "" {
-		return fmt.Errorf(`the background job on this computer backs up another setup, with the data folder %s. To use this one instead, run "rootcellar uninstall" first, which ends the backups of the other one`, other)
-	}
-	person, _ := c.dir.Person() // if it is not known, approve tells
-	if err := s.checkDrives(person.ID); err != nil {
+	if err := p.allow(); err != nil {
 		return err
 	}
-	if t := s.cfg.Target; t.Host == "" {
-		// If it is not there now, the background job checks it when it is.
-		if err := c.checkSafety(t.Path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return fmt.Errorf("%w. Nothing was changed", err)
-		}
-	}
-	planned := service.Job{DataDir: c.dataDir}
-	if onWindows {
-		if planned.Approved, err = c.dir.Approve(person.ID); err != nil {
-			return fmt.Errorf("%w. Nothing was changed", err)
-		}
-	}
+	s := p.s
 	c.say("These folders will be backed up:\n")
 	for _, path := range folderPaths(s.cfg.Folders) {
 		c.say("  %s", path)
 	}
-	if err := s.approve(person.Name); err != nil {
+	if err := s.approve(p.person.Name); err != nil {
 		return err
 	}
-	if job.Running {
-		if err := c.Service.Stop(c.ctx); err != nil {
-			return c.startAgain(true, err) // it may have stopped all the same
-		}
+	installed, err := p.carryOut()
+	if err != nil {
+		return err
 	}
-	installed, err := c.replace(planned)
-	if errors.Is(err, service.ErrNoApp) { // so there is nothing to start
-		what := "app"
-		if onWindows {
-			what = "program"
-		}
-		return notedError{err, fmt.Sprintf("No backups are made until this is solved. Run the install command of the downloaded %s\nagain, or move the old %[1]s back.", what)}
-	} else if err != nil {
-		return c.startAgain(job.Running, err)
-	}
-	start := c.ctx
-	if job.Running { // it must not be left stopped, also after Ctrl-C
-		start = context.WithoutCancel(start)
-	}
-	if err := c.Service.Start(start); err != nil {
-		return cannotStart(err)
-	}
-	opened := func(j datadir.HeldError) bool { return j.Repository == datadir.RepositoryOpened }
-	now, runs := c.started(s.version, opened)
+	now, runs := c.started(s.version, hasOpened)
 	about := "The installed program is"
 	if installed.Version != "" {
 		about += " version " + installed.Version
@@ -152,11 +116,11 @@ func (c *call) install() error {
 	}
 	about += "See how it goes with\n\n  " + status
 	switch {
-	case opened(now) && now.NoShare:
+	case hasOpened(now) && now.NoShare:
 		c.say("\nRootcellar is installed and runs in the background, %s. %s", afterRestart, about)
 		c.sayLog()
 		return notedError{fmt.Errorf("Rootcellar cannot open a network share with folders to back up. The log %s tells which. Those folders are not backed up until this is solved", c.dir.Log()), shareAdvice}
-	case opened(now):
+	case hasOpened(now):
 		c.say("\nRootcellar now runs in the background, %s. %s", afterRestart, about)
 		return c.fullAccess(s.version, now)
 	case c.ctx.Err() != nil:
@@ -178,6 +142,82 @@ func (c *call) install() error {
 	}
 	return fmt.Errorf("Rootcellar cannot open the backups. No backups are made until this is solved. The log %s may tell why", c.dir.Log())
 }
+
+// installPlan is an install that has changed nothing yet, for the command and the window.
+type installPlan struct {
+	s      *session
+	before service.Status // the job that is there
+	person account.Person // who made the setup; empty if that is not known
+	job    service.Job
+}
+
+// planInstall finds out if this setup can run in the background. It needs no rights, and
+// changes nothing.
+func (c *call) planInstall() (*installPlan, error) {
+	s, err := c.loadSetUp()
+	if err != nil {
+		return nil, err
+	}
+	job, other, err := c.job()
+	if err != nil {
+		return nil, err
+	} else if other != "" {
+		return nil, fmt.Errorf(`the background job on this computer backs up another setup, with the data folder %s. To use this one instead, run "rootcellar uninstall" first, which ends the backups of the other one`, other)
+	}
+	person, _ := c.dir.Person() // if it is not known, approve tells
+	if err := s.checkDrives(person.ID); err != nil {
+		return nil, err
+	}
+	return &installPlan{s: s, before: job, person: person, job: service.Job{DataDir: c.dataDir}}, nil
+}
+
+// allow checks what could harm others, as the background job has more rights on Windows
+// than the person. It needs the rights of an administrator there.
+func (p *installPlan) allow() (err error) {
+	if t := p.s.cfg.Target; t.Host == "" {
+		// If it is not there now, the background job checks it when it is.
+		if err := p.s.checkSafety(t.Path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("%w. Nothing was changed", err)
+		}
+	}
+	if onWindows {
+		if p.job.Approved, err = p.s.dir.Approve(p.person.ID); err != nil {
+			return fmt.Errorf("%w. Nothing was changed", err)
+		}
+	}
+	return nil
+}
+
+// carryOut installs and starts the job. If it fails, a job that ran is started again.
+func (p *installPlan) carryOut() (service.Installed, error) {
+	c, none := p.s.call, service.Installed{}
+	if p.before.Running {
+		if err := c.Service.Stop(c.ctx); err != nil {
+			return none, c.startAgain(true, err) // it may have stopped all the same
+		}
+	}
+	installed, err := c.replace(p.job)
+	if errors.Is(err, service.ErrNoApp) { // so there is nothing to start
+		what := "app"
+		if onWindows {
+			what = "program"
+		}
+		return none, notedError{err, fmt.Sprintf("No backups are made until this is solved. Run the install command of the downloaded %s\nagain, or move the old %[1]s back.", what)}
+	} else if err != nil {
+		return none, c.startAgain(p.before.Running, err)
+	}
+	start := c.ctx
+	if p.before.Running { // it must not be left stopped, also after Ctrl-C
+		start = context.WithoutCancel(start)
+	}
+	if err := c.Service.Start(start); err != nil {
+		return none, cannotStart(err)
+	}
+	return installed, nil
+}
+
+// hasOpened tells whether the job has told that it can open the backups.
+func hasOpened(j datadir.HeldError) bool { return j.Repository == datadir.RepositoryOpened }
 
 // replace installs the job while no copy runs, which the lock makes sure of.
 func (c *call) replace(job service.Job) (installed service.Installed, err error) {
@@ -343,14 +383,10 @@ it worked with
 		return err
 	}
 	c.say("\nStarting Rootcellar again...")
-	if err := c.Service.Stop(c.ctx); err != nil {
-		return c.startAgain(true, err)
-	}
-	if err := c.Service.Start(context.WithoutCancel(c.ctx)); err != nil {
-		return cannotStart(err)
-	}
-	now, runs := c.started(version, func(j datadir.HeldError) bool { return j.Repository != "" })
+	now, runs, err := c.startAnew(version)
 	switch {
+	case err != nil:
+		return err
 	case c.ctx.Err() != nil:
 		return c.ctx.Err()
 	case !runs:
@@ -363,6 +399,18 @@ it worked with
 		c.say("\nRootcellar now has Full Disk Access, and backs up those files too.")
 	}
 	return nil
+}
+
+// startAnew stops and starts the job, and waits until it has told what it can open.
+func (c *call) startAnew(version string) (now datadir.HeldError, runs bool, err error) {
+	if err := c.Service.Stop(c.ctx); err != nil {
+		return now, false, c.startAgain(true, err)
+	}
+	if err := c.Service.Start(context.WithoutCancel(c.ctx)); err != nil {
+		return now, false, cannotStart(err)
+	}
+	now, runs = c.started(version, func(j datadir.HeldError) bool { return j.Repository != "" })
+	return now, runs, nil
 }
 
 // jobLog returns the log of the job. On Windows, it has another one for when it does not use
@@ -524,9 +572,17 @@ func (c *call) asAdministrator(err error, command string) error {
 	return notedError{err, "Search for PowerShell in the Start menu, choose \"Run as administrator\", and run this there:\n\n  " + c.commandHere(command)}
 }
 
+// ownProgram returns the path of the program rootcellar, which the window is not.
+func (c *call) ownProgram() (string, error) {
+	if c.tool != "" {
+		return c.tool, nil
+	}
+	return os.Executable()
+}
+
 // commandHere is command with the path of this program.
 func (c *call) commandHere(rest string) string {
-	program, err := os.Executable()
+	program, err := c.ownProgram()
 	if err != nil {
 		return c.command(rest)
 	}

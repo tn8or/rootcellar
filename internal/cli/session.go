@@ -203,7 +203,7 @@ func (s *session) prepare() (err error) {
 		if err := s.ssh.Check(t); err != nil {
 			return err
 		}
-		program, err := os.Executable()
+		program, err := s.ownProgram()
 		if err != nil {
 			return err
 		}

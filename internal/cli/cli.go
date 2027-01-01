@@ -56,6 +56,7 @@ type Program struct {
 	// it may use any. It is set together with ToolsDir.
 	Approved func() (datadir.Approval, error)
 
+	tool  string                               // the program rootcellar, if this is not it
 	after func(time.Duration) <-chan time.Time // time.After if nil; tests do not wait
 	// openAccessSettings is access.OpenSettings if nil; tests do not open anything.
 	openAccessSettings func(context.Context) error
