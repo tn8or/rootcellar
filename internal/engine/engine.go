@@ -128,7 +128,7 @@ type Engine struct {
 
 	counted  time.Time       // when running time was last added
 	reported map[string]bool // open problems with an event in this pass
-	soon     map[string]bool // folders that a person has asked to back up
+	again    map[string]bool // folders that a person asked to back up while their backup ran
 	hurry    bool            // whether Run should not wait for its next Tick
 	starting bool            // whether Run has not done its first pass yet
 	held     bool            // whether the prune is due but held back, as holdPrune found
@@ -186,7 +186,7 @@ func (e *Engine) Due(now time.Time) []config.Folder {
 	var due []config.Folder
 	for _, f := range e.Cfg.Folders {
 		s := e.State.Folders[f.Path]
-		if !e.soon[f.Path] && NextBackup(f, s, now).After(now) {
+		if !s.Asked && NextBackup(f, s, now).After(now) {
 			continue
 		}
 		if !s.LastSuccess.IsZero() && !s.LastSuccess.After(now) {
@@ -274,12 +274,22 @@ func (e *Engine) BackUp(ctx context.Context, folders []config.Folder) error {
 }
 
 // BackUpSoon makes the folder with this path due at the next Tick, which Run then
-// does without waiting for a minute to pass.
+// does without waiting for a minute to pass. It is saved, so a stop before the backup has
+// ended does not undo it.
 func (e *Engine) BackUpSoon(path string) {
-	if e.soon == nil {
-		e.soon = map[string]bool{}
+	if e.again == nil {
+		e.again = map[string]bool{}
 	}
-	e.soon[path], e.hurry = true, true
+	e.again[path], e.hurry = true, true
+	if e.State.Folders == nil {
+		e.State.Folders = map[string]state.FolderState{}
+	}
+	s := e.State.Folders[path]
+	s.Asked = true
+	e.State.Folders[path] = s
+	if err := e.State.Save(e.StatePath); err != nil {
+		log.Printf("the state was not saved: %v", err) // the next save may work
+	}
 }
 
 // CheckNow checks the repository at once, as Tick does now and then, or reads all data.
@@ -519,7 +529,7 @@ func (p *pass) backup(ctx context.Context, f config.Folder) bool {
 	if ctx.Err() != nil {
 		return false
 	}
-	delete(p.soon, f.Path)
+	delete(p.again, f.Path)
 	p.lookAtAccess()
 	job := FolderProblem + f.Path
 	started := p.now()
@@ -561,6 +571,7 @@ func (p *pass) backup(ctx context.Context, f config.Folder) bool {
 	}
 	s = p.State.Folders[f.Path]
 	s.LastAttempt = p.now()
+	s.Asked = p.again[f.Path] // after a failure, it is tried again anyway
 	if err == nil || !began || sentNothing(restic.KindOf(err)) {
 		p.State.NotIndexed = notIndexed
 	}

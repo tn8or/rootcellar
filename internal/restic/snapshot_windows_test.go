@@ -46,3 +46,25 @@ func TestSnapshotHasOpenFile(t *testing.T) {
 		}
 	}
 }
+
+// A file that has not changed must not be read again because it is now read from a shadow
+// copy, as it is when somebody goes from a window to the service, or from another shadow copy.
+func TestSnapshotKeepsUnchangedFilesUnread(t *testing.T) {
+	needSnapshots(t)
+	r, src := newRepo(t), t.TempDir()
+	write(t, src, "one", "two", "three")
+	for _, step := range []struct {
+		shadowed bool
+		name     string
+	}{{false, "first"}, {false, "the same again"}, {true, "now from a shadow copy"}, {true, "from another shadow copy"}, {false, "and without again"}} {
+		r.Snapshot = step.shadowed
+		res := backup(t, r, src)
+		if res.Shadowed != step.shadowed {
+			t.Fatalf("%s: shadowed is %v: %s", step.name, res.Shadowed, res.NoSnapshot)
+		}
+		t.Logf("%s: %d new, %d changed", step.name, res.FilesNew, res.FilesChanged)
+		if step.name != "first" && (res.FilesNew != 0 || res.FilesChanged != 0) {
+			t.Errorf("%s: %d new and %d changed files, want none", step.name, res.FilesNew, res.FilesChanged)
+		}
+	}
+}

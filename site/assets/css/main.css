@@ -67,9 +67,11 @@ dd{margin:8px 0 0}
 li strong{display:block;font-size:1.2rem;line-height:1.3}
 
 .progress{background:var(--paper)}
-.progress ol{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:28px;list-style:none;margin:36px 0;padding:0}
+.progress ol{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:28px;list-style:none;margin:36px 0;padding:0}
 .progress li{border-top:10px solid light-dark(#ead5de,#4a2338);padding-top:16px}
 .progress .now{border-color:var(--carrot)}
+.progress .done{border-color:var(--grass)}
+.asof{margin-top:12px}
 em{display:block;margin-top:8px;font-style:normal;font-weight:700;color:light-dark(#a8440a,#ffa35c)}
 .button{display:inline-flex;align-items:center;min-height:48px;padding:0 24px;border-radius:8px;background:light-dark(#6d1b42,#fbc46b);color:light-dark(#fff,#2c0a1e);font-weight:700;text-decoration:none}
 .button:hover{text-decoration:underline}
@@ -82,4 +84,4 @@ footer p+p{margin-top:4px}
   .hero{grid-template-columns:minmax(0,1fr)}
   .progress ol{grid-template-columns:minmax(0,1fr)}
 }
-@media(min-width:821px) and (max-width:1000px){.progress ol{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(min-width:821px) and (max-width:1100px){.progress ol{grid-template-columns:repeat(3,minmax(0,1fr))}}
