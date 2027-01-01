@@ -1,0 +1,9 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: Rootcellar
+Source: https://github.com/tn8or/rootcellar
+
+Files: *
+Copyright: The Rootcellar authors
+License: MPL-2.0
+ This program is subject to the terms of the Mozilla Public License, v. 2.0.
+ The text is at https://mozilla.org/MPL/2.0/.

@@ -1,0 +1,16 @@
+Package: rootcellar
+Version: @VERSION@
+Architecture: @ARCH@
+Maintainer: The Rootcellar project <https://github.com/tn8or/rootcellar/issues>
+Installed-Size: @SIZE@
+Depends: ca-certificates
+Recommends: systemd
+Section: utils
+Priority: optional
+Homepage: https://rootcellar.dk
+Description: encrypted backups of your folders, with restic
+ Rootcellar takes encrypted backups of the folders you choose to an SFTP server
+ or a mounted folder. It runs in the background and writes to you when something
+ needs your attention.
+ .
+ The first setup downloads restic, and checks that it is the right one.

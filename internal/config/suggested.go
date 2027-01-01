@@ -43,6 +43,31 @@ var suggested = map[string][]ruleGroup{
 			"~/Library/Containers/com.docker.docker/Data/vms",
 		}},
 	},
+	"linux": {
+		{"The trash, and what the desktop makes again.", []string{
+			"~/.local/share/Trash",
+			"~/.local/share/gvfs-metadata",
+			"~/.xsession-errors*",
+		}},
+		{"Caches. Programs fill them again.", []string{
+			"~/.cache",
+			"~/.var/app/*/cache",
+			"~/snap/*/*/.cache",
+			"~/.config/**/Cache/Cache_Data",
+			"Code Cache",
+			"GPUCache",
+		}},
+		{"What tools for developers can fetch or make again.", slices.Concat(anyDeveloper, []string{
+			"~/.npm/_cacache",
+			"~/.nuget/packages",
+			"~/.local/share/pnpm/store",
+			"~/go/pkg/mod",
+		})},
+		{"Everything in Docker and Podman without root, also their volumes. Remove this if they\nhold data of yours.", []string{
+			"~/.local/share/docker",
+			"~/.local/share/containers/storage",
+		}},
+	},
 	"windows": {
 		{"Files that Windows makes, or always keeps locked.", []string{
 			"Thumbs.db",
@@ -145,7 +170,7 @@ connections: %d
 // configuration.
 func KeepAwakeSetting(keep bool) string {
 	return fmt.Sprintf(`# true keeps the computer from going to sleep by itself during a backup, while it is
-# plugged in. You can still put it to sleep, or close the lid.
+# plugged in. You can still put it to sleep, or close the lid. It does nothing on Linux.
 keep_awake: %v
 `, keep)
 }

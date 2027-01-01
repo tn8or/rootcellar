@@ -179,7 +179,7 @@ func TestEnsureStopsWaiting(t *testing.T) {
 
 func TestAssets(t *testing.T) {
 	hash := regexp.MustCompile(`^[0-9a-f]{64}$`)
-	for _, system := range []string{"darwin_amd64", "darwin_arm64", "linux_amd64", "windows_amd64", "windows_arm64"} {
+	for _, system := range []string{"darwin_amd64", "darwin_arm64", "linux_amd64", "linux_arm64", "windows_amd64", "windows_arm64"} {
 		a := assets[system]
 		if a.name == "" || !hash.MatchString(a.archiveSum) || !hash.MatchString(a.programSum) || a.archiveSum == a.programSum {
 			t.Errorf("%s: %+v", system, a)

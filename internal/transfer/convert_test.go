@@ -38,6 +38,22 @@ alert:
   smtp_port: 2525
   smtp_user: "*yes: #"
 `,
+	"linux": `# My own comment
+target: sftp://u12345-sub1@example.com:23/back%23up
+exclude: [/srv/original]
+retention: { keep_all: 30d, keep_monthly: 0 }
+folders:
+  - path: /home/original
+    every: 90m
+  - path: /etc
+alert:
+  no_success_for: 5d
+  mail_to: '"Me: #1" <me@example.com>'
+  mail_from: "'backup'@example.com"
+  smtp_host: mail.example.com
+  smtp_port: 2525
+  smtp_user: "*yes: #"
+`,
 	"windows": `# My own comment
 target: sftp://u12345-sub1@example.com:23/back%23up
 exclude: ['C:\original', '~\original']
@@ -71,6 +87,8 @@ func TestConfigForOtherSystem(t *testing.T) {
 	for _, tt := range []struct{ from, to, comment, rule string }{
 		{"windows", "darwin", "# Made for macOS from a setup that was made on Windows.", "~/Library/Caches"},
 		{"darwin", "windows", "# Made for Windows from a setup that was made on macOS.", "~/AppData/Local/Temp"},
+		{"windows", "linux", "# Made for Linux from a setup that was made on Windows.", "~/.local/share/Trash"},
+		{"linux", "darwin", "# Made for macOS from a setup that was made on Linux.", "~/Library/Caches"},
 	} {
 		t.Run(tt.to, func(t *testing.T) {
 			text, err := ConfigFor(Bundle{System: tt.from, Config: configs[tt.from]}, tt.to)
@@ -121,21 +139,8 @@ func TestConfigForOtherSystem(t *testing.T) {
 
 // The rules leave out caches, but not what looks like one.
 func TestWindowsExcludes(t *testing.T) {
-	bin := os.Getenv("RESTIC_BIN")
-	if bin == "" {
-		sshtest.Missing(t, "RESTIC_BIN is not set")
-	}
-	text, err := ConfigFor(Bundle{System: "darwin", Config: configs["darwin"]}, "windows")
-	if err != nil {
-		t.Fatal(err)
-	}
-	home := filepath.Join(t.TempDir(), "anna")
-	cfg, err := config.Parse([]byte(text), home)
-	if err != nil {
-		t.Fatal(err)
-	}
 	const local = "AppData/Local/"
-	files := map[string]bool{ // whether they are in the backup
+	wantInBackup(t, "windows", map[string]bool{
 		"Cache/a":                                                                    true,
 		"Documents/Cache/a":                                                          true,
 		"Documents/User Data/me/Cache/a":                                             true,
@@ -165,6 +170,53 @@ func TestWindowsExcludes(t *testing.T) {
 		local + "Docker/wsl/disk/docker_data.vhdx":       false,
 		local + "Docker/settings":                        true,
 		".cache/a":                                       false,
+	})
+}
+
+func TestLinuxExcludes(t *testing.T) {
+	wantInBackup(t, "linux", map[string]bool{
+		".bashrc":                                      true,
+		".cache/a":                                     false,
+		"Documents/Cache/a":                            true,
+		"Documents/cache/a":                            true,
+		".local/share/Trash/files/a":                   false,
+		".local/share/keyrings/login.keyring":          true,
+		".local/share/containers/storage/a":            false,
+		".local/share/docker/volumes/a":                false,
+		".config/App/Cache/Cache_Data/a":               false,
+		".config/App/Code Cache/a":                     false,
+		".config/App/Partitions/x/Cache/Cache_Data/a":  false,
+		".config/App/Cookies":                          true,
+		".mozilla/firefox/profile/places.sqlite":       true,
+		".var/app/org.example.App/cache/a":             false,
+		".var/app/org.example.App/data/a":              true,
+		".var/app/org.example.App/config/x/GPUCache/a": false,
+		"snap/app/common/.cache/a":                     false,
+		"snap/app/42/.cache/a":                         false,
+		"snap/app/common/a":                            true,
+		"go/pkg/mod/a":                                 false,
+		"go/src/a":                                     true,
+		"code/app/node_modules/a":                      false,
+		".npm/_cacache/a":                              false,
+	})
+}
+
+// wantInBackup backs up the files in a home folder with the suggested rules of a system.
+// The map tells for each whether it must be in the backup.
+func wantInBackup(t *testing.T, system string, files map[string]bool) {
+	t.Helper()
+	bin := os.Getenv("RESTIC_BIN")
+	if bin == "" {
+		sshtest.Missing(t, "RESTIC_BIN is not set")
+	}
+	text, err := ConfigFor(Bundle{System: "darwin", Config: configs["darwin"]}, system)
+	if err != nil {
+		t.Fatal(err)
+	}
+	home := filepath.Join(t.TempDir(), "anna")
+	cfg, err := config.Parse([]byte(text), home)
+	if err != nil {
+		t.Fatal(err)
 	}
 	for name := range files {
 		path := filepath.Join(home, filepath.FromSlash(name))

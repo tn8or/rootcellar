@@ -149,6 +149,8 @@ func (c *call) install() error {
 		status = quotedProgram(installed.Program) + strings.TrimPrefix(status, "rootcellar")
 	case onWindows:
 		about += "The command rootcellar is known in windows that you open from now on, so open a new one.\n"
+	default:
+		about, status = onLinux(installed, about, status)
 	}
 	about += "See how it goes with\n\n  " + status
 	switch {
@@ -425,7 +427,10 @@ func (c *call) uninstall() error {
 		c.say("\nTo restore files, use the program that you installed from, or download it again.")
 	}
 	if job.App != "" {
-		c.say("\nThe app is kept too, as it can still restore your files:\n\n  %s\n\nWhen you no longer need it, put it in the Trash.", job.App)
+		c.say("\n%s", keptText(job.App))
+	}
+	if job.Lingers {
+		c.say("%s", lingersText)
 	}
 	return nil
 }

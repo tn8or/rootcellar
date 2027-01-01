@@ -1,6 +1,6 @@
 # Rootcellar
 
-Cross-platform backup client for Windows and macOS.
+Cross-platform backup client for Windows and macOS, and from the command line on Linux.
 
 Rootcellar takes encrypted backups of the folders you choose to a Hetzner Storage Box, another SFTP server or a mounted folder. It runs in the background and only writes to you when something needs your attention. [restic](https://restic.net) does the encryption, deduplication and snapshots, so you can always get your files back without Rootcellar.
 
@@ -16,6 +16,7 @@ Rootcellar takes encrypted backups of the folders you choose to a Hetzner Storag
 Download the newest development version. Use folders that you can do without.
 
 - Windows: see [Windows](#windows) below.
+- Linux: see [Linux](#linux) below.
 - Mac, in Terminal. For a Mac with an Intel processor, write `amd64` instead of `arm64`:
 
   ```sh
@@ -115,6 +116,31 @@ To update, download the new program and run `install` with it as administrator. 
 - **A share on the network** is opened by the service as the computer, and not as you. Many servers and home storage boxes refuse that, and `install` then tells. A server with SFTP does not have this problem. Write a share as `\\server\share`, as the service does not see your drive letters. It must be an ordinary Windows share (SMB).
 - **Not tested yet:** a real share, a restart or shutdown during a backup, and Windows on ARM.
 
+### Linux
+
+Rootcellar works from the command line on Linux, and runs in the background with systemd. There is no window yet. On Debian, Ubuntu and the like, install the package. For a computer with an ARM processor, write `arm64` instead of `amd64`:
+
+```sh
+curl -fLO https://github.com/tn8or/rootcellar/releases/download/dev/rootcellar-linux-amd64.deb
+sudo apt install ./rootcellar-linux-amd64.deb
+rootcellar setup      # the first time, writes an example configuration and says where
+rootcellar setup      # when you have filled it in; downloads restic and makes your recovery code
+rootcellar install    # runs in the background from now on
+```
+
+On other systems, download [the program for amd64](https://github.com/tn8or/rootcellar/releases/download/dev/rootcellar-linux-amd64) or [for arm64](https://github.com/tn8or/rootcellar/releases/download/dev/rootcellar-linux-arm64), and make it executable with `chmod +x`. `install` then copies it to `~/.local/bin`, or to `/usr/local/bin` for root.
+
+**Whose files:** who runs the commands decides that.
+
+- **Your own files:** run everything as yourself, without `sudo`. Rootcellar then has only your rights. So that it also runs when you are not logged in, `install` lets your programs do that (`loginctl enable-linger`). It says so if the system refuses.
+- **A whole server:** run everything as root, with `sudo` in front of both `setup` and `install`. Rootcellar can then read all files. `~` is the home folder of root, so write full paths, such as `/etc` and `/srv`. Root does not run a setup that belongs to somebody else.
+
+The setup is in `~/.config/Rootcellar`, with the keys in files that only you can read. `rootcellar stop`, `start`, `status` and `uninstall` work as on a Mac. The job is `rootcellar.service`, so `systemctl --user status rootcellar` works too, or without `--user` for root. What it does is in `service.log` in the folder with the setup.
+
+To update, install the new package. The background job then starts again with the new program. Without the package, run `install` with the new program. Before you remove the package, run `rootcellar uninstall`, as the job otherwise stays and starts again if the package comes back. The setup and the backups are kept.
+
+`keep_awake` does nothing on Linux, so a laptop may go to sleep during a backup. The backup goes on afterwards.
+
 ### Faster backups on Windows
 
 Windows Defender scans every file that restic opens, which slows down a backup of many small files. You can leave restic out of that. Rootcellar never does it by itself. In PowerShell as administrator:
@@ -147,9 +173,9 @@ Send the file, and send the password another way. On the other computer:
 ./rootcellar run
 ```
 
-On Windows, write `.\rootcellar.exe` instead of `./rootcellar`. To run in the background, use `install` instead of `run`, as described for [the Mac app](#the-mac-app) and [Windows](#windows).
+On Windows, write `.\rootcellar.exe` instead of `./rootcellar`. To run in the background, use `install` instead of `run`, as described for [the Mac app](#the-mac-app), [Windows](#windows) and [Linux](#linux).
 
-macOS and Windows can use each other's files if the backups go to a server. The whole home folder is then backed up, as the folders differ. When the import has worked, delete the file and the folder that you prepared. One file is for one computer. If import says that the setup is not finished, for example without a connection, run it again later with the same file.
+macOS, Windows and Linux can use each other's files if the backups go to a server. The whole home folder is then backed up, as the folders differ. When the import has worked, delete the file and the folder that you prepared. One file is for one computer. If import says that the setup is not finished, for example without a connection, run it again later with the same file.
 
 ## License
 
