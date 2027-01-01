@@ -2,11 +2,11 @@
 
 The front page of [rootcellar.dk](https://rootcellar.dk/), in Danish. Hugo builds it and a small Cloudflare Worker serves it, the same way as Tommy's other sites.
 
-- **Text:** `layouts/home.html`. Keep it in step with [the design](../docs/design.md) and update "Så langt er vi" when a stage is done.
+- **Text:** `layouts/home.html`. Keep it in step with [the design](../docs/design.md) and update "Så langt er vi" and its date when a stage is done.
 - **Drawing:** `layouts/_partials/scene.html`. The shelves show the retention rule.
 - **Styles:** `assets/css/main.css`. The CSP in `worker/index.js` blocks inline scripts and styles.
 - **Fonts:** Gabarito and Figtree, in `static/fonts/`. Browsers keep them for 30 days, so give a changed font file a new name.
-- **Link preview:** `static/og.png` is a 1200 × 630 screenshot of the top of the page. Take a new one when the top changes.
+- **Link preview:** `static/og.png` is a 1200 × 630 screenshot of the top of the page. It leaves out the status text and the GitHub link, so only take a new one when the heading, the lead or the drawing changes.
 
 ## Run it
 
