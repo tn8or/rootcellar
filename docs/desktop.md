@@ -17,7 +17,7 @@ The command `wails3` is not used. The tag `production` must be: without it, Wail
 
 `rootcellar-app --self-test <file>` opens the window, waits until the page has called Go, looks for the tray icon, tries to leave the page, and hides the window. The file must not be there before. It writes `{"window":true,"tray":true,"bridge":true}` and ends with 0. If anything fails, or after 30 seconds, it ends with 1, and `detail` in the file says why. CI runs it on both systems.
 
-The page can also be opened in any browser, without Go: `node desktop/ui/test/server.cjs attention` shows one of the states in `desktop/ui/test/states.json`. `node --test desktop/ui/test/*.test.cjs` tests the page so, with Playwright and its Chromium, and CI does too. With `PICTURES=<folder>`, it saves how each state looks in light and dark. Go checks that `states.json`, `setup.json`, `folders.json` and `restore.json` have the same fields as what the program sends. In a browser, `node desktop/ui/test/server.cjs none` goes through the pages for the first start too, with any password.
+The page can also be opened in any browser, without Go: `node desktop/ui/test/server.cjs attention` shows one of the states in `desktop/ui/test/states.json`. `node --test desktop/ui/test/*.test.cjs` tests the page so, with Playwright and its Chromium, and CI does too. With `PICTURES=<folder>`, it saves how each state looks in light and dark. `docs/window.png` in the README is `ok-light.png` from there, with the invented data of `states.json`: make it again when the window looks different. Go checks that `states.json`, `setup.json`, `folders.json` and `restore.json` have the same fields as what the program sends. In a browser, `node desktop/ui/test/server.cjs none` goes through the pages for the first start too, with any password.
 
 ## The page and Go
 
@@ -153,7 +153,7 @@ Each way to quit asks `quit.Gate`: the icon, the menu, the Dock, and the system 
 - **A folder that is removed** keeps its backups, and they never get too old, as restic counts from the newest one of each folder. [The design](design.md) has more.
 - **A folder within another one:** Go tells if it is, and if the other one leaves it out, with the folders and rules as they are on the page. The page asks again after each change, and says nothing that it has no answer for.
 - **Links:** restic reads a folder that is a link where it leads to, and compares a rule with that path. So a file or folder that is chosen, and a full path that is typed, becomes a rule with the path that restic sees, and one for each folder if they differ. A link inside a folder is left out as the link that it is.
-- **What is not seen here:** the page does not count the files that a rule leaves out. It refuses only a rule that leaves out a whole folder.
+- **What is not seen here:** the page does not show what a rule leaves out before it is saved. That is ROOT-39. It refuses only a rule that leaves out a whole folder.
 
 ## Old backups, and getting files back
 
@@ -194,6 +194,7 @@ Each way to quit asks `quit.Gate`: the icon, the menu, the Dock, and the system 
 
 ## On Windows
 
+- **Two programs in one folder:** `cli.NewApp` looks for `rootcellar` beside the window. First under the name of the window without `-app`, so that `rootcellar-app-windows-amd64.exe` finds `rootcellar-windows-amd64.exe` as they are called on the release. Then `rootcellar.exe`. Without it, everything but the installation works, and the page says which file to download.
 - The program is built without cgo and does not open a console. Its icon, version and manifest are made by `desktop/internal/syso` at each build. The icon must have the number 3, where Wails looks for it.
 - Without WebView2, Wails shows an empty window. So the app looks for it first, and says in a message box what to do.
 - WebView2 keeps its files in `%LocalAppData%\Rootcellar\WebView2`.

@@ -4,9 +4,12 @@ Cross-platform backup client for Windows and macOS, and from the command line on
 
 Rootcellar takes encrypted backups of the folders you choose to a Hetzner Storage Box, another SFTP server or a mounted folder. It runs in the background and only writes to you when something needs your attention. [restic](https://restic.net) does the encryption, deduplication and snapshots, so you can always get your files back without Rootcellar.
 
-**Status:** early. It works from the command line and in the background on Windows, macOS and Linux, but it is not yet for real data, and the window does not show your backups yet.
+![The window of Rootcellar, with three folders that are all backed up](docs/window.png)
+
+**Status:** early, and not yet for real data. It works from the command line and in the background on Windows, macOS and Linux. On Windows and macOS, a window shows how your backups are, changes what is backed up, and gets files back. The first setup still needs the command line, or a file that somebody has prepared for you.
 
 - [Design for version 1](docs/design.md)
+- [The desktop app](docs/desktop.md)
 - [Plan for stage 1: the backup engine](docs/superpowers/plans/2026-12-27-backup-engine.md)
 - [How restic behaves: test results](docs/restic-behaviour.md)
 - [The website, rootcellar.dk](site/README.md)
@@ -42,13 +45,20 @@ Every pull request also has program files, under "Artifacts" on the page of its 
 
 ### The Mac app
 
-For macOS 13 or newer, there is also a signed app, for both kinds of Mac: [Rootcellar-mac.zip](https://github.com/tn8or/rootcellar/releases/download/dev/Rootcellar-mac.zip). Unpack it. Its window does not show your backups yet, so you use the program inside it, in Terminal:
+For macOS 13 or newer, there is also a signed app, for both kinds of Mac: [Rootcellar-mac.zip](https://github.com/tn8or/rootcellar/releases/download/dev/Rootcellar-mac.zip). Unpack it and open it. Its icon is in the menu bar.
+
+- **With a setup file** that somebody has [prepared for you](#prepare-a-computer-for-someone-else): choose "Use a setup file". The app asks for the password of the file, installs itself and starts the backups.
+- **Without one:** the window cannot make the first setup yet. Use the program inside the app, in Terminal, as `./rootcellar` above, and then `install`. After that, the window shows your backups.
+
+Closing the window or quitting the app does not stop the backups.
+
+The rest of this section is for the command line. To see what it can do:
 
 ```sh
 ~/Downloads/Rootcellar.app/Contents/MacOS/rootcellar help
 ```
 
-When you have made the setup with `setup`, as above, the app can run in the background. It then also starts when you log in:
+When you have made the setup with `setup`, as above, `install` makes the app run in the background. It then also starts when you log in:
 
 ```sh
 ~/Downloads/Rootcellar.app/Contents/MacOS/rootcellar install
@@ -92,7 +102,27 @@ Photos keeps a copy of what is fetched, and we do not know yet when macOS remove
 
 ### Windows
 
-Rootcellar runs as a Windows service, so it makes backups from when the computer starts, also when nobody is logged in, and of files that other programs have open. Make the setup as the person whose files it is about, in an ordinary PowerShell window:
+Rootcellar runs as a Windows service, so it makes backups from when the computer starts, also when nobody is logged in, and of files that other programs have open.
+
+#### The window
+
+Download both of these, and keep them together in one folder, such as `Rootcellar` in your home folder. The window looks for the other program there, under the name it was downloaded with or as `rootcellar.exe`:
+
+- [rootcellar-app-windows-amd64.exe](https://github.com/tn8or/rootcellar/releases/download/dev/rootcellar-app-windows-amd64.exe) is the window. This is the one you open.
+- [rootcellar-windows-amd64.exe](https://github.com/tn8or/rootcellar/releases/download/dev/rootcellar-windows-amd64.exe) makes the backups.
+
+They are not signed yet, so if Windows warns about them, choose "More info" and "Run anyway".
+
+- **With a setup file** that somebody has [prepared for you](#prepare-a-computer-for-someone-else): choose "Use a setup file". The window asks for the password of the file, and Windows asks for an administrator once, to install the service.
+- **Without one:** the window cannot make the first setup yet. Use the command line below, and the window then shows your backups.
+
+Closing the window or quitting the app does not stop the backups. To update, quit the app from its icon in the notification area, replace both files, and run `install` as below. If the browser adds a number to the name, as in `rootcellar-windows-amd64 (1).exe`, delete the old files first and download again.
+
+The licences of what others made are under "Licences" at the bottom of the window, and in [THIRD-PARTY-NOTICES.txt](https://github.com/tn8or/rootcellar/releases/download/dev/THIRD-PARTY-NOTICES.txt).
+
+#### The command line
+
+Make the setup as the person whose files it is about, in an ordinary PowerShell window:
 
 ```powershell
 cd ~\Downloads
@@ -187,6 +217,8 @@ Send the file, and send the password another way. On the other computer:
 ./rootcellar import anna.rootcellar   # asks for the password
 ./rootcellar run
 ```
+
+On Windows and a Mac, the window does this without the command line: open the app and choose "Use a setup file".
 
 On Windows, write `.\rootcellar.exe` instead of `./rootcellar`. To run in the background, use `install` instead of `run`, as described for [the Mac app](#the-mac-app), [Windows](#windows) and [Linux](#linux).
 
