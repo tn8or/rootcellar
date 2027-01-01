@@ -160,9 +160,9 @@ func ConnectionsSetting(connections int) string {
 		connections = defaultConnections
 	}
 	return fmt.Sprintf(`# The most connections to a server at a time. More can be faster on a fast line, but
-# takes more memory. A server may allow fewer, and those are then used. A Hetzner Storage
-# Box allows 10 for all computers that use it together, so one that takes them all keeps
-# the others waiting.
+# takes more memory. A server may allow fewer, and those are then used. If it counts all
+# computers together, one that takes them all keeps the others waiting. Hetzner says that
+# a Storage Box account has up to 10.
 connections: %d
 `, connections)
 }
