@@ -21,7 +21,6 @@ import (
 	"github.com/tn8or/rootcellar/internal/atomicfile"
 	"github.com/tn8or/rootcellar/internal/config"
 	"github.com/tn8or/rootcellar/internal/datadir"
-	"github.com/tn8or/rootcellar/internal/engine"
 	"github.com/tn8or/rootcellar/internal/paths"
 	"github.com/tn8or/rootcellar/internal/restic"
 )
@@ -34,6 +33,7 @@ type FolderSettings struct {
 	Rules       []Rule          `json:"rules"`       // for all folders
 	Cloud       string          `json:"cloud"`       // "on" or "off"; "" where restic does not know files in the cloud
 	Photos      string          `json:"photos"`      // whether the Photos library is backed up, "on" or "off"; "" where there is none
+	PhotosSaved string          `json:"photosSaved"` // if it is on, how much of it is in the backup, or that this is not known
 	KeepAllDays int             `json:"keepAllDays"` // these two as in config.Retention
 	KeepMonthly int             `json:"keepMonthly"`
 	OwnFiles    string          `json:"ownFiles"` // the folder that is always left out
@@ -141,7 +141,8 @@ func rulesOf(home string, written []string) []Rule {
 }
 
 // Folders returns what is backed up and left out.
-func (a *App) Folders(ctx context.Context) (FolderSettings, error) {
+func (a *App) Folders(ctx context.Context) (_ FolderSettings, err error) {
+	defer a.shown(&err)
 	c, err := a.call(ctx)
 	if err != nil {
 		return FolderSettings{}, Explain(err)
@@ -161,6 +162,9 @@ func (a *App) Folders(ctx context.Context) (FolderSettings, error) {
 	}
 	if c.Photos != nil {
 		out.Photos = map[bool]string{true: "on", false: "off"}[cfg.Photos != nil]
+		if cfg.Photos != nil {
+			out.PhotosSaved = c.photosSoFar()
+		}
 	}
 	looks := c.lookAt(cfg.Folders)
 	for i, f := range cfg.Folders { // in the same order
@@ -176,7 +180,8 @@ const nothingSaved = "Nothing was saved."
 // SaveFolders puts a change in the configuration, if that still has the version that Folders
 // returned. What the commands would refuse is refused with the same text. Rootcellar uses the
 // change when it is started again; see UseSettings.
-func (a *App) SaveFolders(ctx context.Context, change config.Change, version string) error {
+func (a *App) SaveFolders(ctx context.Context, change config.Change, version string) (err error) {
+	defer a.shown(&err)
 	c, err := a.call(ctx)
 	if err != nil {
 		return Explain(err)
@@ -312,7 +317,8 @@ func leavesOut(rule, folder string) error {
 
 // RunningBackup returns a name for the backup that runs now, which no other one gets, or "" if
 // there is none.
-func (a *App) RunningBackup(ctx context.Context) (string, error) {
+func (a *App) RunningBackup(ctx context.Context) (_ string, err error) {
+	defer a.shown(&err)
 	c, err := a.call(ctx)
 	if err != nil {
 		return "", Explain(err)
@@ -335,7 +341,8 @@ func (a *App) RunningBackup(ctx context.Context) (string, error) {
 // It returns "used", "waits" if Rootcellar does not run, and uses them when it does, "window"
 // if a person must start it again, as it runs in a window, or "not-installed" if there is no
 // job for this setup that would do it.
-func (a *App) UseSettings(ctx context.Context) (string, error) {
+func (a *App) UseSettings(ctx context.Context) (_ string, err error) {
+	defer a.shown(&err)
 	c, err := a.call(context.WithoutCancel(ctx))
 	if err != nil {
 		return "", Explain(err)
@@ -367,14 +374,7 @@ func (a *App) UseSettings(ctx context.Context) (string, error) {
 	}
 	defer a.forgetJob()
 
-	// A backup that is due is tried again by itself. One that was only asked for is not.
-	again := ""
-	b := background{running: runs, held: held, holder: holder}
-	for _, f := range s.cfg.Folders {
-		if st := s.state.Folders[f.Path]; b.backsUp(st) && engine.NextBackup(f, st, a.now()).After(a.now()) {
-			again = f.Path
-		}
-	}
+	again := s.cutOff(holder, held, a.now())
 	if err := c.Service.Stop(c.ctx); err != nil && c.runsNow() {
 		return "", unused(err)
 	} // or it has stopped all the same, and must be started
@@ -449,7 +449,8 @@ func storedIn(folder, real string) (string, bool) {
 }
 
 // Within tells for each folder in the draft, also a removed one, if it is in another.
-func (a *App) Within(ctx context.Context, draft Draft) ([]Within, error) {
+func (a *App) Within(ctx context.Context, draft Draft) (_ []Within, err error) {
+	defer a.shown(&err)
 	c, err := a.call(ctx)
 	if err != nil {
 		return nil, Explain(err)
@@ -467,7 +468,8 @@ func (a *App) Within(ctx context.Context, draft Draft) ([]Within, error) {
 }
 
 // NewFolder looks at a folder that the person has chosen, before it is added to the draft.
-func (a *App) NewFolder(ctx context.Context, path string, draft Draft) (PickedFolder, error) {
+func (a *App) NewFolder(ctx context.Context, path string, draft Draft) (_ PickedFolder, err error) {
+	defer a.shown(&err)
 	c, err := a.call(ctx)
 	if err != nil {
 		return PickedFolder{}, Explain(err)
@@ -514,7 +516,8 @@ func (a *App) NewFolder(ctx context.Context, path string, draft Draft) (PickedFo
 // NewRule looks at a rule that the person has typed. folders has those that it is for, as they
 // are written. Mostly it returns that rule. But restic reads a folder that is a link where it
 // leads to, so a full path through a link becomes one rule for each folder that has the place.
-func (a *App) NewRule(ctx context.Context, rule string, folders []string) ([]Rule, error) {
+func (a *App) NewRule(ctx context.Context, rule string, folders []string) (_ []Rule, err error) {
+	defer a.shown(&err)
 	return a.newRules(ctx, folders, func(home string) ([]string, error) {
 		rule := strings.TrimSpace(rule)
 		if rule == "" {
@@ -563,7 +566,8 @@ func writeRule(rule, home string) string {
 
 // RuleForPath returns the rule that leaves out a file or folder, or more if it is in several
 // folders that are read under different paths. folders are as for NewRule.
-func (a *App) RuleForPath(ctx context.Context, path string, folders []string) ([]Rule, error) {
+func (a *App) RuleForPath(ctx context.Context, path string, folders []string) (_ []Rule, err error) {
+	defer a.shown(&err)
 	return a.newRules(ctx, folders, func(home string) ([]string, error) {
 		if !utf8.ValidString(path) || !filepath.IsAbs(path) {
 			return nil, &AppError{"bad-rule", "The name cannot be written in the settings.", "Leave out the folder that it is in."}

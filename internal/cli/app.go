@@ -16,6 +16,7 @@ import (
 	"github.com/tn8or/rootcellar/internal/alert"
 	"github.com/tn8or/rootcellar/internal/config"
 	"github.com/tn8or/rootcellar/internal/datadir"
+	"github.com/tn8or/rootcellar/internal/engine"
 	"github.com/tn8or/rootcellar/internal/service"
 	"github.com/tn8or/rootcellar/internal/transfer"
 )
@@ -33,6 +34,7 @@ type App struct {
 	// hasAccess tells whether this program can read what macOS keeps from others.
 	hasAccess     func(*session) bool
 	accessTried   bool // the job was started again as hasAccess said yes
+	versionOf     func(program string) string
 	installChecks sync.Once
 	canInstall    bool // what Service.Check said, which does not change
 
@@ -43,6 +45,7 @@ type App struct {
 	checking *loadedSetup // the same again, until its result is known
 	home     string       // what Dir.Home said while no file tells it
 	job      askedJob
+	read     readVersion
 	starting awake // since the job has started, but does nothing yet
 }
 
@@ -70,7 +73,7 @@ func Explain(err error) *AppError {
 // NewApp returns an App for the setup in dataDir, or in the usual place if that is "".
 // From p, it uses neither In nor Out.
 func NewApp(p Program, dataDir string) *App {
-	a := &App{program: p, dataDir: dataDir, now: time.Now, hasAccess: readsAll}
+	a := &App{program: p, dataDir: dataDir, now: time.Now, hasAccess: readsAll, versionOf: service.BuildVersion}
 	if own, err := os.Executable(); err == nil {
 		a.tool = toolBeside(own)
 		a.program.tool = a.tool
@@ -140,14 +143,15 @@ func (a *App) inTerminal(c *call, command string) string {
 
 const (
 	otherSetup    = "The background job on this computer backs up another setup, with the data folder %s."
-	leaveWindow   = `Stop the command "rootcellar run" in its window first. Then press Start.`
+	leaveWindow   = `Stop the command in its window first. Then press Start.`
 	notInstalled  = "Rootcellar is not installed to run in the background."
 	tryAgainLater = "Wait until it is done, and try again."
 )
 
 // BackUpNow asks the copy that runs to back up folder, or all folders if it is "". It sees
 // that within a minute. If none runs, nothing is asked for.
-func (a *App) BackUpNow(ctx context.Context, folder string) error {
+func (a *App) BackUpNow(ctx context.Context, folder string) (err error) {
+	defer a.shown(&err)
 	c, err := a.call(ctx)
 	if err != nil {
 		return err
@@ -170,10 +174,10 @@ func (a *App) BackUpNow(ctx context.Context, folder string) error {
 		return &AppError{"older", "Rootcellar runs with older settings than those that are saved now.", restartAdvice(holder)}
 	}
 	folders := s.cfg.Folders
-	if folder = c.fromApp(folder); folder != "" {
-		f, ok := findFolder(folders, folder)
+	if folder != "" {
+		f, ok := findFolder(folders, c.fromApp(folder))
 		if !ok {
-			return &AppError{"no-folder", fmt.Sprintf("%s is not among the folders that are backed up.", folder), ""}
+			return &AppError{"no-folder", fmt.Sprintf("%s is not among the folders that are backed up.", c.folderName(c.fromApp(folder))), ""}
 		}
 		folders = []config.Folder{f}
 	}
@@ -191,11 +195,12 @@ func restartAdvice(running datadir.HeldError) string {
 	if running.Hosted {
 		return "Press Start again. Until then, the changes are not used."
 	}
-	return `Stop the command "rootcellar run" in its window, and run it again. Until then, the changes are not used.`
+	return `Stop the command in the window that it runs in, and run it again. Until then, the changes are not used.`
 }
 
 // Start starts the background job.
-func (a *App) Start(ctx context.Context) error {
+func (a *App) Start(ctx context.Context) (err error) {
+	defer a.shown(&err)
 	c, err := a.ownJob(ctx)
 	if err != nil {
 		return err
@@ -209,13 +214,64 @@ func (a *App) Start(ctx context.Context) error {
 
 // Stop stops the background job until the next restart or login, and returns when it has
 // stopped.
-func (a *App) Stop(ctx context.Context) error {
+func (a *App) Stop(ctx context.Context) (err error) {
+	defer a.shown(&err)
 	c, err := a.ownJob(ctx)
 	if err != nil {
 		return err
 	}
 	defer a.forgetJob()
 	return c.Service.Stop(ctx)
+}
+
+// Restart stops the background job and starts it, so that it reads the settings again and gets
+// what the system allows it since. It is not left stopped if the stop fails. A backup that was
+// cut off goes on.
+func (a *App) Restart(ctx context.Context) (err error) {
+	defer a.shown(&err)
+	c, err := a.ownJob(context.WithoutCancel(ctx))
+	if err != nil {
+		return err
+	}
+	holder, held := c.dir.Holder()
+	if held && holder.Command == "run" && !holder.Hosted {
+		return &AppError{"window", "Rootcellar runs in a window already.", leaveWindow}
+	}
+	again := ""
+	if s, err := c.loadSetUp(); err == nil { // or there is nothing to go on with
+		again = s.cutOff(holder, held, a.now())
+	}
+	defer a.forgetJob()
+	if err := c.Service.Stop(c.ctx); err != nil && c.runsNow() {
+		return err
+	} // or it has stopped all the same, and must be started
+	if err := c.Service.Start(c.ctx); err != nil {
+		return &AppError{"not-started", "Rootcellar was stopped, and did not start again: " + err.Error() + ". No backups are made until this is solved.", "Press Start."}
+	}
+	return c.goOn(again)
+}
+
+// cutOff returns the folder of the backup that stops with the copy that runs, if it must be
+// asked for again. One that is due is tried again by itself.
+func (s *session) cutOff(holder datadir.HeldError, held bool, now time.Time) (folder string) {
+	b := background{running: held && holder.Command == "run", held: held, holder: holder}
+	for _, f := range s.cfg.Folders {
+		if st := s.state.Folders[f.Path]; b.backsUp(st) && engine.NextBackup(f, st, now).After(now) {
+			folder = f.Path
+		}
+	}
+	return folder
+}
+
+// goOn asks for the backup from cutOff.
+func (c *call) goOn(folder string) error {
+	if folder == "" {
+		return nil
+	}
+	if err := c.dir.RequestBackup(folder); err != nil {
+		return &AppError{"not-resumed", "Rootcellar runs again, but the backup that was stopped does not go on by itself before it is due: " + err.Error(), "Press Back up now on the first page."}
+	}
+	return nil
 }
 
 // ownJob returns a call if there is a job for this setup. The window must not stop or start

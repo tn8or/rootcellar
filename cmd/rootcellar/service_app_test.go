@@ -19,6 +19,7 @@ import (
 
 	"github.com/tn8or/rootcellar/internal/cli"
 	"github.com/tn8or/rootcellar/internal/datadir"
+	"github.com/tn8or/rootcellar/internal/service"
 )
 
 // appRun is what the window would have shown, from a copy of this test that is in the place
@@ -216,5 +217,15 @@ func copyTest(t *testing.T, to string) {
 	}
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+// wantSameVersion checks that the job tells the same version as what Go has written in its
+// program, as the window compares the two.
+func wantSameVersion(t *testing.T, data datadir.Dir, program string) {
+	t.Helper()
+	holder, held := data.Holder()
+	if want := service.BuildVersion(program); !held || want != "" && holder.Version != want {
+		t.Errorf("the job tells %+v, and %s is the version %q", holder, program, want)
 	}
 }

@@ -118,7 +118,8 @@ const (
 
 // OpenSetup opens the file at path and returns what it would do. It changes nothing. The
 // setup, but not the password, is kept in memory until UseSetup or ForgetSetup.
-func (a *App) OpenSetup(ctx context.Context, path, password string) (Preview, error) {
+func (a *App) OpenSetup(ctx context.Context, path, password string) (_ Preview, err error) {
+	defer a.shown(&err)
 	a.opened = nil
 	f, err := ReadSetupFile(path)
 	if err != nil {
@@ -128,7 +129,8 @@ func (a *App) OpenSetup(ctx context.Context, path, password string) (Preview, er
 }
 
 // OpenSetupFile is OpenSetup for a file that was read before.
-func (a *App) OpenSetupFile(ctx context.Context, f SetupFile, password string) (Preview, error) {
+func (a *App) OpenSetupFile(ctx context.Context, f SetupFile, password string) (_ Preview, err error) {
+	defer a.shown(&err)
 	a.opened = nil
 	if len(f.sealed) == 0 {
 		return Preview{}, noFile()
@@ -342,7 +344,8 @@ func inWords(t config.Target) string {
 // UseSetup puts the setup from OpenSetup in place, and shows that it can open the backups.
 // If that fails or is cancelled, it can be called again, or the same file can be opened
 // again later. It starts nothing.
-func (a *App) UseSetup(ctx context.Context) (Imported, error) {
+func (a *App) UseSetup(ctx context.Context) (_ Imported, err error) {
+	defer a.shown(&err)
 	if a.opened == nil {
 		return Imported{}, noFile()
 	}
@@ -367,7 +370,8 @@ func (a *App) UseSetup(ctx context.Context) (Imported, error) {
 
 // ResumeSetup is for when the app was closed after UseSetup and before Install. It shows
 // again that the setup works, and if there are backups of another computer.
-func (a *App) ResumeSetup(ctx context.Context) (Imported, error) {
+func (a *App) ResumeSetup(ctx context.Context) (_ Imported, err error) {
+	defer a.shown(&err)
 	c, err := a.call(ctx)
 	if err != nil {
 		return Imported{}, Explain(err)
@@ -406,7 +410,8 @@ func (c *call) imported(others *restic.Snapshot) Imported {
 // Install makes the setup on this computer run in the background, and waits until it does.
 // On Windows, that asks for an administrator. What it does is finished also if ctx ends. If
 // a newer version is installed, it does nothing but return the error "newer-installed".
-func (a *App) Install(ctx context.Context) (Installed, error) {
+func (a *App) Install(ctx context.Context) (_ Installed, err error) {
+	defer a.shown(&err)
 	return a.install(ctx, func(found service.Copies) (string, error) {
 		newer, ok := found.Newer()
 		if !ok {
@@ -418,13 +423,15 @@ func (a *App) Install(ctx context.Context) (Installed, error) {
 }
 
 // Replace is Install, also if the version that is installed is newer.
-func (a *App) Replace(ctx context.Context) (Installed, error) {
+func (a *App) Replace(ctx context.Context) (_ Installed, err error) {
+	defer a.shown(&err)
 	return a.install(ctx, func(service.Copies) (string, error) { return a.tool, nil })
 }
 
 // Keep is for when a newer version is installed, which makes the backups then. On a Mac, the
 // person must open it, as it also shows how they are. Without a newer one, it is Install.
-func (a *App) Keep(ctx context.Context) (Installed, error) {
+func (a *App) Keep(ctx context.Context) (_ Installed, err error) {
+	defer a.shown(&err)
 	if onWindows {
 		return a.install(ctx, func(found service.Copies) (string, error) {
 			if newer, ok := found.Newer(); ok {
@@ -460,6 +467,7 @@ func (a *App) install(ctx context.Context, choose func(service.Copies) (program 
 		return Installed{}, Explain(err)
 	}
 	now, runs := c.started(placed.config, hasOpened)
+	_ = c.goOn(placed.again) // if that fails, the backup is made when it is due
 	job, _, _ := c.job()
 	done := Installed{NoFullAccess: now.NoFullAccess, NoShare: now.NoShare, App: job.App, Version: service.VersionInWords(placed.version)}
 	if placed.before != placed.version {
@@ -479,7 +487,8 @@ func (a *App) install(ctx context.Context, choose func(service.Copies) (program 
 }
 
 // HasJob tells whether the setup on this computer is installed to run in the background.
-func (a *App) HasJob(ctx context.Context) (bool, error) {
+func (a *App) HasJob(ctx context.Context) (_ bool, err error) {
+	defer a.shown(&err)
 	c, err := a.call(ctx)
 	if err != nil {
 		return false, err
@@ -489,7 +498,8 @@ func (a *App) HasJob(ctx context.Context) (bool, error) {
 }
 
 // Places tells where the app is that makes the backups, and if there is another copy of it.
-func (a *App) Places(ctx context.Context) (Places, error) {
+func (a *App) Places(ctx context.Context) (_ Places, err error) {
+	defer a.shown(&err)
 	if onWindows {
 		return Places{}, nil // where nobody opens the one that is installed
 	}
@@ -518,6 +528,7 @@ func (a *App) Places(ctx context.Context) (Places, error) {
 type placedJob struct {
 	config          string // the version of the configuration, which the job must use
 	version, before string // of the program, as in service.Installed
+	again           string // the folder of a backup that was cut off, as cutOff tells it
 }
 
 // installJob installs and starts the job. choose is as in install.
@@ -544,7 +555,7 @@ func (a *App) installJob(ctx context.Context, choose func(service.Copies) (strin
 		if held && holder.Command != "run" {
 			return none, busyWith(holder.Command)
 		} else if held && !holder.Hosted && !job.Running {
-			return none, &AppError{"window", "Rootcellar runs in a window already.", `Stop the command "rootcellar run" in its window first. Then try again.`}
+			return none, &AppError{"window", "Rootcellar runs in a window already.", "Stop the command in its window first. Then try again."}
 		}
 	}
 	p, err := c.plannedForApp()
@@ -559,7 +570,8 @@ func (a *App) installJob(ctx context.Context, choose func(service.Copies) (strin
 	if err != nil {
 		return none, err
 	}
-	placed = placedJob{config: p.s.version, version: found.This.Version}
+	holder, held := c.dir.Holder()
+	placed = placedJob{config: p.s.version, version: found.This.Version, again: p.s.cutOff(holder, held, a.now())}
 	if onWindows {
 		if program != a.tool {
 			placed.version = "" // it was there
@@ -679,7 +691,8 @@ func readsAll(s *session) bool {
 // Access tells whether the background job can read all files. macOS gives the access to no
 // program that runs, so the job must be started again to have it. That is done if again is
 // set and it has none, and by itself once, when this program can see that it was given.
-func (a *App) Access(ctx context.Context, again bool) (Access, error) {
+func (a *App) Access(ctx context.Context, again bool) (_ Access, err error) {
+	defer a.shown(&err)
 	c, err := a.call(ctx)
 	if err != nil {
 		return Access{}, Explain(err)
@@ -714,7 +727,8 @@ func (a *App) Access(ctx context.Context, again bool) (Access, error) {
 }
 
 // OpenAccessSettings shows the page in System Settings where a person can give the access.
-func (a *App) OpenAccessSettings() error {
+func (a *App) OpenAccessSettings() (err error) {
+	defer a.shown(&err)
 	open := a.program.openAccessSettings
 	if open == nil {
 		open = access.OpenSettings

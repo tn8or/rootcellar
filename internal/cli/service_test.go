@@ -59,6 +59,8 @@ type fakeManager struct {
 	fails   map[string]error // by the name of the method, in lower case
 	did     []string
 	queries int
+	version string // that a started job tells; "" for one that is too old to tell
+	placed  string // that is told after Install, if not ""
 	// stopsAnyway is for a Stop that fails after the job has ended.
 	stopsAnyway bool
 	job         service.Job
@@ -86,6 +88,7 @@ func (m *fakeManager) Install(ctx context.Context, j service.Job) (service.Insta
 	err := m.note("install")
 	if err == nil {
 		m.status.Installed, m.status.App = true, cmp.Or(m.app, m.status.App)
+		m.version = cmp.Or(m.placed, m.version)
 	}
 	return service.Installed{Program: "/opt/rootcellar/rootcellar", Version: "0.1.42", Before: m.before, Other: m.other, NoPath: m.noPath}, err
 }
@@ -175,6 +178,7 @@ func (m *fakeManager) takeLock(command string, current bool) {
 	if found == "" {
 		found = datadir.RepositoryOpened
 	}
+	lock.ReportVersion(m.version)
 	err = lock.UseConfig(version)
 	if m.noShare {
 		lock.ReportNoShare()

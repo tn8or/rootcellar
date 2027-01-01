@@ -502,7 +502,7 @@ func TestOverviewTellsWhatStatusTells(t *testing.T) {
 			if !strings.Contains(status, "a mail could not be sent") {
 				t.Error("status does not tell about the mail")
 			}
-		} else if !strings.Contains(strings.ToLower(status), strings.ToLower(problem.Title)) || !strings.Contains(status, problem.Do) {
+		} else if !strings.Contains(strings.ToLower(status), strings.ToLower(problem.Title)) || !strings.Contains(status, strings.Replace(problem.Do, "leave them out on the page "+changePage, "exclude them in the configuration", 1)) {
 			t.Errorf("status does not tell: %+v", problem)
 		}
 	}
@@ -798,6 +798,54 @@ func TestBackUpNow(t *testing.T) {
 	os.Remove(m.dir.Config())
 	if got := code(m.app().BackUpNow(t.Context(), "")); got != "not-set-up" {
 		t.Error(got)
+	}
+}
+
+// A restart never leaves the backups stopped because of an error that came too late, and a
+// backup that was only asked for goes on.
+func TestAppRestart(t *testing.T) {
+	const stopped = "stop while run has the lock"
+	on := service.Status{Installed: true, Running: true}
+	recent := time.Now().Add(-time.Hour)
+	for name, tc := range map[string]struct {
+		job    service.Status
+		holder string
+		fails  map[string]error
+		anyway bool // it stops all the same
+		runs   bool // a backup
+		did    []string
+		code   string
+		asked  bool
+	}{
+		"runs":                     {job: on, holder: "run" + datadir.Hosted, did: []string{stopped, "start"}},
+		"a backup runs":            {job: on, holder: "run" + datadir.Hosted, runs: true, did: []string{stopped, "start"}, asked: true},
+		"stopped with an error":    {job: on, holder: "run" + datadir.Hosted, fails: map[string]error{"stop": errors.New("no stop")}, anyway: true, did: []string{stopped, "start"}},
+		"cannot stop":              {job: on, holder: "run" + datadir.Hosted, fails: map[string]error{"stop": errors.New("no stop")}, did: []string{stopped}, code: "no stop"},
+		"cannot start":             {job: on, holder: "run" + datadir.Hosted, fails: map[string]error{"start": errors.New("no start")}, did: []string{stopped, "start"}, code: "not-started"},
+		"runs in a window":         {job: on, holder: "run", code: "window"},
+		"not installed":            {code: "not-installed"},
+		"the job of another setup": {job: service.Status{Installed: true, DataDir: "/other"}, code: "other-setup"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := newMachine(t)
+			m.save(nil)
+			if tc.runs {
+				m.setFolder(state.FolderState{LastSuccess: recent, NoSuccessSince: recent, LastAttempt: time.Now().Add(-time.Minute)})
+			}
+			m.job.status, m.job.fails, m.job.stopsAnyway = tc.job, tc.fails, tc.anyway
+			if tc.holder != "" {
+				m.job.takeLock(tc.holder, true)
+			}
+			if got := code(m.app().Restart(t.Context())); got != tc.code {
+				t.Errorf("%q, want %q", got, tc.code)
+			}
+			if !slices.Equal(m.job.did, tc.did) {
+				t.Errorf("did %q", m.job.did)
+			}
+			if got := m.dir.BackupRequested(m.folder); got != tc.asked {
+				t.Errorf("asked for the backup again: %v", got)
+			}
+		})
 	}
 }
 

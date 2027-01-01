@@ -144,14 +144,14 @@ func (s systemd) waitForBus(ctx context.Context) error {
 
 // installProgram puts the program in place, unless it is there or is from a package.
 func (s systemd) installProgram(program string) (Installed, error) {
-	installed := Installed{Version: buildVersion(program)}
+	installed := Installed{Version: BuildVersion(program)}
 	elsewhere := s.packaged()
 	if sameFile(program, s.packaged()) {
 		installed.Program, elsewhere = s.packaged(), s.copied()
 	} else {
 		installed.Program = s.copied()
 		if !sameFile(program, installed.Program) {
-			installed.Before = buildVersion(installed.Program)
+			installed.Before = BuildVersion(installed.Program)
 			if err := replaceProgram(program, installed.Program); err != nil {
 				return Installed{}, err
 			}

@@ -91,7 +91,7 @@ type Problem struct {
 	Folder  string `json:"folder"`  // as Folder.Path, if it is about one
 	Details string `json:"details"` // the technical message, or the files
 	Service bool   `json:"service"` // it is about how Rootcellar runs, and not about the backups
-	Fix     string `json:"fix"`     // what solves it: "start", "restart", "install", "access" or ""
+	Fix     string `json:"fix"`     // what solves it: "start", "restart", "install", "update", "access" or ""
 }
 
 // Overview looks at the files that the running copy keeps, and asks the system about the
@@ -110,6 +110,13 @@ func (a *App) Overview(ctx context.Context) (Overview, error) {
 	l := &look{App: a, c: c, now: a.now().Round(0)}
 	l.look()
 	l.decide()
+	for i := range l.out.Problems {
+		p := &l.out.Problems[i]
+		p.Do, p.Details = a.inWindow(c, p.Do), a.inWindow(c, p.Details)
+	}
+	for i := range l.out.Notes {
+		l.out.Notes[i].Text = a.inWindow(c, l.out.Notes[i].Text)
+	}
 	return l.out, nil
 }
 
@@ -237,6 +244,7 @@ func (l *look) look() {
 	}
 	l.running(&s, b)
 	l.backups(&s, setup, b)
+	l.version(b)
 }
 
 func (l *look) notSetUp(setup, headline string) {
@@ -307,11 +315,11 @@ func (l *look) running(s *session, b background) {
 		}
 		l.service("older", "Your changes are not used yet", "Rootcellar runs with older settings. "+restartAdvice(b.holder), fix)
 		if !b.holder.Hosted {
-			l.inWindow(b)
+			l.byHand(b)
 		}
 	case runsBeside, runsByHand:
 		o.Service = "window"
-		l.inWindow(b)
+		l.byHand(b)
 	case jobStarting:
 		l.isStarting()
 	case jobSoon:
@@ -364,13 +372,13 @@ func (a *App) installs(c *call) bool {
 	return a.canInstall
 }
 
-// inWindow is for a copy that a person has started.
-func (l *look) inWindow(b background) {
+// byHand is for a copy that a person has started.
+func (l *look) byHand(b background) {
 	do := leaveWindow
 	if b.job == (service.Status{}) {
 		do = "To let it run in the background: " + l.installAdvice(l.c)
 	}
-	l.service("window", "Backups end when a window is closed", `Somebody has started "rootcellar run" in a window, and backups are only made until that ends. `+do, "")
+	l.service("window", "Backups end when a window is closed", "Somebody has started Rootcellar in a window, and backups are only made until that ends. "+do, "")
 }
 
 // isStarting is for a job that the system has started. It is not trusted for long.
@@ -463,10 +471,7 @@ func (l *look) backups(s *session, setup *loadedSetup, b background) {
 		if i.Waits {
 			cause = ""
 		}
-		do, fix := i.Todo, ""
-		if i.Code == restic.NoFullAccess.String() && b.job.Installed {
-			do, fix = "Files that macOS keeps from Rootcellar are not backed up, such as those of Mail, Messages and Safari, and maybe those in Documents and Desktop. Press Give access to change that.", "access"
-		}
+		do, fix := l.todo(i, b)
 		l.wrong(Problem{Code: i.Code, Title: sentence(i.Title), Do: do, Fix: fix, Since: i.Since.Local().Format(timeFormat), Folder: l.c.forApp(i.Folder), Details: l.c.withoutPhotosFolder(i.Message)}, cause)
 	}
 	if s.lacksMailPassword(b) { // and so no mail that waits can be sent either

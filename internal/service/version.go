@@ -29,8 +29,8 @@ func parseVersion(version string) (numbers []int, commit string, ok bool) {
 	return numbers, found[2], true
 }
 
-// newer tells whether version a is newer than b. If one of them does not tell, it is false.
-func newer(a, b string) bool {
+// Newer tells whether version a is newer than b. If one of them does not tell, it is false.
+func Newer(a, b string) bool {
 	numbersA, commitA, okA := parseVersion(a)
 	numbersB, commitB, okB := parseVersion(b)
 	if !okA || !okB || (commitA == "") != (commitB == "") { // the two kinds say nothing about each other

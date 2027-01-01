@@ -541,14 +541,14 @@ func TestWindowsStartAndStop(t *testing.T) {
 }
 
 func TestBuildVersion(t *testing.T) {
-	if got := buildVersion(filepath.Join(t.TempDir(), "none")); got != "" {
+	if got := BuildVersion(filepath.Join(t.TempDir(), "none")); got != "" {
 		t.Errorf("no file: %q", got)
 	}
 	program, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := buildVersion(program); strings.Contains(got, "devel") {
+	if got := BuildVersion(program); strings.Contains(got, "devel") {
 		t.Errorf("a test: %q", got)
 	}
 }

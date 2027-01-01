@@ -221,6 +221,11 @@ func TestBackUpPhotosNow(t *testing.T) {
 	if !m.dir.BackupRequested(folder) || m.dir.BackupRequested(m.folder) {
 		t.Error("another backup was asked for")
 	}
+	// The window may still show it just after it was turned off.
+	m.configure(strings.Replace(m.text(), "enabled: true", "enabled: false", 1))
+	m.job.release()
+	m.job.takeLock("run"+datadir.Hosted, true)
+	wantError(t, m.app().BackUpNow(t.Context(), "photos"), "no-folder", "The Photos library is not among")
 }
 
 // The page about the folders does not change the setting, so it stays as it was written.
@@ -233,8 +238,21 @@ func TestSaveFoldersKeepsPhotos(t *testing.T) {
 	m.withPhotos()
 	a := m.app()
 	f := m.folders(a)
-	if f.Photos != "on" || len(f.Folders) != 2 {
+	if f.Photos != "on" || len(f.Folders) != 2 || f.PhotosSaved != "Nothing of it is in the backup yet." {
 		t.Errorf("%+v", f)
+	}
+	for _, tc := range []struct {
+		report photos.Report
+		want   string
+	}{
+		{photos.Report{Doing: "Looking for new photos"}, "It is not known yet how much of it is in the backup."},
+		{photos.Report{Total: 1000, Saved: 400, Bytes: 5e9}, "In the backup: 400 of 1000 photos and videos (5.0 GB)."},
+		{photos.Report{Total: 1000}, "In the backup: 0 of 1000 photos and videos (0.0 kB)."},
+	} {
+		m.report(tc.report)
+		if got := m.folders(a).PhotosSaved; got != tc.want {
+			t.Errorf("%q, want %q", got, tc.want)
+		}
 	}
 	change := config.Change{Remove: []string{other}, Every: map[string]string{m.folder: "4h"}, Exclude: config.Rules{Add: []string{"*.tmp"}}, CloudFiles: new(bool)}
 	if err := a.SaveFolders(t.Context(), change, f.Version); err != nil {
@@ -244,8 +262,8 @@ func TestSaveFoldersKeepsPhotos(t *testing.T) {
 		t.Errorf("the settings are now\n%s", m.text())
 	}
 	m.configure(strings.Replace(m.text(), "enabled: true", "enabled: false", 1))
-	if got := m.folders(a).Photos; got != "off" {
-		t.Errorf("turned off: %q", got)
+	if got := m.folders(a); got.Photos != "off" || got.PhotosSaved != "" {
+		t.Errorf("turned off: %+v", got)
 	}
 }
 

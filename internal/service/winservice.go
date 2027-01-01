@@ -92,9 +92,9 @@ func (w winService) Check() error {
 
 // Copies has the one in the folder that the service uses.
 func (w winService) Copies(program string) (Copies, error) {
-	found := Copies{This: Copy{Path: program, Version: buildVersion(program), Same: true}}
+	found := Copies{This: Copy{Path: program, Version: BuildVersion(program), Same: true}}
 	if installed := w.program(); exists(installed) {
-		found.Placed = []Copy{{installed, buildVersion(installed), sameFile(program, installed)}}
+		found.Placed = []Copy{{installed, BuildVersion(installed), sameFile(program, installed)}}
 	}
 	return found, nil
 }
@@ -136,12 +136,12 @@ func (w winService) installProgram() (Installed, error) {
 	if err != nil {
 		return Installed{}, err
 	}
-	installed := Installed{Program: w.program(), Version: buildVersion(program)}
+	installed := Installed{Program: w.program(), Version: BuildVersion(program)}
 	if sameFile(program, w.program()) {
 		removeLeftovers(w.folder)
 		return installed, nil
 	}
-	installed.Before = buildVersion(w.program())
+	installed.Before = BuildVersion(w.program())
 	work, err := os.MkdirTemp(w.folder, workPrefix+"*")
 	if err != nil {
 		return Installed{}, err
@@ -176,9 +176,9 @@ func copyProgram(from, to string) error {
 	return errors.Join(err, out.Sync(), out.Close())
 }
 
-// buildVersion returns the version of a program that was made with Go, or "" if it does
+// BuildVersion returns the version of a program that was made with Go, or "" if it does
 // not tell.
-func buildVersion(program string) string {
+func BuildVersion(program string) string {
 	info, err := buildinfo.ReadFile(program)
 	if err != nil || info.Main.Version == "(devel)" {
 		return ""

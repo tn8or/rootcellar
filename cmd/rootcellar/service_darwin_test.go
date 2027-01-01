@@ -165,6 +165,7 @@ func (i *installation) wantRunning() int {
 	if want := i.program(i.installed) + " run --data-dir " + string(i.data); err != nil || strings.TrimSpace(string(b)) != want {
 		i.fatalf("process %d is %q, %v, want %q", pid, b, err, want)
 	}
+	wantSameVersion(i.t, i.data, i.program(i.installed))
 	return pid
 }
 

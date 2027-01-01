@@ -72,7 +72,7 @@ func (c Copies) Newer() (newest Copy, found bool) {
 		if p.Same {
 			return Copy{}, false
 		}
-		if newer(p.Version, c.This.Version) && (!found || newer(p.Version, newest.Version)) {
+		if Newer(p.Version, c.This.Version) && (!found || Newer(p.Version, newest.Version)) {
 			newest, found = p, true
 		}
 	}

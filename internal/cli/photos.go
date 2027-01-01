@@ -193,6 +193,18 @@ func photosSaved(r photos.Report) string {
 	return fmt.Sprintf("In the backup: %d of %d photos and videos (%s)", r.Saved, r.Total, size(r.Bytes))
 }
 
+// photosSoFar is photosSaved for a page that does not tell more.
+func (c *call) photosSoFar() string {
+	switch r, ok := photos.ReadReport(c.dir.Photos()); {
+	case !ok: // it is written as soon as a backup of the photos begins
+		return "Nothing of it is in the backup yet."
+	case r.Total == 0:
+		return "It is not known yet how much of it is in the backup."
+	default:
+		return photosSaved(r) + "."
+	}
+}
+
 func photosGone(r photos.Report) string {
 	return fmt.Sprintf("No longer in Photos: %d. New backups leave them out 30 days after they disappeared", r.Gone)
 }

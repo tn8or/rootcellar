@@ -20,7 +20,7 @@ func TestNewer(t *testing.T) {
 		{"", "0.1.42", false}, {"0.1.42", "", false}, {"new", "0.1.42", false}, {"0.1.42", "new", false}, {"", "", false},
 		{"0.1.42", later, false}, {later, "0.1.42", false}, {"99999999999999999999999", "0.1", false},
 	} {
-		if got := newer(tc.a, tc.b); got != tc.want {
+		if got := Newer(tc.a, tc.b); got != tc.want {
 			t.Errorf("%q is newer than %q: %v", tc.a, tc.b, got)
 		}
 	}
