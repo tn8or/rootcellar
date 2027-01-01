@@ -682,7 +682,7 @@ func TestRunDoesRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.configure("# more\n" + string(b))
-	if text := w.want(0, words("status"), "is running"); strings.Contains(text, "older configuration") {
+	if text := w.want(0, words("status"), "runs in a window"); strings.Contains(text, "older configuration") {
 		t.Errorf("a comment matters:\n%s", text)
 	}
 	w.configure(strings.Replace(string(b), "folders: [", "folders: [{path: '"+other+"'}, ", 1))
