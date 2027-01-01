@@ -57,34 +57,30 @@ func trial(name string, share bool) int64 {
 	for who := 1; who < 4; who++ {
 		restic(cacheOf(who), "ls", "latest")
 	}
-	// Packs that are no longer in the repository, as after a prune or a backup that was cut
-	// off. Each restic that starts removes them from the cache.
-	for round := 0; round < 8; round++ {
-		for who := range 4 {
-			data, _ := filepath.Glob(filepath.Join(cacheOf(who), "*", "data"))
-			if len(data) != 1 {
-				panic(fmt.Sprint(data))
+	// This removes packs from one cache in the same way as another restic that starts does:
+	// with os.Remove. It is restic's own cache, or that of the other one.
+	data, _ := filepath.Glob(filepath.Join(cacheOf(1), "*", "data"))
+	stop := time.Now().Add(50 * time.Second)
+	var wg sync.WaitGroup
+	for w := range 3 {
+		wg.Go(func() {
+			for i := 0; time.Now().Before(stop); i++ {
+				id := fmt.Sprintf("%x", sha256.Sum256(fmt.Append(nil, w, i%200)))
+				p := filepath.Join(data[0], id[:2], id)
+				os.Mkdir(filepath.Dir(p), 0o700)
+				os.WriteFile(p, []byte("old"), 0o600)
+				os.Remove(p)
 			}
-			for i := range 6000 {
-				id := fmt.Sprintf("%x", sha256.Sum256(fmt.Append(nil, round, i)))
-				os.Mkdir(filepath.Join(data[0], id[:2]), 0o700)
-				os.WriteFile(filepath.Join(data[0], id[:2], id), []byte("old"), 0o600)
-			}
-			if share {
-				break
-			}
-		}
-		var wg sync.WaitGroup
-		for who := range 4 {
-			wg.Go(func() {
-				time.Sleep(time.Duration(who*150) * time.Millisecond)
-				restic(cacheOf(who), "ls", "latest")
-			})
-		}
-		wg.Wait()
-		left, _ := filepath.Glob(filepath.Join(cacheOf(0), "*", "data", "*", "*"))
-		fmt.Println("left in the cache:", len(left))
+		})
 	}
+	for range 3 {
+		wg.Go(func() {
+			for time.Now().Before(stop) {
+				restic(cacheOf(0), "ls", "latest")
+			}
+		})
+	}
+	wg.Wait()
 	fmt.Printf("%s: %d of %d runs failed\n", name, failed.Load(), runs.Load())
 	return failed.Load()
 }
