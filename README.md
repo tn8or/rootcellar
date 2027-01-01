@@ -50,7 +50,7 @@ For macOS 13 or newer, there is also a signed app, for both kinds of Mac: [Rootc
 - **With a setup file** that somebody has [prepared for you](#prepare-a-computer-for-someone-else): choose "Use a setup file". The app asks for the password of the file, installs itself and starts the backups.
 - **Without one:** the window cannot make the first setup yet. Use the program inside the app, in Terminal, as `./rootcellar` above, and then `install`. After that, the window shows your backups.
 
-Closing the window or quitting the app does not stop the backups.
+Closing the window or quitting the app does not stop the backups. To update, quit the app from its icon in the menu bar first, as the old one comes forward otherwise. Then download and open the new one. It says that an older version makes your backups, and "Update…" takes care of it.
 
 The rest of this section is for the command line. To see what it can do:
 
@@ -116,7 +116,13 @@ They are not signed yet, so if Windows warns about them, choose "More info" and 
 - **With a setup file** that somebody has [prepared for you](#prepare-a-computer-for-someone-else): choose "Use a setup file". The window asks for the password of the file, and Windows asks for an administrator once, to install the service.
 - **Without one:** the window cannot make the first setup yet. Use the command line below, and the window then shows your backups.
 
-Closing the window or quitting the app does not stop the backups. To update, quit the app from its icon in the notification area, replace both files, and run `install` as below. If the browser adds a number to the name, as in `rootcellar-windows-amd64 (1).exe`, delete the old files first and download again.
+Closing the window or quitting the app does not stop the backups. To update, quit the app from its icon in the notification area first, as the old one comes forward otherwise. Then replace both files, and open the new window: it says that an older version makes your backups, and "Update…" takes care of it. Or run this in a PowerShell window that you open with "Run as administrator", in the folder with the files:
+
+```powershell
+.\rootcellar-windows-amd64.exe install
+```
+
+If the browser adds a number to the name, as in `rootcellar-windows-amd64 (1).exe`, delete the old files first and download again.
 
 The licences of what others made are under "Licences" at the bottom of the window, and in [THIRD-PARTY-NOTICES.txt](https://github.com/tn8or/rootcellar/releases/download/dev/THIRD-PARTY-NOTICES.txt).
 

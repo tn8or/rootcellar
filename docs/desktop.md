@@ -19,6 +19,8 @@ The command `wails3` is not used. The tag `production` must be: without it, Wail
 
 The page can also be opened in any browser, without Go: `node desktop/ui/test/server.cjs attention` shows one of the states in `desktop/ui/test/states.json`. `node --test desktop/ui/test/*.test.cjs` tests the page so, with Playwright and its Chromium, and CI does too. With `PICTURES=<folder>`, it saves how each state looks in light and dark. `docs/window.png` in the README is `ok-light.png` from there, with the invented data of `states.json`: make it again when the window looks different. Go checks that `states.json`, `setup.json`, `folders.json` and `restore.json` have the same fields as what the program sends. In a browser, `node desktop/ui/test/server.cjs none` goes through the pages for the first start too, with any password.
 
+The app writes warnings and errors of its own to `app.log`, in `~/Library/Application Support/dk.rootcellar.app` on a Mac and `%LocalAppData%\Rootcellar` on Windows, as nobody sees the standard error of a program that was opened from the desktop. It begins anew at 200 kB, and the one before that is kept as `app.log.old`. It must never have a secret or a list of files in it, but a message can name the one file or folder that it is about. The background job has its own log in the data folder. The self-test writes none.
+
 ## The page and Go
 
 - `bridge.call(name, args)` in `bridge.js` is the only way from the page to Go. It posts JSON to `/bridge`, and `desktop/internal/bridge` runs the function with that name. Only names on the list in `newShell` exist.
@@ -37,7 +39,9 @@ The page can also be opened in any browser, without Go: `node desktop/ui/test/se
 - **The lock** has what the running copy found when it started: if it could open the backups and the network shares, and since when it runs. What it found is a problem until a backup has succeeded after that. No network is only a note. A backup that is not finished runs only if it began after that time, as one from before was cut off. So if the clock is set back after the start, a backup that runs is not shown before the clock has passed that time again. The lock is read before the state file.
 - **A copy without a job:** if the background job was removed, or is for another setup, while its copy still runs, backups end at the next restart. That is a problem too.
 - **An old answer is not shown:** the page says that it is looking when its last answer is more than 10 seconds old, as when the window is opened again or the computer has slept. The tray icon is unknown after 90 seconds without an answer, also while one is being waited for. Both go by the clock, as timers stand still while the computer sleeps.
-- **The Photos library** is a folder in the data folder to the configuration and restic, which says nothing to the person. So the program sends `photos` in place of the path, with the same lines about the photos as `status` writes, and the page calls it "The Photos library". A request to back it up now has that name too. In the list of old backups, each one has the folder as `photos`, and the real path only for what Go needs. The pages for folders tell if it is backed up, and that it is turned on and off in the file. They leave that setting as it is.
+- **The commands in the texts** are written as they work on this computer. Mails and the command line say `"rootcellar check"`, and a terminal on a Mac does not know that name by itself. `App.inWindow` in `app_words.go` puts the path of the program beside the window in its place, in all that `Overview` tells and in all errors of `App`. What the window can do itself has the name of its button or page instead. A test goes through every kind of problem and the notes.
+- **The versions:** `look.version` compares the version that the running copy has written in the lock with that of the command beside the window. Both are what Go has put in the program, so the number of the app, as in 0.1.42, is not used for this. The file is read only when it has changed. If the running one is older, or too old to tell, that is a problem with the button "Update…", which is the same install as at the first start. If it is newer, or the two cannot be compared, that is a note without a button. A copy that is just starting has told nothing yet, and so nothing is said.
+- **The Photos library** is a folder in the data folder to the configuration and restic, which says nothing to the person. So the program sends `photos` in place of the path, with the same lines about the photos as `status` writes, and the page calls it "The Photos library". A request to back it up now has that name too. In the list of old backups, each one has the folder as `photos`, and the real path only for what Go needs. The page for folders tells if it is turned on, how much of it is in the backup as far as the last report says, and that it is turned on and off in the file. They leave that setting as it is.
 - **How long "starting" has lasted** is counted from look to look, so that time asleep does not count.
 - **Files that are read all the time:** Windows does not let a file be replaced while a program reads it in the usual way, and then the service could not save its state. So what the service writes must be read with `atomicfile.Read`, which opens it in a way that allows it.
 - **The tray icon** has a mark of its own shape for each level but "ok", and is pale when the state is not known. `status.IconFor` draws it from the two files in `assets/icon`.
@@ -57,9 +61,11 @@ The texts from Go are in English. So that the window can have them in another la
 | `settings`, `state`, `newer-version`, `refused` | Problem: a file of Rootcellar cannot be used |
 | The names in `kindNames` in `internal/restic/errors.go`, such as `auth-rejected` | Problem with a backup or the target |
 | `files`, `overdue`, `share`, `clock`, `mail`, `mail-password` | Other problems |
+| `older-version` | Problem: the background job is an older version than this one |
 | `photos-incomplete`, `photos-refused` | Problem: not all photos are in the backup yet, or macOS does not let Rootcellar read them |
 | `forget-`, `prune-`, `check-` or `trial-`, followed by a name in `kindNames` or `overdue` | Problem with the upkeep |
 | `before-` followed by the code of a problem | Note: it was so before the backup that runs now |
+| `newer-version-runs`, `other-version-runs`, `older-in-window` | Note: another version runs |
 | `busy`, `job-unknown`, `started-offline`, `last-mail`, `no-mail`, `cleanup-paused` | Other notes |
 
 The errors of what the person asks for have a code too. Those for the first start:
@@ -90,7 +96,7 @@ Those for old backups and getting files back:
 |---|---|
 | `damaged` | The backup is damaged. What could not be restored is in the answer, if it is known. Only another backup can help |
 | `partly` | Some of it could not be restored, for another reason. The same can be tried again |
-| `cleanup` | Data was missing, and there was no lock to keep a cleanup from removing it. So it is not called damage. The same can be tried again later |
+| `cleanup` | Data was missing, and there was no lock to keep a cleanup from removing it. A cleanup may be the reason, but so may damage, which cannot be told apart then, and the text says "perhaps". The same can be tried again later, or another backup |
 | `disk-full` | The disk got full on the way. What is there may be wrong |
 | `cancelled` | The person has stopped it. The text says what is left on the disk |
 | `no-room`, `taken`, `place` | The place cannot be used, so another one is chosen |
@@ -98,7 +104,7 @@ Those for old backups and getting files back:
 | `not-listed` | The page asked for something that Go has not shown. It must begin again |
 | `not-there`, `not-reachable`, `no-backups`, `no-key`, `not-set-up`, `busy`, `other` | The text says it all |
 
-`fix` of a problem names a button: `start` and `restart` do it at once, and `install` and `access` open a page.
+`fix` of a problem names a button: `start` and `restart` do it at once, and `install`, `update` and `access` open a page. The first one stands at the top, and another one beside its problem. An error `not-started` of `restart` offers Start.
 
 ## The first start
 
@@ -113,6 +119,12 @@ Those for old backups and getting files back:
 - **The last page** says that the backups have started only if a backup runs or the level is `ok`. Otherwise it says that Rootcellar is starting, that not all is well, or that it is not known.
 - **Another version that is installed:** an older one is replaced, and the last page tells which. For a newer one, the page asks first, with "Keep the newer one" as the main button. On a Mac, the newer app then opens, and the person goes on there. On Windows, the installed program is told to run the backups. The command `install` replaces it without a question, as before. Programs on Windows have no number, so the time of their commit is compared.
 - **Backups of another computer:** the page offers to get files back first, with the pages below. They need the setup, and not the background job. After that, the person comes back here to start the backups.
+
+### An update
+
+When an older version makes the backups, "Update…" opens a page of its own. It asks Go if a backup runs when the person presses the button, and then asks them first, as that backup is stopped for a moment. The install is the one above, so a newer one that is installed is not replaced without a question, and Windows asks for an administrator. After it, the job runs the new version, and a backup that was only asked for is asked for again. The pages for the first start do not follow. On a Mac, the app that was installed opens if it is not this one.
+
+An app that is open already takes the second start, so the old app must be quit before the new one is opened.
 
 ### Installing on a Mac
 
@@ -163,7 +175,7 @@ Each way to quit asks `quit.Gate`: the icon, the menu, the Dock, and the system 
 - **Only what was shown:** `App.List` and `App.Restore` refuse a backup or a path that Go has not listed since the pages were opened. What is listed is kept in memory until the person leaves, so that going back costs nothing.
 - **Nothing is overwritten:** it is always a folder that was not there, as the command demands. If it has come meanwhile, nothing is restored.
 - **"(not finished)"** ends the name of the folder until restic has checked all in it. So also after a crash or a power cut, the folder tells by itself that its files cannot be trusted. After an error, a stop or a full disk, it keeps that name. `paths.MoveNew` gives it the final name, and never replaces anything: if that name is taken by then, it gets a number. If the name cannot be changed, the page says so.
-- **No lock of ours:** nothing here takes the lock of the background job. restic has its own, with which it can read while a backup runs. If a cleanup has the backups locked, or the target is full or lets this person write nothing, the app reads without it. A target that did not answer is no reason for that. Without a lock, a cleanup can remove what is being read, so data that is missing then is not called damage. Data that is there and wrong is. The command `restore` goes on without a lock only during a cleanup.
+- **No lock of ours:** nothing here takes the lock of the background job. restic has its own, with which it can read while a backup runs. If a cleanup has the backups locked, or the target is full or lets this person write nothing, the app reads without it. A target that did not answer is no reason for that. Without a lock, a cleanup can remove what is being read, so data that is missing then is not called damage, also if it is. The text says that a cleanup is perhaps the reason. Data that is there and wrong is called damage. The command `restore` goes on without a lock only during a cleanup.
 - **With the person's own rights:** nothing asks for an administrator, also on Windows.
 - **Very many files:** the page gets 200 at a time, and Go searches by name in the folder that is shown. There is no search in all of a backup.
 - **Room:** restic adds up the size first, which reads only the folders. If that is more than what is free, nothing begins. If it cannot be told, the page says so, and what happens when the disk gets full.
@@ -180,7 +192,7 @@ Each way to quit asks `quit.Gate`: the icon, the menu, the Dock, and the system 
 - **No permissions:** camera, microphone, location, notifications and clipboard are refused. On Windows, Wails allows all of them if none is named.
 - **No Reload, no developer tools:** the context menu is off, and so is the menu bar of Wails on a Mac, which has Reload and a link to Wails.
 - **No updater:** Wails has one that replaces files when the variable `WAILS_UPDATER_HELPER` is `1`, also in a program that does not use it. `application.New` looks at it first of all. Another program could start the app that way, and use the access to files that macOS has given it. So `main` begins with `forgetOrders`, which removes all variables that begin with `WAILS_`, and also `WEBVIEW2_`, as they can make WebView2 open a port. A test starts the app with the variables of the updater and two files. Look for `os.Getenv` in Wails at each new version.
-- **No entitlements:** the window works with the hardened runtime and without any. The web page runs in processes of Apple, which have their own.
+- **One entitlement:** the window needs none for itself, also with the hardened runtime, as the web page runs in processes of Apple, which have their own. But `packaging/macos/build.sh` gives all three programs the one for the Photos library, as macOS looks at the program that started `rootcellar-photos`. It gives no access: it only lets macOS ask the person.
 
 ## On a Mac
 
@@ -207,7 +219,7 @@ A second start shows the window of the first and ends. Wails sends the arguments
 
 ## Licences
 
-Rootcellar is under MPL-2.0. These are in the finished programs, and all may be distributed with it. `go list -deps` with the right `GOOS` gives the list.
+Rootcellar is under MPL-2.0. These are in the finished programs. Those with a licence here may be distributed with it. For `w32`, that is still to be looked up. `go list -deps` with the right `GOOS` gives the list.
 
 | Module | Licence | In |
 | --- | --- | --- |
