@@ -11,7 +11,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
 	"time"
 
 	"github.com/tn8or/rootcellar/internal/atomicfile"
@@ -144,7 +143,7 @@ func New() *State {
 // from a newer version, which is ErrNewer.
 func Load(path string) (*State, error) {
 	s := &State{}
-	b, err := os.ReadFile(path)
+	b, err := atomicfile.Read(path)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return New(), nil

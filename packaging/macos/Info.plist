@@ -9,7 +9,7 @@
 	<key>CFBundleDisplayName</key>
 	<string>Rootcellar</string>
 	<key>CFBundleExecutable</key>
-	<string>rootcellar</string>
+	<string>rootcellar-app</string>
 	<key>CFBundleIconFile</key>
 	<string>rootcellar</string>
 	<key>CFBundlePackageType</key>
@@ -24,9 +24,23 @@
 	<!-- The oldest macOS that Go 1.27 runs on. -->
 	<key>LSMinimumSystemVersion</key>
 	<string>13.0</string>
-	<!-- No window and no icon in the Dock. -->
+	<!-- The program in the background has no icon in the Dock. The app shows one itself
+	     while its window is open. -->
 	<key>LSUIElement</key>
 	<true/>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<!-- What macOS shows when it asks the person if Rootcellar may use these. -->
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>Rootcellar backs up your files, and puts those here that you get back.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>Rootcellar backs up your files, and puts those here that you get back.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>Rootcellar backs up your files, and puts those here that you get back.</string>
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>Rootcellar backs up your files, and puts those here that you get back.</string>
+	<key>NSNetworkVolumesUsageDescription</key>
+	<string>Rootcellar backs up your files, and puts those here that you get back.</string>
 	<!-- What macOS shows when it asks the person if Rootcellar may read the Photos library.
 	     It asks on behalf of this app, also when rootcellar-photos does the reading. -->
 	<key>NSPhotoLibraryUsageDescription</key>

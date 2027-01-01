@@ -4,6 +4,7 @@ package cli
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -12,10 +13,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -38,18 +41,30 @@ type fakeManager struct {
 	dir     datadir.Dir
 	status  service.Status
 	broken  bool
-	found   string           // what a started job says about the backups; "" for opened
-	noShare bool             // a started job says that it cannot open a share
-	silent  bool             // a started job tells nothing about the backups or its access
-	refused int              // how many of the next jobs say that macOS refuses them access
-	onNote  func(string)     // called for each thing that is done
-	before  string           // the version that Install replaces
-	other   string           // another copy of the app, which Install finds
+	found   string        // what a started job says about the backups; "" for opened
+	noShare bool          // a started job says that it cannot open a share
+	noMail  bool          // a started job says that it has no password for the mail server
+	age     time.Duration // since a started job took the lock; 0 for long
+	onQuery func()        // called when the system is asked
+	silent  bool          // a started job tells nothing about the backups or its access
+	refused int           // how many of the next jobs say that macOS refuses them access
+	onNote  func(string)  // called for each thing that is done
+	before  string        // the version that Install replaces
+	app     string        // that Install has put in place
+	reports map[string]string
+	ended   error  // of the context that Install got
+	other   string // another copy of the app, which Install finds
+	copies  service.Copies
 	noPath  error            // why the command rootcellar is not known
 	fails   map[string]error // by the name of the method, in lower case
 	did     []string
-	job     service.Job
-	running *datadir.Lock
+	queries int
+	version string // that a started job tells; "" for one that is too old to tell
+	placed  string // that is told after Install, if not ""
+	// stopsAnyway is for a Stop that fails after the job has ended.
+	stopsAnyway bool
+	job         service.Job
+	running     *datadir.Lock
 }
 
 func (m *fakeManager) note(what string) error {
@@ -67,11 +82,35 @@ func (m *fakeManager) note(what string) error {
 
 func (m *fakeManager) Check() error { return m.note("check") }
 
-func (m *fakeManager) Install(_ context.Context, j service.Job) (service.Installed, error) {
+func (m *fakeManager) Install(ctx context.Context, j service.Job) (service.Installed, error) {
+	m.ended = ctx.Err()
 	m.job = j
 	err := m.note("install")
-	m.status.Installed = m.status.Installed || err == nil
+	if err == nil {
+		m.status.Installed, m.status.App = true, cmp.Or(m.app, m.status.App)
+		m.version = cmp.Or(m.placed, m.version)
+	}
 	return service.Installed{Program: "/opt/rootcellar/rootcellar", Version: "0.1.42", Before: m.before, Other: m.other, NoPath: m.noPath}, err
+}
+
+func (m *fakeManager) Copies(string) (service.Copies, error) { return m.copies, m.fails["copies"] }
+
+func (m *fakeManager) Report(id, text string) error {
+	if m.reports == nil {
+		m.reports = map[string]string{}
+	}
+	err := m.fails["report"]
+	if err == nil {
+		m.reports[id] = text
+	}
+	return err
+}
+
+func (m *fakeManager) Reported(id string) (string, error) {
+	if text, ok := m.reports[id]; ok {
+		return text, nil
+	}
+	return "", errors.New("no such report")
 }
 
 func (m *fakeManager) Uninstall(context.Context) error {
@@ -94,16 +133,20 @@ func (m *fakeManager) Start(ctx context.Context) error {
 }
 
 func (m *fakeManager) Stop(context.Context) error {
-	if err := m.note("stop"); err != nil {
-		return err
+	err := m.note("stop")
+	if err == nil || m.stopsAnyway {
+		m.status.Running = false
+		m.release()
 	}
-	m.status.Running = false
-	m.release()
-	return nil
+	return err
 }
 
 // Query tells about a job for this setup, unless the test says something else.
 func (m *fakeManager) Query() (service.Status, error) {
+	m.queries++
+	if m.onQuery != nil {
+		m.onQuery()
+	}
 	status := m.status
 	if status.Installed && status.DataDir == "" {
 		status.DataDir = string(m.dir)
@@ -135,6 +178,7 @@ func (m *fakeManager) takeLock(command string, current bool) {
 	if found == "" {
 		found = datadir.RepositoryOpened
 	}
+	lock.ReportVersion(m.version)
 	err = lock.UseConfig(version)
 	if m.noShare {
 		lock.ReportNoShare()
@@ -145,9 +189,40 @@ func (m *fakeManager) takeLock(command string, current bool) {
 	if err != nil {
 		m.t.Fatal(err)
 	}
+	err = lock.ReportMail(m.noMail)
+	m.runFor(cmp.Or(m.age, 365*24*time.Hour))
+	if err != nil {
+		m.t.Fatal(err)
+	}
 	m.refused--
 	m.running = lock
 	m.t.Cleanup(m.release)
+}
+
+// runFor makes the copy that has the lock one that took it that long ago.
+func (m *fakeManager) runFor(age time.Duration) {
+	m.t.Helper()
+	path := filepath.Join(string(m.dir), "lock")
+	f, err := os.OpenFile(path, os.O_RDWR, 0)
+	if err != nil {
+		m.t.Fatal(err)
+	}
+	defer f.Close()
+	text, err := io.ReadAll(f)
+	if err != nil {
+		m.t.Fatal(err)
+	}
+	since := regexp.MustCompile(`(?m)^since .*$`)
+	if !since.Match(text) {
+		m.t.Fatalf("no time in the lock: %q", text)
+	}
+	text = since.ReplaceAll(text, []byte("since "+time.Now().Add(-age).UTC().Format(time.RFC3339Nano)))
+	if _, err = f.WriteAt(text, 0); err == nil {
+		err = f.Truncate(int64(len(text)))
+	}
+	if err != nil {
+		m.t.Fatal(err)
+	}
 }
 
 func (m *fakeManager) release() {
@@ -811,6 +886,59 @@ func TestRunTellsWhetherTheBackupsOpen(t *testing.T) {
 		})
 	}
 }
+
+// laterStored has the password for mail only when the lock has said that it is missing.
+type laterStored struct {
+	secrets.Store
+	dir    datadir.Dir
+	stored *atomic.Bool
+}
+
+func (l laterStored) Get(name string) (string, error) {
+	if name != secrets.SMTPPassword {
+		return l.Store.Get(name)
+	}
+	if holder, _ := l.dir.Holder(); holder.NoMail {
+		l.stored.Store(true)
+	}
+	if !l.stored.Load() {
+		return "", secrets.ErrNotFound
+	}
+	return "secret", nil
+}
+
+func TestRunTellsWhetherItHasThePasswordForMail(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake restic is a shell script")
+	}
+	m := newMachine(t)
+	withMail(m)
+	bin := filepath.Join(t.TempDir(), "restic")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\nexit 12\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	store := laterStored{m.program.Secrets("", false), m.dir, new(atomic.Bool)}
+	m.program.Secrets = func(string, bool) secrets.Store { return store }
+	m.program.Mail = func(config.Alert, func() (string, error)) alert.Mailer { return noMailer{} }
+	m.program.Restic = func(context.Context, string) (string, error) { return bin, nil }
+	m.program.Hosted = true
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan int)
+	go func() { done <- m.run(ctx, "run") }()
+	solved := false
+	for end := time.Now().Add(20 * time.Second); !solved && time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		holder, _ := m.dir.Holder()
+		solved = store.stored.Load() && holder.Repository != "" && !holder.NoMail
+	}
+	cancel()
+	if code := <-done; code != 0 || !store.stored.Load() || !solved {
+		t.Errorf("exit code %d, told that it is missing: %v, and then that it is there: %v", code, store.stored.Load(), solved)
+	}
+}
+
+type noMailer struct{}
+
+func (noMailer) Send(context.Context, string, string) error { return nil }
 
 var installedAnew = []string{"check", "install while install has the lock", "start"}
 

@@ -5,6 +5,7 @@ package alert
 import (
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -68,6 +69,30 @@ func TestIssuesOverdue(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.backup(folderA, "", 0).backup(folderB, "", 0).wantIssues()
+}
+
+// The folder that stands for the Photos library is an inner matter of Rootcellar, so nobody
+// sees its path: neither in what is wrong now, nor in a mail.
+func TestPhotosHaveAName(t *testing.T) {
+	b := newBench(t)
+	b.Photos = folderB
+	b.backup(folderA, "", 0).failingFiles(folderB, map[string]time.Time{folderB + "/a photo": b.now})
+	issues := b.wantIssues(folderB + `|some files in the Photos library cannot be read`)
+	if !strings.Contains(issues[0].Todo, "Photos") || strings.Contains(issues[0].Todo, "configuration") {
+		t.Errorf("to do: %s", issues[0].Todo)
+	}
+	const missing, late = "the Photos library is missing", "the Photos library has not been backed up for too long"
+	b.backup(folderB, engine.FolderProblem+folderB, restic.SourceMissing).want(missing)
+	b.solve(engine.FolderProblem+folderB).backup(folderB, "", 0).want(solved + missing)
+	// The mail about the files has the folders that a person sees, and not where they are kept.
+	b.at(hour).backup(folderA, "", 0).failingFiles(folderB, map[string]time.Time{folderB + filepath.FromSlash("/2024/05/a photo"): b.now.Add(-3 * day)})
+	b.want("some files in the Photos library cannot be read")
+	b.wantText("The rest of the library is backed up", "Files:\n  "+filepath.FromSlash("2024/05/a photo")+"\n")
+	if mail := b.mails[len(b.mails)-1]; strings.Contains(mail.body, folderB) {
+		t.Errorf("the mail tells the folder:\n%s", mail.body)
+	}
+	b.at(2*day).backup(folderA, "", 0).failingFiles(folderB, nil)
+	b.at(3 * day).wantIssues(folderB + "|" + late)
 }
 
 func TestIssuesUpkeepAndFiles(t *testing.T) {

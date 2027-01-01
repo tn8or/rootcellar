@@ -1,0 +1,513 @@
+// SPDX-License-Identifier: MPL-2.0
+
+// The page about which folders are backed up and what is left out. It keeps what the person
+// does in a draft, and sends only the difference when they press Save.
+import { bridge } from "./bridge.js";
+import { baseName, shortName, showPath } from "./paths.js";
+import { fill, texts } from "./texts.js";
+
+const words = texts.edit;
+const choices = Object.keys(words.every);
+// After these, the changes are saved, and the state tells the rest.
+const afterSaving = ["not-used", "not-started", "not-resumed"];
+
+const element = (id) => document.getElementById(id);
+
+function make(name, className, ...children) {
+  const made = document.createElement(name);
+  if (className) made.className = className;
+  made.append(...children);
+  return made;
+}
+
+function button(text, label, onclick, className = "") {
+  const made = make("button", className, text);
+  made.type = "button";
+  if (label !== text) made.ariaLabel = label;
+  made.onclick = onclick;
+  return made;
+}
+
+function pathIn(name, className, text, base) {
+  const made = make(name, `path ${className}`);
+  showPath(made, text, base);
+  return made;
+}
+
+const names = (rules) => rules.map((r) => r.rule);
+const without = (all, others) => all.filter((rule) => !others.includes(rule));
+const difference = (was, now) => ({ add: without(names(now), names(was)), remove: without(names(was), names(now)) });
+const isSame = ({ add, remove }) => add.length + remove.length === 0;
+
+// FoldersPage is shown in place of the state. leave is called when the person has left it, with
+// what to tell them there.
+export class FoldersPage {
+  #leave;
+  #system;
+  #announce;
+  #shown = false;
+  #visit = 0; // so that an answer for an earlier visit is not used
+  #working = false;
+  #was = null; // as the file is
+  #folders = []; // the draft: path, full, every, rules, and was, or null for a new one
+  #rules = [];
+  #cloud = "";
+  #editors = new Set(); // of the rules on the page
+  #told = false; // what Go knows of changes that are not saved
+  #asks = 0; // about the folders that are new or removed
+
+  constructor({ leave, system, announce }) {
+    this.#leave = leave;
+    this.#system = system;
+    this.#announce = announce;
+    element("edit-title").textContent = words.title;
+    element("edit-save").textContent = words.save;
+    element("edit-save").onclick = () => this.#save();
+    element("edit-back").onclick = () => this.#back();
+    element("edit-again").textContent = words.readAgain;
+    element("edit-again").onclick = () => { if (!this.#working) this.open(); };
+  }
+
+  get shown() { return this.#shown; }
+
+  async open() {
+    this.#shown = true;
+    const visit = ++this.#visit;
+    this.#asks++;
+    this.#was = null;
+    this.#editors.clear();
+    this.#tell();
+    for (const id of ["begin", "status"]) element(id).hidden = true;
+    element("edit").hidden = false;
+    element("edit-text").textContent = words.reading;
+    element("edit-body").replaceChildren();
+    element("edit-save").hidden = true;
+    element("edit-back").textContent = words.close;
+    this.#say("");
+    element("main").scrollTop = 0;
+    element("edit-title").focus({ preventScroll: true });
+    try {
+      const settings = await bridge.call("folders");
+      if (visit !== this.#visit) return;
+      this.#show(settings);
+    } catch (error) {
+      if (visit !== this.#visit) return;
+      element("edit-text").textContent = "";
+      this.#fault(error);
+    }
+  }
+
+  #show(settings) {
+    this.#was = settings;
+    this.#folders = settings.folders.map((f) => ({ ...f, was: f, removed: false, notes: [], within: null }));
+    this.#rules = [...settings.rules];
+    this.#cloud = settings.cloud;
+    element("edit-text").textContent = words.text;
+    element("edit-save").hidden = false;
+    element("edit-back").textContent = words.cancel;
+
+    const list = make("ul", "card");
+    list.id = "edit-folders";
+    list.setAttribute("role", "list");
+    list.append(...this.#folders.map((f) => this.#row(f)));
+    const add = button(words.addFolder, words.addFolder, () => this.#addFolder());
+    add.id = "add-folder";
+    const everywhere = make("section", "", make("h2", "", words.everywhere));
+    if (settings.rules.some((r) => r.about)) everywhere.append(make("p", "quiet", words.everywhereText));
+    everywhere.append(this.#rulesEditor({ where: words.whereAll, rules: () => this.#rules, set: (rules) => { this.#rules = rules; }, folders: () => this.#there() }));
+    const body = [
+      make("section", "", make("h2", "", words.folders), list, add),
+      ...(settings.photos ? [make("section", "", make("h2", "", texts.photos), make("p", "", settings.photos === "on" ? fill(words.photosOn, { saved: settings.photosSaved }) : words.photosOff),
+        make("p", "quiet", words.photosHow), pathIn("p", "quiet copy", settings.file))] : []),
+      everywhere,
+      make("section", "", make("h2", "", words.always), make("p", "quiet", words.alwaysText), pathIn("p", "always copy", settings.ownFiles)),
+    ];
+    if (settings.cloud) body.push(this.#cloudSwitch());
+    element("edit-body").replaceChildren(...body);
+  }
+
+  // there are the folders that are backed up after this, as they are written.
+  #there() { return this.#folders.filter((f) => !f.removed).map((f) => f.path); }
+
+  // draft is the page for Go, which knows links and what a rule leaves out.
+  #draft() {
+    return { folders: this.#folders.map(({ path, rules, removed }) => ({ path, rules: names(rules), removed })), rules: names(this.#rules) };
+  }
+
+  // changed is called after each change. It returns when what the page says is right again.
+  #changed() {
+    this.#tell();
+    return this.#askWithin();
+  }
+
+  // tell lets Go know if there are changes that are not saved, so that it asks before the app
+  // ends.
+  #tell() {
+    const changed = this.#isChanged();
+    if (changed === this.#told) return;
+    this.#told = changed;
+    bridge.call("unsaved", { changed }).catch(() => {});
+  }
+
+  // askWithin finds out if the folders that are new or removed are in another one.
+  async #askWithin() {
+    const ask = ++this.#asks;
+    const asked = this.#folders.filter((f) => f.removed || !f.was);
+    if (asked.length === 0) return;
+    let all = [];
+    try {
+      all = await bridge.call("within", { draft: this.#draft() });
+    } catch (error) {
+      if (ask === this.#asks && this.#was) this.#fault(error);
+    }
+    if (ask !== this.#asks || !this.#was) return;
+    for (const folder of asked) {
+      folder.within = all.find((r) => r.path === folder.path) ?? null;
+      const at = element("edit-folders").children[this.#folders.indexOf(folder)].querySelector(".within");
+      const text = folder.removed ? this.#stillIn(folder) : this.#alsoIn(folder);
+      if (!folder.removed) at.hidden = text === "";
+      if (at.textContent !== text) at.textContent = text;
+    }
+  }
+
+  #name(folder) { return shortName(baseName(folder.full, this.#system())); }
+
+  #row(folder) {
+    const row = make("li", "edit-folder");
+    this.#fillRow(row, folder);
+    return row;
+  }
+
+  #fillRow(row, folder) {
+    const name = this.#name(folder);
+    const base = baseName(folder.full, this.#system());
+    const head = make("div", "words", make("h3", "", pathIn("span", "", base)), pathIn("p", "where quiet copy", folder.full, base));
+    if (!folder.was) head.firstChild.append(make("span", "tag", words.isNew));
+    row.dataset.removed = folder.removed;
+    if (folder.removed) {
+      const keep = button(words.keep, fill(words.keepOne, { name }), () => {
+        folder.removed = false;
+        this.#fillRow(row, folder);
+        row.querySelector(".remove").focus();
+        this.#changed();
+      }, "keep");
+      const { keepAllDays: days, keepMonthly: months } = this.#was;
+      const details = make("details", "", make("summary", "", texts.details), make("p", "", fill(months > 0 ? words.removedDetails : words.removedDetailsDays, { days, months })));
+      details.firstChild.ariaLabel = `${texts.details}. ${name}`;
+      row.replaceChildren(head, keep, make("div", "note", make("p", "", make("span", "within", this.#stillIn(folder)), words.removedKept), details));
+      return;
+    }
+    if (folder.missing) head.append(make("p", "problem", words.missing));
+    const select = make("select");
+    select.ariaLabel = fill(words.how, { name });
+    const option = (value, text) => {
+      const made = make("option", "", text);
+      made.value = value;
+      return made;
+    };
+    // What was written by hand stays, and can be chosen again.
+    if (folder.was && !choices.includes(folder.was.every)) select.append(option(folder.was.every, fill(words.everyOther, { time: folder.was.everyText })));
+    select.append(...choices.map((value) => option(value, words.every[value])));
+    select.value = folder.every;
+    select.onchange = () => { folder.every = select.value; this.#changed(); };
+    const remove = button(words.remove, fill(words.removeOne, { name }), () => this.#removeFolder(row, folder), "remove");
+    const summary = make("summary");
+    const where = fill(words.whereHere, { name });
+    const count = () => {
+      summary.textContent = fill(words.onlyHere, { count: folder.rules.length || words.none });
+      summary.ariaLabel = `${summary.textContent}. ${where}`;
+    };
+    count();
+    const rules = make("details", "", summary, this.#rulesEditor({
+      where, name, rules: () => folder.rules, folders: () => [folder.path],
+      set: (now) => { folder.rules = now; count(); },
+    }, row));
+    const also = folder.was ? [] : [make("p", "note within", this.#alsoIn(folder))];
+    for (const note of also) note.hidden = note.textContent === "";
+    row.replaceChildren(head, make("div", "controls", select, remove), ...folder.notes.map((text) => make("p", "note", text)), ...also, rules);
+  }
+
+  // stillIn tells what becomes of a folder that is removed, or "" while that is not known.
+  #stillIn({ within }) {
+    if (!within) return "";
+    const text = within.in === "" ? words.removed : within.leftOut ? words.removedLeftOut : words.removedWithin;
+    return `${fill(text, { other: within.in })} `;
+  }
+
+  // alsoIn is for a new folder.
+  #alsoIn({ within }) {
+    return within?.in ? fill(within.leftOut ? words.inOtherLeftOut : words.inOther, { other: within.in }) : "";
+  }
+
+  async #removeFolder(row, folder) {
+    if (this.#working) return;
+    this.#say("");
+    if (this.#there().length === 1) {
+      this.#say(words.last);
+      return;
+    }
+    if (folder.was) {
+      folder.removed = true;
+      folder.within = null;
+      this.#fillRow(row, folder);
+      row.querySelector(".keep").focus();
+      await this.#changed();
+      if (folder.removed && row.isConnected) this.#announce(row.querySelector(".note p").textContent);
+      return;
+    }
+    this.#folders = this.#folders.filter((f) => f !== folder);
+    row.remove();
+    element("add-folder").focus();
+    this.#changed();
+  }
+
+  async #addFolder() {
+    const picked = await this.#work(words.dialog, "pickFolder", { draft: this.#draft() });
+    if (!picked) return;
+    const list = element("edit-folders");
+    const old = picked.again ? this.#folders.findIndex((f) => f.path === picked.again) : -1;
+    if (old >= 0) { // which was removed before
+      this.#folders[old].removed = false;
+      this.#fillRow(list.children[old], this.#folders[old]);
+      list.children[old].querySelector("select").focus();
+      this.#changed();
+      return;
+    }
+    const folder = { ...picked, every: "24h", rules: [], missing: false, removed: false, within: null, was: null };
+    this.#folders.push(folder);
+    const row = this.#row(folder);
+    list.append(row);
+    row.querySelector("select").focus();
+    await this.#changed();
+    if (row.isConnected) this.#announce([fill(words.added, { name: this.#name(folder) }), ...folder.notes, this.#alsoIn(folder)].join(" "));
+  }
+
+  #cloudSwitch() {
+    const box = make("input");
+    Object.assign(box, { type: "checkbox", id: "cloud", checked: this.#cloud === "on" });
+    box.setAttribute("role", "switch");
+    box.setAttribute("aria-describedby", "cloud-text");
+    box.onchange = () => { this.#cloud = box.checked ? "on" : "off"; this.#changed(); };
+    const label = make("label", "switch", box, words.cloudSwitch);
+    const text = make("p", "quiet", fill(words.cloudText, { on: words.cloudOn[this.#system() === "windows" ? "windows" : "darwin"] }));
+    text.id = "cloud-text";
+    return make("section", "", make("h2", "", words.cloud), label, text);
+  }
+
+  // rulesEditor is a list of rules that can be changed. rules returns them, set changes them,
+  // and folders are those that they are for. where says that to a screen reader. row and name are
+  // the folder that it is in, if any.
+  #rulesEditor({ where, name, rules, set, folders }, row = null) {
+    const labelled = (text, onclick) => button(text, `${text} ${where}`, onclick);
+    const lists = make("div", "groups");
+    let shown = new Map(); // the groups on the page, by what they are for
+    // update writes the lists again. A group that is open stays so, and that is asked of the
+    // group, as its event comes late. opened has those to open.
+    const update = (opened = []) => {
+      const open = new Set([...opened, ...Array.from(shown).filter(([, group]) => group.open).map(([about]) => about)]);
+      shown = new Map();
+      const groups = new Map([["", []]]);
+      for (const rule of rules()) groups.set(rule.about, [...(groups.get(rule.about) ?? []), rule]);
+      if (groups.size > 1 && groups.get("").length === 0) groups.delete("");
+      lists.replaceChildren(...Array.from(groups, ([about, all]) => {
+        const list = make("ul", "rules", ...all.map((rule) => make("li", "", make("code", "copy", rule.rule),
+          button(words.remove, row ? fill(words.removeHere, { rule: rule.rule, name }) : fill(words.removeOne, { name: rule.rule }), (event) => remove(rule, event)))));
+        list.setAttribute("role", "list");
+        if (about === "") return make("div", "", ...(groups.size > 1 ? [make("h3", "", words.own)] : []), ...(all.length ? [list] : row ? [] : [make("p", "quiet", words.nothing)])); // its summary tells it
+        const group = make("details", "", make("summary", "", fill(words.group, { about, count: all.length })), list);
+        group.open = open.has(about);
+        shown.set(about, group);
+        return group;
+      }));
+    };
+    const remove = (rule, event) => {
+      if (this.#working) return;
+      const all = Array.from(lists.querySelectorAll("button"));
+      const at = all.indexOf(event.currentTarget);
+      set(rules().filter((r) => r !== rule));
+      update();
+      // The keyboard goes to what has come in its place, if that can be seen.
+      const next = Array.from(lists.querySelectorAll("button"))[at];
+      (next?.checkVisibility?.() ?? next?.getClientRects().length ? next : field).focus({ preventScroll: event.detail > 0 }); // which is a mouse
+      this.#announce(fill(words.ruleRemoved, { rule: rule.rule }));
+      this.#changed();
+    };
+    const add = (found) => {
+      const fresh = found.filter((rule) => !names(rules()).includes(rule.rule));
+      const told = { rule: names(fresh.length ? fresh : found).join(", ") };
+      if (fresh.length === 0) {
+        this.#say(fill(words.ruleThere, told));
+        return;
+      }
+      set([...rules(), ...fresh]);
+      update(fresh.map((rule) => rule.about));
+      this.#announce(fill(words.ruleAdded, told));
+    };
+    const pick = async (kind) => {
+      const found = await this.#work(words.dialog, "pickRule", { kind, folders: folders() });
+      if (!found) return;
+      add(found);
+      this.#changed();
+    };
+    const field = make("input");
+    Object.assign(field, { type: "text", autocomplete: "off", spellcheck: false, ariaLabel: `${words.type}. ${where}` });
+    field.setAttribute("autocapitalize", "none");
+    field.oninput = () => this.#tell();
+    const help = make("p", "quiet lines", words.help);
+    help.id = `rule-help-${++this.#helps}`;
+    field.setAttribute("aria-describedby", help.id);
+    // typed adds what is in the field. It returns false if that is no rule.
+    const typed = async () => {
+      if (field.value.trim() === "") return true;
+      const found = await this.#work("", "checkRule", { rule: field.value, folders: folders() });
+      if (!found) {
+        field.focus();
+        return false;
+      }
+      field.value = "";
+      add(found);
+      this.#changed();
+      return true;
+    };
+    field.onkeydown = (event) => { if (event.key === "Enter" && !event.isComposing) typed(); };
+    update();
+    for (const old of this.#editors) if (row && old.row === row) this.#editors.delete(old);
+    this.#editors.add({ row, typed, used: () => field.value.trim() !== "" && !(row?.dataset.removed === "true") && (!row || row.isConnected) });
+    return make("div", "rules-editor", lists,
+      make("div", "controls", labelled(words.leaveFolder, () => pick("folder")), labelled(words.leaveFile, () => pick("file"))),
+      make("p", "type", words.type), make("div", "field", field, labelled(words.add, typed)), help);
+  }
+
+  #helps = 0;
+
+  // change is what the person has changed.
+  #change() {
+    const change = { add: [], remove: [], every: {}, exclude: difference(this.#was.rules, this.#rules), excludeIn: {},
+      cloudFiles: this.#cloud === this.#was.cloud ? null : this.#cloud === "on" };
+    for (const f of this.#folders) {
+      if (!f.was) change.add.push({ path: f.path, every: f.every, exclude: names(f.rules) });
+      else if (f.removed) change.remove.push(f.path);
+      else {
+        if (f.every !== f.was.every) change.every[f.path] = f.every;
+        const rules = difference(f.was.rules, f.rules);
+        if (!isSame(rules)) change.excludeIn[f.path] = rules;
+      }
+    }
+    return change;
+  }
+
+  #isChanged() {
+    if (!this.#was) return false;
+    const c = this.#change();
+    return c.add.length + c.remove.length + Object.keys(c.every).length + Object.keys(c.excludeIn).length > 0 || !isSame(c.exclude) || c.cloudFiles !== null ||
+      Array.from(this.#editors).some((e) => e.used());
+  }
+
+  async #back() {
+    if (this.#working) return;
+    if (this.#isChanged() && await this.#ask(words.leaveTitle, words.leaveText, [words.stay, words.leave]) !== 1) return;
+    this.#close();
+  }
+
+  async #save() {
+    if (this.#working || !this.#was) return;
+    this.#say("");
+    // What was typed and not added is meant too.
+    for (const editor of this.#editors) if (editor.used() && !await editor.typed()) return;
+    if (!this.#isChanged()) {
+      this.#close();
+      return;
+    }
+    // Without an answer, it is not known if this stops a backup.
+    const overview = await this.#work(words.saving, "overview", {});
+    if (!overview) return;
+    const running = overview.service === "running" && overview.folders.find((f) => f.progress);
+    let use = true;
+    if (running) {
+      const name = shortName(baseName(running.path, this.#system()));
+      const chosen = await this.#ask(words.busyTitle, fill(words.busyText, { name }), [words.busyNow, words.busyLater, words.cancel]);
+      if (chosen !== 0 && chosen !== 1) return;
+      use = chosen === 0;
+    }
+    const saved = await this.#work(use ? words.savingAndStarting : words.saving, "saveFolders", { change: this.#change(), version: this.#was.version, use }, (error) => {
+      if (!afterSaving.includes(error.code)) return false;
+      this.#close({ text: error.message, do: error.do, start: error.code === "not-started" });
+      return true;
+    });
+    if (saved) this.#close({ text: words[saved.state], do: words[`${saved.state}Do`] ?? "", start: saved.state === "waits", good: saved.state === "used" });
+  }
+
+  // work calls Go. It returns null if that failed, which failed can tell about.
+  async #work(text, name, args, failed) {
+    if (this.#working) return null;
+    const visit = this.#visit;
+    this.#say("");
+    this.#busy(text, true);
+    // What is changed while it is saved would be lost.
+    element("edit-body").inert = name === "saveFolders";
+    let result = null;
+    let error = null;
+    try {
+      result = await bridge.call(name, args);
+    } catch (wrong) {
+      error = wrong;
+    }
+    if (visit !== this.#visit) return null;
+    element("edit-body").inert = false;
+    this.#busy("");
+    if (error && !failed?.(error)) this.#fault(error, name === "saveFolders");
+    return error ? null : result;
+  }
+
+  #busy(text, working = text !== "") {
+    this.#working = working;
+    element("edit-work").textContent = text;
+    element("edit-work").hidden = text === "";
+    for (const id of ["edit-save", "edit-back"]) element(id).ariaDisabled = String(working);
+    if (text) this.#announce(text);
+  }
+
+  #fault(error, saving = false) {
+    const lost = error.code === "no-answer";
+    if (lost) this.#say(texts.noAnswer, saving ? words.unsure : texts.noAnswerShort);
+    else this.#say(error.message, error.do);
+    element("edit-again").hidden = !(error.code === "changed" || lost && saving);
+  }
+
+  #say(text, what = "") {
+    element("edit-answer-text").textContent = text;
+    element("edit-answer-do").textContent = what;
+    element("edit-answer").hidden = text === "";
+    element("edit-again").hidden = true;
+  }
+
+  // ask shows a question in front of the page, and returns the number of the button that was
+  // pressed, or -1 after Escape. The first one is the main one.
+  #ask(title, text, buttons) {
+    const dialog = element("ask");
+    element("ask-title").textContent = title;
+    element("ask-text").textContent = text;
+    return new Promise((done) => {
+      let chosen = -1;
+      element("ask-buttons").replaceChildren(...buttons.map((name, i) => button(name, name, () => {
+        chosen = i;
+        dialog.close();
+      }, i === 0 ? "main" : "")));
+      dialog.onclose = () => done(chosen);
+      dialog.showModal();
+      element("ask-buttons").firstChild.focus();
+    });
+  }
+
+  #close(told) {
+    this.#shown = false;
+    this.#visit++;
+    this.#busy("");
+    this.#was = null;
+    this.#editors.clear();
+    this.#tell();
+    element("edit").hidden = true;
+    element("edit-body").replaceChildren();
+    this.#leave(told);
+  }
+}

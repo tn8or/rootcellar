@@ -541,14 +541,58 @@ func TestWindowsStartAndStop(t *testing.T) {
 }
 
 func TestBuildVersion(t *testing.T) {
-	if got := buildVersion(filepath.Join(t.TempDir(), "none")); got != "" {
+	if got := BuildVersion(filepath.Join(t.TempDir(), "none")); got != "" {
 		t.Errorf("no file: %q", got)
 	}
 	program, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := buildVersion(program); strings.Contains(got, "devel") {
+	if got := BuildVersion(program); strings.Contains(got, "devel") {
 		t.Errorf("a test: %q", got)
+	}
+}
+
+// What an administrator reports is only for the one who asked with the same ID.
+func TestWindowsReport(t *testing.T) {
+	pc := newWindowsPC(t)
+	if text, err := pc.Reported("a"); err == nil {
+		t.Errorf("nothing was reported, but got %q", text)
+	}
+	if err := pc.Report("a", "no <room>\nhere"); err != nil {
+		t.Fatal(err)
+	}
+	pc.user = true // the person with the window
+	if text, err := pc.Reported("a"); err != nil || text != "no <room>\nhere" {
+		t.Errorf("%q, %v", text, err)
+	}
+	for _, id := range []string{"b", ""} {
+		if text, err := pc.Reported(id); err == nil {
+			t.Errorf("%q gets %q", id, text)
+		}
+	}
+	if err := pc.Report("a", "mine"); !errors.Is(err, ErrNotAdministrator) {
+		t.Errorf("a person can report: %v", err)
+	}
+	pc.user = false
+	pc.fails["folder"] = errors.New("others can change it")
+	if err := pc.Report("b", "x"); err == nil {
+		t.Error("it reports to a folder that is not safe")
+	}
+}
+
+func TestWindowsCopies(t *testing.T) {
+	pc := newWindowsPC(t)
+	if got, err := pc.Copies(pc.download); err != nil || got.This.Path != pc.download || got.Placed != nil {
+		t.Errorf("%+v, %v", got, err)
+	}
+	if _, err := pc.Install(t.Context(), Job{}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := pc.Copies(pc.download); err != nil || !slices.Equal(got.Placed, []Copy{{Path: pc.program()}}) {
+		t.Errorf("installed: %+v, %v", got, err)
+	}
+	if got, err := pc.Copies(pc.program()); err != nil || len(got.Placed) != 1 || !got.Placed[0].Same {
+		t.Errorf("from there: %+v, %v", got, err)
 	}
 }

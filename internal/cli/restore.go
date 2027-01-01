@@ -238,7 +238,7 @@ func restoreNote(err error, target string) string {
 			}
 			fmt.Fprintf(&b, "  %s\n", filepath.Join(target, filepath.FromSlash(item)))
 		}
-		if kind == restic.Damaged || kind == restic.Unknown { // it went on with the others
+		if failed.Ended && (kind == restic.Damaged || kind == restic.Unknown) { // it went on with the others
 			fmt.Fprintf(&b, "\nThe other files are in %s.", target)
 		} else {
 			fmt.Fprintf(&b, "\nOther files are in %s, but some may be missing or cut short.", target)

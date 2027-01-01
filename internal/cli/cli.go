@@ -60,9 +60,12 @@ type Program struct {
 	// it may use any. It is set together with ToolsDir.
 	Approved func() (datadir.Approval, error)
 
+	tool  string                               // the program rootcellar, if this is not it
 	after func(time.Duration) <-chan time.Time // time.After if nil; tests do not wait
 	// openAccessSettings is access.OpenSettings if nil; tests do not open anything.
 	openAccessSettings func(context.Context) error
+	// elevate is elevate.Run if nil.
+	elevate func(ctx context.Context, program string, args []string) (code int, err error)
 	// unshared is service.Unshared if nil.
 	unshared func(path, user string) (better string, unshared bool)
 	// checkTarget is datadir.CheckTarget if nil.
@@ -78,6 +81,7 @@ type options struct {
 	to            string
 	anyway        bool
 	files         bool
+	report        string // see installForApp
 }
 
 // errStopped says that ctx has ended, instead of what restic said about it.
@@ -132,7 +136,10 @@ var commands = []command{
 			"--files lists every file that could not be read.",
 		flags: func(f *flag.FlagSet, o *options) { f.BoolVar(&o.files, "files", false, "") },
 		run:   (*call).status},
-	{name: "install", help: "Run in the background, " + afterRestart + ".\nRun it again after an update.", run: (*call).install},
+	{name: "install", help: "Run in the background, " + afterRestart + ".\nRun it again after an update.",
+		// Not in the help, as only the app uses it.
+		flags: func(f *flag.FlagSet, o *options) { f.StringVar(&o.report, "report", "", "") },
+		run:   (*call).install},
 	{name: "uninstall", help: "Stop running in the background. The setup and the backups\nare kept.", run: (*call).uninstall},
 	{name: "start", help: "Start what runs in the background.", run: (*call).startJob},
 	{name: "stop", help: "Stop it, until the next restart or login.", run: (*call).stopJob},

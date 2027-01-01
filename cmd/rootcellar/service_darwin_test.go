@@ -165,6 +165,7 @@ func (i *installation) wantRunning() int {
 	if want := i.program(i.installed) + " run --data-dir " + string(i.data); err != nil || strings.TrimSpace(string(b)) != want {
 		i.fatalf("process %d is %q, %v, want %q", pid, b, err, want)
 	}
+	wantSameVersion(i.t, i.data, i.program(i.installed))
 	return pid
 }
 
@@ -219,6 +220,101 @@ func TestServiceInstall(t *testing.T) {
 		t.Errorf("%d snapshots after uninstall", n)
 	}
 	i.say(i.installed, 0, words("status"), `Start it with "rootcellar run"`)
+}
+
+// windowPID returns the process of the window of the installed app, or 0.
+func (i *installation) windowPID() int {
+	b, _ := exec.Command("/usr/bin/pgrep", "-f", "^"+regexp.QuoteMeta(i.program(i.installed)+"-app")).Output()
+	pid, _ := strconv.Atoi(strings.TrimSpace(string(b))) // 0 if there are two
+	return pid
+}
+
+// What macOS calls an app with and without an icon in the Dock. This one has it while its
+// window is open.
+const (
+	inDock  = "Foreground"
+	notDock = "UIElement"
+)
+
+// appType returns what macOS calls the app of a process, or "".
+func (i *installation) appType(pid int) string {
+	b, _ := exec.Command("/usr/bin/lsappinfo", "list").Output()
+	found := regexp.MustCompile(`\bpid = ` + strconv.Itoa(pid) + `\s+type="([^"]*)"`).FindSubmatch(b)
+	if found == nil {
+		return ""
+	}
+	return string(found[1])
+}
+
+// An update does not disturb the window that is open. When the window is hidden, the new app
+// takes over. Both are opened as a person does, while the job from the same app runs.
+func TestServiceInstallWhileOpen(t *testing.T) {
+	i := newInstallation(t)
+	i.install(i.app)
+	before := i.installedApp()
+	t.Cleanup(func() {
+		if pid := i.windowPID(); pid != 0 {
+			syscall.Kill(pid, syscall.SIGKILL)
+		}
+	})
+	open := func(args ...string) int {
+		t.Helper()
+		i.wantRunning()
+		if out, err := exec.Command("/usr/bin/open", append([]string{"-g", i.installed}, args...)...).CombinedOutput(); err != nil {
+			i.fatalf("open: %v\n%s", err, out)
+		}
+		i.waitUntil("the app opens", 20*time.Second, func() bool { return i.windowPID() != 0 })
+		return i.windowPID()
+	}
+
+	shown := open()
+	for begin := time.Now(); i.appType(shown) != inDock; time.Sleep(200 * time.Millisecond) {
+		if time.Since(begin) > 20*time.Second {
+			i.fatalf("the window is not shown: process %d of %d has the type %q", shown, i.windowPID(), i.appType(shown))
+		}
+	}
+	i.install(i.app)
+	if os.SameFile(before, i.installedApp()) {
+		t.Error("the app was not replaced")
+	}
+	i.wantRunning()
+	time.Sleep(15 * time.Second) // longer than the app takes to notice
+	if pid := i.windowPID(); pid != shown || i.appType(shown) != inDock {
+		i.fatalf("the open window did not stay: process %d became %d, with the type %q", shown, pid, i.appType(pid))
+	}
+	kill := func(pid int) {
+		t.Helper()
+		if err := syscall.Kill(pid, syscall.SIGKILL); err != nil {
+			t.Fatal(err)
+		}
+		i.waitUntil("the app ends", 10*time.Second, func() bool { return i.windowPID() == 0 })
+	}
+	kill(shown)
+
+	hidden := open("--args", "--hidden")
+	time.Sleep(8 * time.Second) // longer than it waits for its page
+	if kind := i.appType(hidden); kind != notDock {
+		t.Errorf("the window should be hidden, and the app has the type %q", kind)
+	}
+	i.install(i.app)
+	i.waitUntil("the new app takes over", 40*time.Second, func() bool {
+		pid := i.windowPID()
+		return pid != 0 && pid != hidden
+	})
+	renewed := i.windowPID()
+	time.Sleep(8 * time.Second)
+	if pid, kind := i.windowPID(), i.appType(renewed); pid != renewed || kind != notDock {
+		t.Errorf("the new app did not stay hidden: process %d became %d, with the type %q", renewed, pid, kind)
+	}
+	i.wantRunning()
+	kill(renewed)
+
+	result := filepath.Join(i.dir, "self-test.json")
+	out, err := exec.Command(i.program(i.installed)+"-app", "--self-test", result).CombinedOutput()
+	b, _ := os.ReadFile(result)
+	if want := `{"window":true,"tray":true,"bridge":true}`; err != nil || strings.TrimSpace(string(b)) != want {
+		t.Errorf("the new app: %v, %s\n%s", err, b, out)
+	}
 }
 
 func TestServiceControl(t *testing.T) {

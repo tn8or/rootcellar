@@ -11,6 +11,7 @@ import (
 // ruleGroup is some exclude rules with what the person who reads them should know.
 type ruleGroup struct {
 	about string // may have several lines
+	plain string // for someone who does not read rules, as an item of a list
 	rules []string
 }
 
@@ -20,12 +21,12 @@ type ruleGroup struct {
 // or cannot be read.
 var suggested = map[string][]ruleGroup{
 	"darwin": {
-		{"Files that macOS makes, and the trash.", []string{
+		{"Files that macOS makes, and the trash.", "The trash, logs, and files that macOS makes by itself", []string{
 			".DS_Store",
 			"~/.Trash",
 			"~/Library/Logs",
 		}},
-		{"Caches. Programs fill them again.", []string{
+		{"Caches. Programs fill them again.", plainCaches, []string{
 			"~/Library/Caches",
 			"~/Library/Containers/*/Data/Library/Caches",
 			"~/Library/Group Containers/*/Library/Caches",
@@ -34,22 +35,22 @@ var suggested = map[string][]ruleGroup{
 			"GPUCache",
 			"~/.cache",
 		}},
-		{"What tools for developers can fetch or make again.", slices.Concat(anyDeveloper, []string{
+		{"What tools for developers can fetch or make again.", plainDeveloper, slices.Concat(anyDeveloper, []string{
 			"~/.npm/_cacache",
 			"~/Library/Developer/Xcode/DerivedData",
 			"~/Library/Developer/Xcode/iOS DeviceSupport",
 		})},
-		{"Everything in Docker, also its volumes. Remove this if they hold data of yours.", []string{
+		{"Everything in Docker, also its volumes. Remove this if they hold data of yours.", plainDocker, []string{
 			"~/Library/Containers/com.docker.docker/Data/vms",
 		}},
 	},
 	"linux": {
-		{"The trash, and what the desktop makes again.", []string{
+		{"The trash, and what the desktop makes again.", "The trash, and what the desktop makes again", []string{
 			"~/.local/share/Trash",
 			"~/.local/share/gvfs-metadata",
 			"~/.xsession-errors*",
 		}},
-		{"Caches. Programs fill them again.", []string{
+		{"Caches. Programs fill them again.", plainCaches, []string{
 			"~/.cache",
 			"~/.var/app/*/cache",
 			"~/snap/*/*/.cache",
@@ -57,19 +58,19 @@ var suggested = map[string][]ruleGroup{
 			"Code Cache",
 			"GPUCache",
 		}},
-		{"What tools for developers can fetch or make again.", slices.Concat(anyDeveloper, []string{
+		{"What tools for developers can fetch or make again.", plainDeveloper, slices.Concat(anyDeveloper, []string{
 			"~/.npm/_cacache",
 			"~/.nuget/packages",
 			"~/.local/share/pnpm/store",
 			"~/go/pkg/mod",
 		})},
-		{"Everything in Docker and Podman without root, also their volumes. Remove this if they\nhold data of yours.", []string{
+		{"Everything in Docker and Podman without root, also their volumes. Remove this if they\nhold data of yours.", "Everything in Docker and Podman without root, also its data", []string{
 			"~/.local/share/docker",
 			"~/.local/share/containers/storage",
 		}},
 	},
 	"windows": {
-		{"Files that Windows makes, or always keeps locked.", []string{
+		{"Files that Windows makes, or always keeps locked.", "Temporary files, and files that Windows makes by itself or always keeps locked", []string{
 			"Thumbs.db",
 			"~/NTUSER.DAT*",
 			"~/ntuser.ini",
@@ -81,14 +82,14 @@ var suggested = map[string][]ruleGroup{
 			"~/AppData/Local/Microsoft/WindowsApps",
 			"~/AppData/Local/Microsoft/Windows/WebCacheLock.dat",
 		}},
-		{"Files that programs keep locked to mark that they run or synchronize. They are made again.", []string{
+		{"Files that programs keep locked to mark that they run or synchronize. They are made again.", "Files that programs only use to mark that they run", []string{
 			"~/AppData/**/LOCK",
 			"~/AppData/**/lockfile",
 			"~/AppData/Local/Docker/*.lock",
 			"~/AppData/**/Dropbox/instance*/sync/temp",
 			"~/OneDrive*/.849C9593-D756-4E56-8D6E-42412F2A707B",
 		}},
-		{"Caches. Programs fill them again.", []string{
+		{"Caches. Programs fill them again.", plainCaches, []string{
 			"~/AppData/Local/Microsoft/Windows/INetCache",
 			"~/AppData/Local/Microsoft/Windows/WebCache",
 			"~/AppData/Local/Packages/*/AC/INetCache",
@@ -111,18 +112,24 @@ var suggested = map[string][]ruleGroup{
 			"~/AppData/Local/*-updater",
 			"~/.cache",
 		}},
-		{"What tools for developers can fetch or make again.", slices.Concat(anyDeveloper, []string{
+		{"What tools for developers can fetch or make again.", plainDeveloper, slices.Concat(anyDeveloper, []string{
 			"~/AppData/Local/npm-cache",
 			"~/AppData/Local/pip/cache",
 			"~/AppData/Local/uv/cache",
 			"~/AppData/Local/ms-playwright",
 			"~/.nuget/packages",
 		})},
-		{"Everything in Docker, also its volumes. Remove this if they hold data of yours.\nLinux under WSL is not left out. Its files are in ~/AppData/Local/wsl or Packages.", []string{
+		{"Everything in Docker, also its volumes. Remove this if they hold data of yours.\nLinux under WSL is not left out. Its files are in ~/AppData/Local/wsl or Packages.", plainDocker, []string{
 			"~/AppData/Local/Docker/wsl",
 		}},
 	},
 }
+
+const (
+	plainCaches    = "Caches, which programs fill again"
+	plainDeveloper = "What tools for developers can fetch or make again, as in folders named node_modules"
+	plainDocker    = "Everything in Docker, also its data"
+)
 
 var anyDeveloper = []string{
 	"node_modules",
@@ -179,6 +186,47 @@ keep_awake: %v
 `, keep)
 }
 
+func groupsFor(system string) []ruleGroup {
+	if groups, ok := suggested[system]; ok {
+		return groups
+	}
+	return []ruleGroup{{"What can be fetched or made again.", "Caches, and what tools for developers can fetch or make again, as in folders named node_modules",
+		append([]string{"~/.cache"}, anyDeveloper...)}}
+}
+
+// PlainExcludes tells in plain words what rules from a configuration leave out, as far as
+// they are among the suggested ones for system. others has the rest of them, as they are.
+// home is what ~ means.
+func PlainExcludes(system, home string, rules []string) (plain, others []string) {
+	known := map[string]string{}
+	for _, g := range groupsFor(system) {
+		for _, rule := range g.rules {
+			known[ExpandHome(rule, home)] = g.plain
+		}
+	}
+	for _, rule := range rules {
+		switch text, ok := known[rule]; {
+		case !ok:
+			others = append(others, rule)
+		case !slices.Contains(plain, text):
+			plain = append(plain, text)
+		}
+	}
+	return plain, others
+}
+
+// AboutRule tells what a rule is for, in the words of the comment above it in a new
+// configuration, or "" if it is not among the suggested ones for system.
+func AboutRule(system, home, rule string) string {
+	rule = ExpandHome(rule, home)
+	for _, g := range groupsFor(system) {
+		if slices.ContainsFunc(g.rules, func(r string) bool { return ExpandHome(r, home) == rule }) {
+			return strings.ReplaceAll(g.about, "\n", " ")
+		}
+	}
+	return ""
+}
+
 // PhotosSetting returns the setting photos, as YAML with a comment, for a new configuration
 // on system, or "" if it has no Photos library.
 func PhotosSetting(system string) string {
@@ -201,13 +249,9 @@ photos:
 // SuggestedExcludes returns the setting exclude, as YAML with comments, for a new
 // configuration on system.
 func SuggestedExcludes(system string) string {
-	groups, ok := suggested[system]
-	if !ok {
-		groups = []ruleGroup{{"What can be fetched or made again.", append([]string{"~/.cache"}, anyDeveloper...)}}
-	}
 	var b strings.Builder
 	b.WriteString("# What to leave out in every folder. These are suggestions, so change them as you like.\n# ~ is your home folder, and a name without / counts everywhere.\n# Nothing else is left out, but the folder with Rootcellar's own files, as it holds\n# the keys.\nexclude:\n")
-	for _, g := range groups {
+	for _, g := range groupsFor(system) {
 		for line := range strings.SplitSeq(g.about, "\n") {
 			fmt.Fprintf(&b, "  # %s\n", line)
 		}

@@ -25,37 +25,77 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: go.mod
-      - name: Install restic
-        shell: bash
-        env:
-          VERSION: 0.19.1
-        run: |
-          case "$RUNNER_OS-$RUNNER_ARCH" in
-            Linux-X64) file="restic_${VERSION}_linux_amd64.bz2" sum=f415415624dcc452f2a02b8c33641791a8c6d6d3b65bbb3543fcf9a25151585c ;;
-            Linux-ARM64) file="restic_${VERSION}_linux_arm64.bz2" sum=a5f64aaab53d51e311fa3829124c5b703f2d14cf187d8640b6be3b2b49376465 ;;
-            macOS-ARM64) file="restic_${VERSION}_darwin_arm64.bz2" sum=7be0a144ccc377880f294204aa271d76e4b79554b42a751151d425ce6ebac143 ;;
-            Windows-X64) file="restic_${VERSION}_windows_amd64.zip" sum=da948ad707ed690426473aaba2046cd61f8f90f6f0e7dab6be0d5796531de67d ;;
-            *) echo "no restic checksum for $RUNNER_OS-$RUNNER_ARCH" >&2; exit 1 ;;
-          esac
-          mkdir "$RUNNER_TEMP/restic"
-          cd "$RUNNER_TEMP/restic"
-          curl -fsSL --retry 3 -O "https://github.com/restic/restic/releases/download/v$VERSION/$file"
-          # macOS has its own sha256sum, which cannot read checksums from stdin
-          if [[ $RUNNER_OS == macOS ]]; then check=(shasum -a 256 -c); else check=(sha256sum -c); fi
-          echo "$sum  $file" | "${check[@]}"
-          if [[ $file == *.zip ]]; then
-            /c/Windows/System32/tar.exe -xf "$file"  # Git Bash has no unzip, and its tar cannot read zip
-            mv "${file%.zip}.exe" restic.exe
-            bin=$(cygpath -w "$PWD/restic.exe")
-          else
-            bunzip2 "$file"
-            mv "${file%.bz2}" restic
-            chmod +x restic
-            bin="$PWD/restic"
-          fi
-          echo "RESTIC_BIN=$bin" >> "$GITHUB_ENV"
+      - uses: ./.github/actions/restic
       - run: go vet ./...
-      - run: go test ./...
+      # cmd/rootcellar takes up to 10 minutes, where Go would stop it.
+      - if: runner.os != 'Windows'
+        run: go test -timeout 20m ./...
+      # There it takes longer, and is in the job test-windows. This is PowerShell, as what a
+      # program makes that was started by Git Bash belongs to another owner.
+      - if: runner.os == 'Windows'
+        run: go test -timeout 20m (go list ./... | Where-Object { $_ -notlike '*/cmd/rootcellar' })
+      # It tells how close Windows came to refusing a file that is read all the time.
+      - if: runner.os == 'Windows'
+        run: go test -count=1 -v -run '^TestReadWhileItIsWritten$' ./internal/atomicfile
+      # What the desktop app has without a window. The rest is in the jobs desktop-app
+      # and mac-app, as it needs Windows or a Mac.
+      - run: go test ./internal/... ./ui
+        working-directory: desktop
+
+  # The tests of cmd/rootcellar on Windows, in as many parts as the matrix has.
+  test-windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+      - uses: ./.github/actions/restic
+      - shell: bash
+        run: .github/test-part.sh choose ./cmd/rootcellar ${{ matrix.part }} ${{ strategy.job-total }} "$RUNNER_TEMP/part"
+      # This is PowerShell, as for the other tests above.
+      - run: go test -count=1 -v -timeout 20m -run (Get-Content "$env:RUNNER_TEMP/part/chosen") ./cmd/rootcellar | Tee-Object -FilePath "$env:RUNNER_TEMP/log"
+      - shell: bash
+        run: .github/test-part.sh ran ${{ matrix.part }} "$RUNNER_TEMP/log" "$RUNNER_TEMP/part"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: windows-part-${{ matrix.part }}
+          path: ${{ runner.temp }}/part
+          if-no-files-found: error
+          retention-days: 1
+
+  # Fails if there is a test that none of the parts has run.
+  test-windows-all:
+    needs: test-windows
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: windows-part-*
+          path: parts
+          merge-multiple: true
+      - run: .github/test-part.sh check parts
+
+  # The page of the desktop app in a browser, with a bridge that is not Go.
+  page:
+    runs-on: ubuntu-latest
+    env:
+      PLAYWRIGHT_VERSION: 1.63.0
+      NODE_PATH: ${{ github.workspace }}/../page/node_modules
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Install Playwright and its Chromium
+        run: |
+          mkdir ../page
+          cd ../page
+          npm install --no-save --no-audit --no-fund "playwright@$PLAYWRIGHT_VERSION"
+          npx playwright install --with-deps --only-shell chromium
+      - run: node --test desktop/ui/test/*.test.cjs
 
   # Installs the service, which only this may do, as the test takes the name Rootcellar.
   windows-service:
@@ -72,6 +112,43 @@ jobs:
         run: |
           go build -trimpath -o "$RUNNER_TEMP/rootcellar.exe" ./cmd/rootcellar
           ROOTCELLAR_APP=$(cygpath -w "$RUNNER_TEMP/rootcellar.exe") go test -count=1 -v -timeout 20m -run '^TestService' ./cmd/rootcellar
+
+  # The window for Windows, and that it opens.
+  desktop-app:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: "**/go.sum"
+      - run: go vet -tags production ./...
+        working-directory: desktop
+      - name: Build
+        run: packaging/windows/build.sh "0.1.$GITHUB_RUN_NUMBER" "$RUNNER_TEMP/app"
+      - name: Check that it knows its commit
+        run: |
+          go version -m "$RUNNER_TEMP/app/rootcellar-app-windows-amd64.exe" > "$RUNNER_TEMP/about.txt"
+          grep -F "vcs.revision=$(git rev-parse HEAD)" "$RUNNER_TEMP/about.txt"
+          grep -F vcs.modified=false "$RUNNER_TEMP/about.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          path: ${{ runner.temp }}/app/rootcellar-app-windows-amd64.exe
+          archive: false
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          path: ${{ runner.temp }}/app/THIRD-PARTY-NOTICES.txt
+          archive: false
+          if-no-files-found: error
+      - name: Open the window
+        working-directory: desktop
+        run: ROOTCELLAR_WINDOW=$(cygpath -w "$RUNNER_TEMP/app/rootcellar-app-windows-amd64.exe") go test -count=1 -v -tags production -run '^TestWindow' .
 
   # Program files to download from every run. They are not signed.
   build:
@@ -147,6 +224,9 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: go.mod
+          cache-dependency-path: "**/go.sum"
+      - run: go vet -tags production ./...
+        working-directory: desktop
       - name: Build
         run: packaging/macos/build.sh "0.1.$GITHUB_RUN_NUMBER" - "$RUNNER_TEMP/app"
       - name: Check the signature, and that the program starts and knows its commit
@@ -156,6 +236,20 @@ jobs:
           version=$("$app/Contents/MacOS/rootcellar" version)
           echo "$version"
           [[ $version == *"$(git rev-parse --short=12 HEAD)"* && $version != *dirty* ]]
+          for program in rootcellar rootcellar-app; do
+            lipo "$app/Contents/MacOS/$program" -verify_arch arm64 x86_64
+            ls -l "$app/Contents/MacOS/$program"
+          done
+          go version -m "$app/Contents/MacOS/rootcellar-app" > "$RUNNER_TEMP/about.txt"
+          grep -F "vcs.revision=$(git rev-parse HEAD)" "$RUNNER_TEMP/about.txt"
+          grep -F vcs.modified=false "$RUNNER_TEMP/about.txt"
+          cmp desktop/internal/notices/THIRD-PARTY-NOTICES.txt "$app/Contents/Resources/THIRD-PARTY-NOTICES.txt"
+          # Both kinds need the macOS that Info.plist says.
+          oldest=$(plutil -extract LSMinimumSystemVersion raw "$app/Contents/Info.plist")
+          [[ $(vtool -show-build "$app/Contents/MacOS/rootcellar-app" | grep -cE "^ *minos ${oldest}(\.0)?$") == 2 ]]
+      - name: Open the window
+        working-directory: desktop
+        run: ROOTCELLAR_WINDOW=$RUNNER_TEMP/app/Rootcellar.app/Contents/MacOS/rootcellar-app go test -count=1 -v -tags production -run '^TestWindow' .
       - name: Ask the program for photos about the space, which needs no access
         run: |
           photos=$RUNNER_TEMP/app/Rootcellar.app/Contents/MacOS/rootcellar-photos
@@ -225,7 +319,7 @@ jobs:
   # Puts the newest tested version of main on the pre-release "dev", where the
   # links stay the same.
   publish:
-    needs: [test, build, linux-service]
+    needs: [test, test-windows-all, build, desktop-app, linux-service]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
@@ -241,7 +335,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           ls -l dist
-          files=(dist/rootcellar-windows-amd64.exe dist/rootcellar-darwin-arm64 dist/rootcellar-darwin-amd64
+          files=(dist/rootcellar-app-windows-amd64.exe dist/rootcellar-windows-amd64.exe dist/THIRD-PARTY-NOTICES.txt dist/rootcellar-darwin-arm64 dist/rootcellar-darwin-amd64
             dist/rootcellar-linux-amd64 dist/rootcellar-linux-arm64 dist/rootcellar-linux-amd64.deb dist/rootcellar-linux-arm64.deb)
           cat > notes.md <<END
           The newest version from main, for testing. It is replaced on every change, and it is not yet for real data.

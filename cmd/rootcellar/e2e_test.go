@@ -13,6 +13,7 @@ import (
 	mathrand "math/rand/v2"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -27,6 +28,7 @@ import (
 	"github.com/tn8or/rootcellar/internal/cli"
 	"github.com/tn8or/rootcellar/internal/config"
 	"github.com/tn8or/rootcellar/internal/datadir"
+	"github.com/tn8or/rootcellar/internal/photos"
 	"github.com/tn8or/rootcellar/internal/restic"
 	"github.com/tn8or/rootcellar/internal/secrets"
 	"github.com/tn8or/rootcellar/internal/service"
@@ -51,7 +53,42 @@ var acts = map[string]func(args []string) int{}
 // only one at a time, and that takes many seconds.
 var canSnapshot = restic.CanSnapshot
 
+// slowName is that of a copy of the test binary that acts as a restic that restores slowly,
+// so that a test can be sure to see it at work. realEnv names the real one.
+const (
+	slowName = "slow-restic"
+	realEnv  = "ROOTCELLAR_TEST_RESTIC"
+)
+
+// runSlowly is the real restic with a limit of 1 MiB a second when it restores. Its data files
+// are small, as it reads those that it has begun to the end before it stops. It passes on an
+// interrupt. On Windows, that goes to both by itself.
+func runSlowly() int {
+	interrupted := make(chan os.Signal, 1)
+	signal.Notify(interrupted, os.Interrupt)
+	args := append([]string{"--pack-size=4"}, os.Args[1:]...)
+	if slices.Contains(args, "restore") && !slices.Contains(args, "--dry-run") {
+		args = append([]string{"--limit-download=1024"}, args...)
+	}
+	cmd := exec.Command(os.Getenv(realEnv), args...)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	if err := cmd.Start(); err != nil {
+		return 1
+	}
+	go func() {
+		for s := range interrupted {
+			cmd.Process.Signal(s)
+		}
+	}()
+	cmd.Wait()
+	return cmd.ProcessState.ExitCode()
+}
+
 func TestMain(m *testing.M) {
+	if strings.HasPrefix(filepath.Base(os.Args[0]), slowName) {
+		os.Exit(runSlowly())
+	}
+	os.Setenv(realEnv, os.Getenv("RESTIC_BIN"))
 	restic.CanSnapshot = func() bool { return false }
 	if len(os.Args) > 1 && os.Args[1] == sshconf.LinkCommand {
 		os.Exit(start(newProgram(), os.Args[1:]))
@@ -110,6 +147,7 @@ type world struct {
 	secrets files
 	mail    alert.Mailer
 	restic  func(context.Context, string) (string, error)
+	photos  func(context.Context, string) (photos.Source, error) // nil where there is no Photos library
 
 	code    string   // the newest recovery code that was shown
 	answers []string // given before those that follow from the question
@@ -223,7 +261,7 @@ func (t *terminal) Read(b []byte) (int, error) {
 func (w *world) run(ctx context.Context, args ...string) (code int, output string) {
 	screen := &terminal{w: w}
 	p := cli.Program{In: screen, Out: screen, Err: screen, Version: "test",
-		Secrets: func(string, bool) secrets.Store { return w.secrets }, Restic: w.restic,
+		Secrets: func(string, bool) secrets.Store { return w.secrets }, Restic: w.restic, Photos: w.photos,
 		Mail:    func(config.Alert, func() (string, error)) alert.Mailer { return w.mail },
 		Service: service.None{}}
 	code = p.Main(ctx, append([]string{"--data-dir", string(w.data)}, args...))

@@ -33,6 +33,13 @@ type Manager interface {
 	Start(ctx context.Context) error
 	Stop(ctx context.Context) error // returns when it has stopped; no error if it did not run
 	Query() (Status, error)
+	// Copies finds the apps or programs that Install would use and replace. program is the one
+	// to install on Windows; on a Mac, it is the app that runs. It changes nothing.
+	Copies(program string) (Copies, error)
+	// Report keeps a text about an install for the person who has started it with id, and who
+	// may not be the one that runs it. Reported returns it. Only Windows needs them.
+	Report(id, text string) error
+	Reported(id string) (text string, err error)
 }
 
 // Status is how the job is. The rest is only known if it is installed.
@@ -43,6 +50,33 @@ type Status struct {
 	App                string // the app, or program on Linux, that uninstall leaves in place; "" if there is none
 	Folder             string // the folder with the program that uninstall removes; "" if there is none
 	Lingers            bool   // the jobs of this user also run when they are not logged in; only on Linux
+}
+
+// Copies are the apps of Rootcellar on a Mac, or the programs on Windows.
+type Copies struct {
+	This   Copy
+	Placed []Copy // where Install puts them, first the one that it tries to replace first
+}
+
+// Copy is one of them.
+type Copy struct {
+	Path    string
+	Version string // as in Installed
+	Same    bool   // it is This, and so it is not replaced
+}
+
+// Newer returns the newest copy that is newer than This, if an install would put This in
+// its place or beside it.
+func (c Copies) Newer() (newest Copy, found bool) {
+	for _, p := range c.Placed {
+		if p.Same {
+			return Copy{}, false
+		}
+		if Newer(p.Version, c.This.Version) && (!found || Newer(p.Version, newest.Version)) {
+			newest, found = p, true
+		}
+	}
+	return newest, found
 }
 
 // Installed is what Install has put in place.

@@ -1519,3 +1519,59 @@ func TestBackupProgress(t *testing.T) {
 		t.Errorf("got %+v, want %+v", got, want)
 	}
 }
+
+// What LeavesOutAll says is what restic does.
+func TestLeavesOutAll(t *testing.T) {
+	t.Parallel()
+	r := newRepo(t)
+	folder := filepath.Join(t.TempDir(), "a folder", "docs")
+	write(t, folder, "x/file.txt")
+	up := filepath.Dir(folder)
+	for rule, want := range map[string]bool{
+		"docs": true, "d*s": true, "a folder": true, "*": true, "**": true, folder: true, up: true, up + "/*": true, up + "/**/docs": true,
+		"**/docs": true, "a folder/docs": true, up + "/": true,
+		folder + "/*": true, folder + "/**": true, "docs/*": true,
+		"doc": false, "x": false, "*.txt": false, ".*": false, up + "/other": false, "docs/x": false, "other/docs": false, "/docs": false, "": false,
+		folder + "/x/**": false,
+	} {
+		if got := LeavesOutAll(rule, folder); got != want {
+			t.Errorf("%q: %v", rule, got)
+		}
+		if !slices.Contains([]string{"a folder/docs", up + "/**/docs", "/docs"}, rule) {
+			continue // as each takes restic a while
+		}
+		_, err := r.Backup(t.Context(), folder, []string{rule})
+		// It also fails if rules leave out each file by itself, which depends on what there is.
+		if refused := KindOf(err) == SourceExcluded; want && !refused || err != nil && !refused {
+			t.Errorf("%q: restic says %v", rule, err)
+		}
+	}
+}
+
+// A folder that is no longer backed up has no newer backups, and the rules count from the
+// newest. So its backups never get too old, as the window says.
+func TestForgetKeepsAFolderThatWasRemoved(t *testing.T) {
+	t.Parallel()
+	r := newRepo(t)
+	gone, still := t.TempDir(), t.TempDir()
+	at := func(year, month int) time.Time {
+		return time.Date(year, time.Month(month), 10, 12, 0, 0, 0, time.Local)
+	}
+	for month := 1; month <= 3; month++ {
+		backupAt(t, r, gone, at(2020, month))
+	}
+	for month := 8; month <= 12; month++ {
+		backupAt(t, r, still, at(2026, month))
+	}
+	for range 2 {
+		if err := r.Forget(t.Context(), 30, 0); err != nil {
+			t.Fatal(err)
+		}
+		if got := snapshots(t, r, gone); len(got) != 3 {
+			t.Errorf("%d backups of the removed folder are left", len(got))
+		}
+		if got := snapshots(t, r, still); len(got) != 3 {
+			t.Errorf("%d backups of the other folder are left", len(got))
+		}
+	}
+}

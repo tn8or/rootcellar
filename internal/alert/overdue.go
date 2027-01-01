@@ -148,11 +148,11 @@ func (a *Alerter) told(late job, reason string, now time.Time) bool {
 }
 
 // overdueTitle returns the title for the keys of some jobs. Folders matter most.
-func overdueTitle(keys []string) string {
+func (a *Alerter) overdueTitle(keys []string) string {
 	folders := slices.DeleteFunc(slices.Clone(keys), func(key string) bool { return folderOf(key) == "" })
 	switch {
 	case len(folders) == 1:
-		return "the folder " + quote(folderOf(folders[0])) + " has not been backed up for too long"
+		return a.folder(folderOf(folders[0])) + " has not been backed up for too long"
 	case len(folders) > 1:
 		return fmt.Sprintf("%d folders have not been backed up for too long", len(folders))
 	case len(keys) == 1:
@@ -180,7 +180,7 @@ func (a *Alerter) overdueNotice(reason string, jobs []job, now time.Time) notice
 		name := upkeep[strings.TrimPrefix(j.key, overdueProblem)].work
 		path := folderOf(j.key)
 		if path != "" {
-			name = "the backup of the folder " + quote(path)
+			name = "the backup of " + a.folder(path)
 		}
 		fmt.Fprintf(&list, "%s:\n  Last success: %s\n", sentence(name), dateOrNone(j.lastSuccess, now))
 		if j.lastSuccess.IsZero() {
@@ -204,7 +204,7 @@ func (a *Alerter) overdueNotice(reason string, jobs []job, now time.Time) notice
 	if message == "" {
 		message = "none"
 	}
-	title := overdueTitle(keys)
+	title := a.overdueTitle(keys)
 	return notice{
 		problem: reason, order: orderOther, title: title,
 		text: fmt.Sprintf("%s.\n\n%s\nWhat happened: %s\n\nWhat to do: %s\n\nTechnical message:\n%s\n",

@@ -8,6 +8,8 @@ Rootcellar takes encrypted backups of chosen folders on macOS, Windows and Linux
 
 **On Linux,** there is only the command line and the background job. The desktop app comes later.
 
+**The first setup** is made with the command line, or with a file that somebody has prepared. The app opens such a file. It cannot make a setup from nothing yet.
+
 **Not in version 1:** mobile, central control of several machines, restore of a whole operating system, and readable files directly on the target.
 
 ## Structure
@@ -18,11 +20,14 @@ A Go service runs everything and calls restic.
 | --- | --- | --- | --- |
 | Background service | Schedule, backup, cleanup, mail | LaunchAgent for the user, with Full Disk Access if the person gives it | Windows service with administrator rights, so VSS can read open files |
 | Tray icon | Shows status, opens the window | Menu bar | Taskbar |
-| App window (Wails) | Folders, excludes, history, restore | System WebKit | System WebView2 |
+| App window (Wails) | How the backups are, folders, excludes, old backups, restore, and the first start with a prepared file | System WebKit | System WebView2 |
 | Secrets | Repository key, mail password | Keychain | Encrypted for the service |
-| restic | The backup itself | Pinned version, bundled | Pinned version, bundled |
+| restic | The backup itself | Pinned version, which the first setup downloads and checks | The same |
 
-- The app talks to the service over a local socket on macOS and a named pipe on Windows. There is no web server or open port, and only the user has access.
+- **Changed: how the app talks to the service.** Through the files in the data folder, as the commands do, and not through a socket or a named pipe: the service writes its state, its progress and a lock, and reads the configuration and the requests for a backup. That works between a person and the service on Windows too, needs nothing new that is open, and the app and `rootcellar status` cannot disagree. Who can use the data folder can use the app. There is no web server or open port. The app starts and stops the service through the system, as the commands do.
+- **The app has no backup logic.** The command and the window use the same code, `cli.App` in `internal/cli`.
+- **The bundle on a Mac:** `Rootcellar.app` has the window, `rootcellar-app`, and the command, `rootcellar`, which launchd runs. Both are signed as `dk.rootcellar.app`, so macOS gives Full Disk Access once, to the app. `rootcellar-photos` in it reads the Photos library.
+- **On Windows** the window and the command are two programs that are kept in one folder, until there is an installer. The window starts the command as an administrator to install the service, and has no such rights itself.
 - Closing the window does not stop backups.
 - Each machine has its own sub-account and its own repository. A compromised machine cannot touch the others' backups, but identical files on two machines take up space twice.
 - The server's host key is approved during setup and then pinned.
@@ -70,7 +75,8 @@ folders:
 alert: { no_success_for: 3d, mail_to: me@example.com, smtp_host: mail.example.com }
 ```
 
-- **Excludes:** global and local rules are added together. The UI shows what a rule leaves out before it is saved. A rule cannot start with `!`, and one that leaves out everything in a folder makes its backup fail. An invalid pattern or an unknown setting is refused when the config is read, with its name.
+- **Excludes:** global and local rules are added together. A rule cannot start with `!`, and one that leaves out everything in a folder makes its backup fail. An invalid pattern or an unknown setting is refused when the config is read, with its name.
+- **Not built yet:** the app shows what a rule leaves out before it is saved (ROOT-39). Until then, it only refuses a rule that leaves out a whole folder.
 - **Threads:** `threads`, 4 by default, is how many files restic reads and processor cores it uses at a time. There is no upper limit, and restic has none either, but each takes memory: see [restic-behaviour.md](restic-behaviour.md).
 - **Connections:** `connections`, 4 by default, is how many SSH connections the transfers are spread over. It is about the server and the line, where `threads` is about this computer. One connection has a fixed amount of data under way, so a long delay limits it, and several do not share that limit. There is no upper limit, as only the server knows what is too many. If it gives fewer, those are used. Hetzner says "up to 10 simultaneous connections per Storage Box account", and not whether each sub-account has its own. Where computers share a limit, one that takes all connections keeps the others out until its restic ends. They see that as a lost connection and try again, at most 15 minutes later.
 - **Our own SSH client:** restic starts Rootcellar itself (`sftp-link`, which no person needs) in place of `ssh`, as the `ssh` of Windows is slow; see [restic-behaviour.md](restic-behaviour.md). It speaks SFTP with restic and gives each file to the connection with the fewest open files. It opens one connection at first, another when all have a file open, and closes them when restic ends. If one is lost, or cannot be opened, the others go on, restic sends again what failed, and a new one may be tried after 5 minutes. When the last one is lost, restic stops, and the engine tries again as after any lost connection. It writes how much goes over the network, and over how many connections, to `traffic.json` for `status`, and `ssh.log` tells why there were fewer than allowed.
@@ -82,6 +88,7 @@ alert: { no_success_for: 3d, mail_to: me@example.com, smtp_host: mail.example.co
 - **Deleted files:** can be restored for at least 90 days after the last backup that held them. A file created and deleted between two runs is never backed up.
 - **Missed runs:** are caught up when the machine is awake and online.
 - **Cleanup:** old snapshots are removed daily. Space is freed weekly, followed by a check that reads a random 5 percent of the data.
+- **A folder that is removed from the configuration** gets no new backups, and those it has are kept. The retention counts from the newest backup of each folder, so they never get too old: what is within it then stays until somebody deletes it.
 - **Unfinished backups:** freeing space would also remove what a backup that was cut off has uploaded. So it waits while a folder has never been backed up, or its latest attempt did not succeed, but at most 30 days after the last time, or after the first successful backup if there was none. It does not wait when the target is full. The wait gives no mail about cleanup.
 - **Going on after a backup that was cut off:** restic can only reuse what is in an index, which it saves about every 10 minutes. So before the next backup, the engine lets restic index what was sent (`repair index`). A laptop that is only online for minutes at a time then still gets through a large first backup. Only the files on their way at that moment, normally at most 16 MB each, are sent again. If the indexing fails, the backup runs anyway, unless there is no connection. If it finds that files are gone or damaged, that is reported as damage.
 - **Staying awake:** while restic works, and for about half an hour after a backup was cut off, the computer does not go to sleep by itself if it is plugged in. The screen can still turn off, and a person can still put the computer to sleep or close the lid. On battery nothing is changed. Windows shows it in `powercfg /requests` and macOS in `pmset -g assertions`. `keep_awake: false` turns it off, and the setting is in every new configuration. It does nothing on Linux yet.
@@ -117,6 +124,7 @@ No backup runs until the recovery code has been made and confirmed.
 - **Without the app:** the code works directly in restic.
 - **Lost code:** while the machine works, the app can make a new code. The old one works until the user has entered the new one, and is then revoked. If both machine and code are gone, the data is lost.
 - **Everyday restore:** needs no code. Files go to a new folder by default, so nothing is overwritten.
+- **In the window:** the person chooses a folder, a time and the files. The times are those when each backup began, as changes after that may be missing. [The desktop app](desktop.md) has more.
 - **Trial:** every month the app restores a random file and verifies its content.
 
 ## Preparing a computer for someone else
@@ -192,4 +200,5 @@ Mail goes through ordinary SMTP with a separate account. If it cannot be sent, o
 - [ ] Does macOS ask for access to Photos when the background service wants it, and does the answer survive an update?
 - [x] Does the job on Linux start with the computer when nobody is logged in, and does a shutdown during a backup leave a lock at the target? It starts, and there is no lock left. Tested in containers with systemd, on Ubuntu 22.04 and 24.04.
 - [ ] The same on a real Linux machine, over SFTP.
-- [ ] Is Wails 3 stable enough for tray icon, window and notifications on both systems?
+- [x] Is Wails 3 stable enough for the tray icon and the window on both systems? CI opens both on each change. What had to be worked around is in [The desktop app](desktop.md).
+- [ ] Do notifications, the tray icon and a screen reader work as they should for a person, on a real Mac and a real Windows computer?

@@ -276,6 +276,7 @@ func (i *installation) install(program string) string {
 func (i *installation) wantRunning() {
 	i.t.Helper()
 	i.say(i.program, 0, words("status"), "Rootcellar runs in the background.")
+	wantSameVersion(i.t, i.data, i.program)
 }
 
 // The service makes a backup from a shadow copy that nobody asked for, and does what the

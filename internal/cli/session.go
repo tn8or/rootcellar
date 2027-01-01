@@ -10,7 +10,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"strconv"
+	"sync/atomic"
 	"time"
 
 	"github.com/tn8or/rootcellar/internal/access"
@@ -208,7 +208,7 @@ func (s *session) prepare() (err error) {
 		if err := s.ssh.Check(t); err != nil {
 			return err
 		}
-		program, err := os.Executable()
+		program, err := s.ownProgram()
 		if err != nil {
 			return err
 		}
@@ -261,16 +261,25 @@ func (s *session) open() (*restic.Repo, error) {
 // work without the state, as that must not keep anybody from the backups, but then
 // repo.Machine is "".
 func (c *call) openToRead() (repo *restic.Repo, done func(), err error) {
-	s, err := c.loadConfig()
+	_, repo, done, err = c.reader()
+	return repo, done, err
+}
+
+// readers counts the readers of this program, as the app can have more than one at a time.
+var readers atomic.Int64
+
+// reader is openToRead, and also returns the session.
+func (c *call) reader() (s *session, repo *restic.Repo, done func(), err error) {
+	s, err = c.loadConfig()
 	if err != nil {
-		return nil, func() {}, err
+		return nil, nil, func() {}, err
 	}
 	if st, err := state.Load(c.dir.State()); err == nil && st.RecoveryConfirmed { // or it is a new one
 		s.state = st
 	}
-	s.ssh.Tag, s.ssh.Traffic = strconv.Itoa(os.Getpid()), ""
+	s.ssh.Tag, s.ssh.Traffic = fmt.Sprintf("%d-%d", os.Getpid(), readers.Add(1)), ""
 	repo, err = s.open()
-	return repo, s.ssh.RemoveTagged, err
+	return s, repo, s.ssh.RemoveTagged, err
 }
 
 // reading calls read, which only reads from repo. If a cleanup has locked it, which
@@ -288,16 +297,33 @@ func (c *call) reading(repo *restic.Repo, read func() error) error {
 // noMail is what the user should know if no mail can be sent as things are set up, or "".
 func (s *session) noMail() string {
 	if s.cfg.Alert.MailTo != "" { // there is a server too, or the configuration is refused
-		if s.cfg.Alert.SMTPUser == "" {
-			return ""
-		}
-		password, err := s.secrets.Get(secrets.SMTPPassword)
-		switch {
+		switch err := s.checkMailPassword(); {
 		case err != nil && !errors.Is(err, secrets.ErrNotFound):
 			return fmt.Sprintf("The password for the mail server cannot be read, so nobody will be told when a backup fails: %v", err)
-		case password == "":
+		case err != nil:
 			return `The password for the mail server is not stored, so no mail can be sent and nobody will be told when a backup fails. To store it, run: ` + s.command("setup --mail-password")
 		}
+		return ""
+	}
+	return s.noMailSetUp()
+}
+
+// checkMailPassword tells why there is no password for the mail server, if one is needed:
+// secrets.ErrNotFound if none is stored.
+func (s *session) checkMailPassword() error {
+	if s.cfg.Alert.MailTo == "" || s.cfg.Alert.SMTPUser == "" {
+		return nil
+	}
+	password, err := s.secrets.Get(secrets.SMTPPassword)
+	if err == nil && password == "" {
+		err = secrets.ErrNotFound
+	}
+	return err
+}
+
+// noMailSetUp is the part of noMail that reads no password.
+func (s *session) noMailSetUp() string {
+	if s.cfg.Alert.MailTo != "" {
 		return ""
 	}
 	return fmt.Sprintf("No mail is set up, so nobody will be told when a backup fails. For that, add alert.mail_to and alert.smtp_host to %s.", s.dir.Config())
@@ -322,7 +348,7 @@ func hostName() string {
 }
 
 func (s *session) alerter() *alert.Alerter {
-	return &alert.Alerter{MacJob: onMac && s.Hosted, ReadsOpenFiles: restic.CanSnapshot(), CloudFiles: s.cfg.CloudFiles, State: s.state, Cfg: s.cfg.Alert, Folders: s.cfg.Folders, Mail: s.mailer(), Now: time.Now, Host: hostName()}
+	return &alert.Alerter{Photos: s.photosFolder(), MacJob: onMac && s.Hosted, ReadsOpenFiles: restic.CanSnapshot(), CloudFiles: s.cfg.CloudFiles, State: s.state, Cfg: s.cfg.Alert, Folders: s.cfg.Folders, Mail: s.mailer(), Now: time.Now, Host: hostName()}
 }
 
 // engine returns an engine that also sends the mails.

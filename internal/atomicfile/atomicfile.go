@@ -43,7 +43,7 @@ func Write(path string, data []byte, restrict func(path string) error) (err erro
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	if err := os.Rename(tmp.Name(), path); err != nil {
+	if err := replace(tmp.Name(), path); err != nil {
 		return err
 	}
 	// Makes the rename itself survive a power cut. Windows and some file systems
@@ -54,3 +54,21 @@ func Write(path string, data []byte, restrict func(path string) error) (err erro
 	}
 	return nil
 }
+
+// Replace is Write for a file of the person, which must be there. It keeps who can read and
+// change it, and if path is a link, it replaces the file that it leads to. Outside Windows, only
+// the mode is kept: the file gets the owner who replaces it, and no access list that somebody has
+// set on it.
+func Replace(path string, data []byte) error {
+	info, err := os.Lstat(path)
+	if err == nil && info.Mode()&os.ModeSymlink != 0 {
+		path, err = filepath.EvalSymlinks(path)
+	}
+	if err != nil {
+		return err
+	}
+	return Write(path, data, func(tmp string) error { return copyRights(path, tmp) })
+}
+
+// Read reads a file that Write may replace at the same time.
+func Read(path string) ([]byte, error) { return read(path) }

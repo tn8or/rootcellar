@@ -18,6 +18,7 @@ import (
 	"github.com/tn8or/rootcellar/internal/alert"
 	"github.com/tn8or/rootcellar/internal/atomicfile"
 	"github.com/tn8or/rootcellar/internal/config"
+	"github.com/tn8or/rootcellar/internal/datadir"
 	"github.com/tn8or/rootcellar/internal/engine"
 	"github.com/tn8or/rootcellar/internal/paths"
 	"github.com/tn8or/rootcellar/internal/restic"
@@ -219,6 +220,8 @@ as both can still open the backups.
 // keysInKeychain tells whether the secrets are outside the data folder.
 func (c *call) keysInKeychain() bool { return runtime.GOOS == "darwin" && c.dataDir == "" }
 
+var errOtherSetup = errors.New("this computer already has a setup, which is not replaced")
+
 const unchanged = "Nothing was changed on this computer."
 
 // importSetup puts the setup from a file in place.
@@ -231,38 +234,19 @@ func (c *call) importSetup() error {
 	if err != nil {
 		return err
 	}
-	s, text, err := c.fit(b)
-	if err != nil {
-		return notedError{fmt.Errorf("the setup in the file cannot be used: %w", err), unchanged + " Ask the person who made the file for help."}
-	}
-	if err := c.dir.Create(); err != nil {
-		return err
-	}
-	lock, err := c.lock("import")
+	i, err := c.startImport(b)
 	if err != nil {
 		return err
 	}
-	defer lock.Unlock()
-	finished, edited, err := s.compare(b, text)
-	if err != nil {
-		return err
-	}
-	if !finished { // or it is from a version that did not save it, and install asks
-		if err := c.saveHome(); err != nil {
-			return err
-		}
-	}
-
+	defer i.lock.Unlock()
 	c.say("Putting the setup in place, and checking that the backups can be opened. This can take\na few minutes the first time.")
-	mailBefore, err := s.putInPlace(b, text, finished)
-	if err != nil {
-		return notedError{fmt.Errorf("the setup is not fully in place: %w", err), "When that is solved, import the same file again to go on."}
+	others, err := i.finish()
+	unproven := unprovenError{}
+	if err != nil && !errors.As(err, &unproven) {
+		return err
 	}
-	others, err := s.prove(b.RepositoryID)
-	if errors.Is(err, errOldFile) {
-		return s.takeBack(b, mailBefore, edited, err)
-	}
-	s.sayImported(b.System != runtime.GOOS && !edited)
+	s := i.s
+	s.sayImported(i.converted())
 	if err != nil {
 		note := "No backups are made yet."
 		if hasBackedUp(s.state) {
@@ -271,7 +255,7 @@ func (c *call) importSetup() error {
 		if advice := alert.Advice(err); advice != "" {
 			note += "\n\nWhat to do: " + advice
 		}
-		return notedError{fmt.Errorf("the setup is in place, but not finished, as it was not shown to work: %w", err),
+		return notedError{fmt.Errorf("the setup is in place, but not finished, as it was not shown to work: %w", unproven.error),
 			note + "\n\nWhen that is done, import the same file again. That finishes the setup.\nKeep the file until then."}
 	}
 	c.say("\nIt works: this computer can open the backups. Delete the file\n\n  %s\n\nas it is no longer needed.\n", path)
@@ -284,22 +268,72 @@ func (c *call) importSetup() error {
 	return nil
 }
 
+// importing is an import on its way, for the command and the window.
+type importing struct {
+	b    transfer.Bundle
+	s    *session
+	text string        // of the configuration, for this computer
+	lock *datadir.Lock // which the caller unlocks
+
+	finished, edited bool // from compare
+}
+
+// converted tells whether the configuration was made for this system from that of another.
+func (i *importing) converted() bool { return i.b.System != runtime.GOOS && !i.edited }
+
+// startImport finds out if the setup in b can be put in place here. It changes nothing but
+// the data folder itself, and the home folder in it. It takes the lock, if there is no error.
+func (c *call) startImport(b transfer.Bundle) (*importing, error) {
+	s, text, err := c.usable(b)
+	if err != nil {
+		return nil, err
+	}
+	if err := c.dir.Create(); err != nil {
+		return nil, err
+	}
+	lock, err := c.lock("import")
+	if err != nil {
+		return nil, err
+	}
+	i := &importing{b: b, s: s, text: text, lock: lock}
+	i.finished, i.edited, err = s.compare(b, text)
+	if err == nil && !i.finished { // or it is from a version that did not save it, and install asks
+		err = c.saveHome()
+	}
+	if err != nil {
+		lock.Unlock()
+		return nil, err
+	}
+	return i, nil
+}
+
+// unprovenError is why a setup that is in place was not shown to work.
+type unprovenError struct{ error }
+
+func (e unprovenError) Unwrap() error { return e.error }
+
+// finish puts the setup in place and opens the backups with it. It returns the newest
+// snapshot of another computer, or nil. If the error is an unprovenError, the setup is in
+// place, and the same import can be done again. So it can also after the other errors.
+func (i *importing) finish() (others *restic.Snapshot, err error) {
+	mailBefore, err := i.s.putInPlace(i.b, i.text, i.finished)
+	if err != nil {
+		return nil, notedError{fmt.Errorf("the setup is not fully in place: %w", err), "When that is solved, import the same file again to go on."}
+	}
+	others, err = i.s.prove(i.b.RepositoryID)
+	if errors.Is(err, errOldFile) {
+		return nil, i.s.takeBack(i.b, mailBefore, i.edited, err)
+	} else if err != nil {
+		return nil, unprovenError{err}
+	}
+	return others, nil
+}
+
 // openFile asks for the password of the file and returns its content.
 func (c *call) openFile(path string) (b transfer.Bundle, err error) {
-	f, err := os.Open(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return b, fmt.Errorf("there is no file %s. Check its name and folder", path)
-	} else if err != nil {
-		return b, err
-	}
-	defer f.Close()
-	sealed, err := io.ReadAll(io.LimitReader(f, transfer.MaxSize+1))
+	sealed, err := readSealed(path)
 	if err != nil {
 		return b, err
-	}
-	// Without a password, it says if this is another kind of file.
-	if _, err := transfer.Open(sealed, ""); !errors.Is(err, transfer.ErrPassword) {
-		return b, fmt.Errorf("%s: %w", path, err)
 	}
 	ask := func() (string, error) { return c.person.askSecret(c.ctx, "Type or paste the password of the file: ") }
 	err = c.askAgain(ask, func(typed string) (wrong, err error) {
@@ -318,6 +352,50 @@ func (c *call) openFile(path string) (b transfer.Bundle, err error) {
 	}
 	return b, nil
 }
+
+// readSealed returns the content of a file from export, which still needs its password.
+func readSealed(path string) ([]byte, error) {
+	f, err := os.Open(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("there is no file %s. Check its name and folder", path)
+	} else if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	sealed, err := io.ReadAll(io.LimitReader(f, transfer.MaxSize+1))
+	if err == nil {
+		err = checkSealed(sealed)
+		if err != nil {
+			err = fmt.Errorf("%s: %w", path, err)
+		}
+	}
+	return sealed, err
+}
+
+// checkSealed tells if this is another kind of file. It needs no password for that.
+func checkSealed(sealed []byte) error {
+	if _, err := transfer.Open(sealed, ""); !errors.Is(err, transfer.ErrPassword) {
+		return err
+	}
+	return nil
+}
+
+// usable is fit with an error for the person.
+func (c *call) usable(b transfer.Bundle) (*session, string, error) {
+	s, text, err := c.fit(b)
+	if err != nil {
+		return nil, "", notedError{unusableError{err}, unchanged + " Ask the person who made the file for help."}
+	}
+	return s, text, nil
+}
+
+// unusableError is why nothing can be done with the setup in a file.
+type unusableError struct{ error }
+
+func (e unusableError) Error() string {
+	return "the setup in the file cannot be used: " + e.error.Error()
+}
+func (e unusableError) Unwrap() error { return e.error }
 
 // fit returns a session with the setup in b, and the text of its configuration for this
 // computer. It changes nothing.
@@ -416,7 +494,7 @@ func (s *session) compare(b transfer.Bundle, text string) (finished, edited bool
 	} else {
 		note += " If you are sure that the old setup is no\nlonger needed, move the folder\n\n  " + string(s.dir) + "\n\nto another place, and import the file again."
 	}
-	return false, false, notedError{errors.New("this computer already has a setup, which is not replaced"), note}
+	return false, false, notedError{errOtherSetup, note}
 }
 
 // useEdited makes s use the configuration that is there instead of the one in the file.

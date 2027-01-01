@@ -32,6 +32,12 @@ func backupRequest(folder string) string {
 // configuration.
 func (d Dir) RequestBackup(folder string) error { return d.request(backupRequest(folder)) }
 
+// BackupRequested tells whether the running copy has not yet seen a RequestBackup.
+func (d Dir) BackupRequested(folder string) bool {
+	_, err := os.Lstat(d.path(backupRequest(folder)))
+	return err == nil
+}
+
 // RequestResume asks the running copy to start the cleanup again, with anyway also if
 // no check has shown that the damage is gone.
 func (d Dir) RequestResume(anyway bool) error {

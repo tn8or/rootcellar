@@ -146,13 +146,32 @@ func passed(d time.Duration, t, now time.Time) bool {
 
 // waiting tells whether it is too early to try again after a failure.
 func waiting(f state.Failures, lastAttempt, now time.Time) bool {
-	var wait time.Duration
+	return !passed(waitAfter(f), lastAttempt, now)
+}
+
+// waitAfter returns how long to wait after the last attempt.
+func waitAfter(f state.Failures) time.Duration {
 	if f.Offline > 0 {
-		wait = min(nextWait(f.Offline), offlineRetryAfter)
+		return min(nextWait(f.Offline), offlineRetryAfter)
 	} else if f.Count > 0 {
-		wait = nextWait(f.Count)
+		return nextWait(f.Count)
 	}
-	return !passed(wait, lastAttempt, now)
+	return 0
+}
+
+// NextBackup returns when the folder is due if nobody asks for it before. It is not after
+// now if it is due already.
+func NextBackup(f config.Folder, s state.FolderState, now time.Time) time.Time {
+	// A person may have asked for one before the interval had passed. If that
+	// failed, it is due as soon as the wait after a failure is over.
+	last, wait := s.LastSuccess, f.Every
+	if s.Failures.Count+s.Failures.Offline > 0 {
+		last, wait = s.LastAttempt, waitAfter(s.Failures)
+	}
+	if passed(wait, last, now) {
+		return now
+	}
+	return last.Add(wait)
 }
 
 func nextWait(failures int) time.Duration {
@@ -167,10 +186,7 @@ func (e *Engine) Due(now time.Time) []config.Folder {
 	var due []config.Folder
 	for _, f := range e.Cfg.Folders {
 		s := e.State.Folders[f.Path]
-		// A person may have asked for one before the interval had passed. If that
-		// failed, it is due as soon as the wait after a failure is over.
-		failed := s.Failures.Count+s.Failures.Offline > 0
-		if !s.Asked && (!failed && !passed(f.Every, s.LastSuccess, now) || waiting(s.Failures, s.LastAttempt, now)) {
+		if !s.Asked && NextBackup(f, s, now).After(now) {
 			continue
 		}
 		if !s.LastSuccess.IsZero() && !s.LastSuccess.After(now) {
@@ -769,6 +785,31 @@ func (p *pass) hasBackup() bool {
 	return false
 }
 
+// ProblemOf returns the problem that a failure of this kind is, whatever failed, or "".
+func ProblemOf(kind restic.Kind) string {
+	switch kind {
+	case restic.Offline, restic.AuthRejected, restic.HostKeyChanged, restic.TargetRefused, restic.CannotStart, restic.TargetFull:
+		return TargetProblem
+	case restic.LocalDiskFull:
+		return LocalDiskProblem
+	case restic.Damaged:
+		return DamageProblem
+	case restic.WrongPassword, restic.NoRepository:
+		return RepositoryProblem
+	}
+	return ""
+}
+
+// ProblemNamed is ProblemOf for the name of a kind. What no problem is for is TargetProblem.
+func ProblemNamed(kind string) string {
+	for k := restic.Unknown; k <= restic.TargetRefused; k++ {
+		if problem := ProblemOf(k); problem != "" && k.String() == kind {
+			return problem
+		}
+	}
+	return TargetProblem
+}
+
 // failed records a failure of job, which is the problem of a folder or the name of
 // upkeep, and reports it if it has a problem.
 func (p *pass) failed(f *state.Failures, job string, err error) {
@@ -783,22 +824,17 @@ func (p *pass) failed(f *state.Failures, job string, err error) {
 		p.repositoryOpened()
 		f.Problems = without(f.Problems, RepositoryProblem) // f may be a copy
 	}
-	problem := ""
+	problem := ProblemOf(kind)
 	switch kind {
 	case restic.Offline, restic.AuthRejected, restic.HostKeyChanged, restic.TargetRefused, restic.CannotStart:
-		problem = TargetProblem
 		p.State.TargetDown = true
 	case restic.TargetFull:
-		problem = TargetProblem
 		p.State.TargetFull = with(p.State.TargetFull, job)
 	case restic.LocalDiskFull:
-		problem = LocalDiskProblem
 		p.State.LocalDiskFull = true
 	case restic.Damaged:
-		problem = DamageProblem
 		p.State.CleanupPaused, p.State.CheckedAll = true, time.Time{}
 	case restic.WrongPassword, restic.NoRepository:
-		problem = RepositoryProblem
 		f.Problems = with(f.Problems, problem)
 	default:
 		if folderOf(job) != "" {

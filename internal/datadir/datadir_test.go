@@ -87,7 +87,7 @@ func TestLock(t *testing.T) {
 	if err := lock.UseConfig(config); err != nil {
 		t.Fatal(err)
 	}
-	if h, ok := d.Holder(); !ok || h != (HeldError{Command: "setup", Config: config}) {
+	if h, ok := d.Holder(); !ok || withoutTime(h) != (HeldError{Command: "setup", Config: config}) {
 		t.Errorf("held by %+v", h)
 	}
 	if _, err := d.Lock("run"); !errors.As(err, &held) || held.Config != config {
@@ -102,7 +102,7 @@ func TestLock(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer lock.Unlock()
-	if h, _ := d.Holder(); h != (HeldError{Command: "run"}) {
+	if h, _ := d.Holder(); withoutTime(h) != (HeldError{Command: "run"}) {
 		t.Errorf("an old configuration is left: %+v", h)
 	}
 }
@@ -192,9 +192,77 @@ func TestHolderTellsAboutTheRepository(t *testing.T) {
 		if err := step.do(); err != nil {
 			t.Fatal(err)
 		}
-		if got, held := d.Holder(); !held || got != step.want {
+		if got, held := d.Holder(); !held || withoutTime(got) != step.want {
 			t.Errorf("got %+v, want %+v", got, step.want)
 		}
+	}
+}
+
+func withoutTime(h HeldError) HeldError {
+	h.Since = time.Time{}
+	return h
+}
+
+// The time tells what was done by the copy that runs, and what by one before it.
+func TestHolderTellsSinceWhen(t *testing.T) {
+	d := Dir(t.TempDir())
+	before := time.Now()
+	lock, err := d.Lock("run" + Hosted)
+	after := time.Now()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Unlock()
+	first, _ := d.Holder()
+	if first.Since.Before(before.Round(0)) || first.Since.After(after.Round(0)) {
+		t.Errorf("since %v, and not between %v and %v", first.Since, before, after)
+	}
+	// What it tells later does not change that.
+	for _, do := range []func() error{
+		func() error { return lock.UseConfig(strings.Repeat("a", 64)) },
+		func() error { return lock.ReportMail(true) },
+		func() error { lock.ReportNoShare(); return lock.ReportRepository("host-key-changed", true) },
+	} {
+		if err := do(); err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := d.Holder(); !got.Since.Equal(first.Since) {
+			t.Errorf("%+v, want since %v", got, first.Since)
+		}
+	}
+}
+
+func TestHolderTellsAboutTheMail(t *testing.T) {
+	d := Dir(t.TempDir())
+	lock, err := d.Lock("run")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Unlock()
+	for _, want := range []bool{true, false, true} {
+		if err := lock.ReportMail(want); err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := d.Holder(); got.NoMail != want || got.Repository != "" || got.Command != "run" {
+			t.Errorf("%+v, want %v", got, want)
+		}
+	}
+}
+
+// A copy from before the time was written may still run when the app is replaced.
+func TestHolderWithoutTime(t *testing.T) {
+	d := Dir(t.TempDir())
+	lock, err := d.Lock("run")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Unlock()
+	const old = "run (background)\nabc\noffline\nno-share"
+	if err := os.WriteFile(d.path(lockName), []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, held := d.Holder(); !held || got != (HeldError{Command: "run", Hosted: true, Config: "abc", Repository: "offline", NoShare: true}) {
+		t.Errorf("got %+v", got)
 	}
 }
 
@@ -206,13 +274,13 @@ func TestHolderTellsWhoStartedIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer lock.Unlock()
-	if got, held := d.Holder(); !held || got != (HeldError{Command: "run", Hosted: true}) {
+	if got, held := d.Holder(); !held || withoutTime(got) != (HeldError{Command: "run", Hosted: true}) {
 		t.Errorf("got %+v", got)
 	}
 	if err := lock.UseConfig("abc"); err != nil {
 		t.Fatal(err)
 	}
-	if got, held := d.Holder(); !held || got != (HeldError{Command: "run", Hosted: true, Config: "abc"}) {
+	if got, held := d.Holder(); !held || withoutTime(got) != (HeldError{Command: "run", Hosted: true, Config: "abc"}) {
 		t.Errorf("got %+v", got)
 	}
 }

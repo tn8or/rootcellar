@@ -1,0 +1,43 @@
+{
+  "settings": {
+    "version": "5f2c",
+    "file": "/Users/anna/Library/Application Support/Rootcellar/config.yaml",
+    "folders": [
+      { "path": "~/Documents", "full": "/Users/anna/Documents", "every": "4h", "everyText": "4 hours", "rules": [{ "rule": "*.iso", "about": "" }], "missing": false },
+      { "path": "~/Pictures", "full": "/Users/anna/Pictures", "every": "36h", "everyText": "36 hours", "rules": [], "missing": true }
+    ],
+    "rules": [
+      { "rule": ".DS_Store", "about": "Files that macOS makes, and the trash." },
+      { "rule": "~/.Trash", "about": "Files that macOS makes, and the trash." },
+      { "rule": "~/Library/Logs", "about": "Files that macOS makes, and the trash." },
+      { "rule": "~/Library/Caches", "about": "Caches. Programs fill them again." },
+      { "rule": "GPUCache", "about": "Caches. Programs fill them again." },
+      { "rule": "*.tmp", "about": "" },
+      { "rule": "~/Downloads", "about": "" }
+    ],
+    "cloud": "off",
+    "photos": "off",
+    "photosSaved": "",
+    "keepAllDays": 30,
+    "keepMonthly": 12,
+    "ownFiles": "/Users/anna/Library/Application Support/Rootcellar"
+  },
+  "odd": {
+    "version": "77aa",
+    "file": "/Users/anna/Library/Application Support/Rootcellar/config.yaml",
+    "folders": [
+      { "path": "~/<img src=x onerror=alert(1)>", "full": "/Users/anna/<img src=x onerror=alert(1)>", "every": "1h", "everyText": "1 hour", "rules": [{ "rule": "<b>bold</b>", "about": "" }], "missing": true },
+      { "path": "~/a very long name that goes on and on without any end in sight/and another one that is just as long as the first was/👩‍👩‍👧‍👦 \"family\"", "full": "/Users/anna/a very long name that goes on and on without any end in sight/and another one that is just as long as the first was/👩‍👩‍👧‍👦 \"family\"", "every": "7d", "everyText": "7 days", "rules": [], "missing": false }
+    ],
+    "rules": [{ "rule": "a_very_long_name_without_a_single_space_in_it_that_cannot_be_broken_anywhere_by_itself_and_is_still_not_at_its_end*", "about": "" }],
+    "cloud": "",
+    "photos": "",
+    "photosSaved": "",
+    "keepAllDays": 30,
+    "keepMonthly": 0,
+    "ownFiles": "/Users/anna/Library/Application Support/Rootcellar"
+  },
+  "picked": { "path": "~/Documents/Work", "full": "/Users/anna/Documents/Work", "notes": [], "again": "" },
+  "rules": [{ "rule": "~/Movies", "about": "" }],
+  "within": [{ "path": "~/Pictures", "in": "", "leftOut": false }]
+}

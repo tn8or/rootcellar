@@ -583,3 +583,29 @@ func TestInstallTellsTheVersions(t *testing.T) {
 	}
 	want("0.1.7", "")
 }
+
+// An older download is known as that before it takes the place of a newer app.
+func TestMacCopies(t *testing.T) {
+	m := newMac(t)
+	shared, own := filepath.Join(m.shared, "Rootcellar.app"), filepath.Join(m.home, "Applications", "Rootcellar.app")
+	want := func(newest string, placed ...Copy) {
+		t.Helper()
+		got, err := m.Copies("")
+		if err != nil || !sameFile(got.This.Path, m.app) || !slices.Equal(got.Placed, placed) {
+			t.Errorf("%+v, %v, want %+v", got, err, placed)
+		}
+		if copy, found := got.Newer(); copy.Path != newest || found != (newest != "") {
+			t.Errorf("newer: %+v, %v", copy, found)
+		}
+	}
+	want("")
+	m.makeApp(m.app, "0.1.42")
+	m.makeApp(shared, "0.1.41")
+	want("", Copy{shared, "0.1.41", false})
+	m.makeApp(own, "0.1.43")
+	want(own, Copy{shared, "0.1.41", false}, Copy{own, "0.1.43", false})
+	m.makeApp(shared, "0.1.50")
+	want(shared, Copy{shared, "0.1.50", false}, Copy{own, "0.1.43", false})
+	m.app = own // which install leaves where it is
+	want("", Copy{shared, "0.1.50", false}, Copy{own, "0.1.43", true})
+}

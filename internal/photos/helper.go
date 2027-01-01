@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -24,6 +25,24 @@ const helperName = "rootcellar-photos"
 
 // ErrNoHelper means that this is not the Mac app.
 var ErrNoHelper = errors.New("only Rootcellar.app can read the Photos library, and not the program by itself")
+
+// Opener returns what opens the Photos library of this computer, or nil if it is no Mac.
+func Opener() func(ctx context.Context, dir string) (Source, error) {
+	if runtime.GOOS != "darwin" {
+		return nil
+	}
+	return func(ctx context.Context, dir string) (Source, error) {
+		program, err := os.Executable()
+		if err != nil {
+			return nil, err
+		}
+		helper, err := Helper(program)
+		if err != nil {
+			return nil, err
+		}
+		return OpenHelper(ctx, helper, dir)
+	}
+}
 
 // Helper returns the program that OpenHelper needs, given this program.
 func Helper(program string) (string, error) {

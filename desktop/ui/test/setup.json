@@ -1,0 +1,54 @@
+{
+  "preview": {
+    "folders": [
+      { "path": "/Users/anna/Documents", "missing": false },
+      { "path": "/Users/anna/Pictures", "missing": true }
+    ],
+    "leftOut": [
+      "The trash, logs, and files that macOS makes by itself",
+      "Caches, which programs fill again",
+      "What tools for developers can fetch or make again, as in folders named node_modules",
+      "What has these names: *.iso",
+      "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them"
+    ],
+    "rules": [".DS_Store", "/Users/anna/.Trash", "/Users/anna/Library/Caches", "node_modules", "*.iso"],
+    "target": "the server example.com, with the account u12345",
+    "converted": false,
+    "edited": false,
+    "network": []
+  },
+  "converted": {
+    "folders": [{ "path": "C:\\Users\\anna", "missing": false }],
+    "leftOut": [
+      "Temporary files, and files that Windows makes by itself or always keeps locked",
+      "Files that programs only use to mark that they run",
+      "Caches, which programs fill again",
+      "What tools for developers can fetch or make again, as in folders named node_modules",
+      "Everything in Docker, also its data",
+      "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them"
+    ],
+    "rules": ["Thumbs.db", "C:\\Users\\anna\\NTUSER.DAT*", "C:\\Users\\anna\\AppData\\Local\\Temp"],
+    "target": "the server example.com, with the account u12345",
+    "converted": true,
+    "edited": false,
+    "network": []
+  },
+  "odd": {
+    "folders": [
+      { "path": "/Users/anna/<img src=x onerror=alert(1)>", "missing": true },
+      { "path": "/Users/anna/a very long name that goes on and on without any end in sight/and another one that is just as long as the first was/👩‍👩‍👧‍👦 \"family\"", "missing": false }
+    ],
+    "leftOut": ["What has these names: <b>bold</b>, a_very_long_name_without_a_single_space_in_it_that_cannot_be_broken_anywhere_by_itself*"],
+    "rules": ["<b>bold</b>", "a_very_long_name_without_a_single_space_in_it_that_cannot_be_broken_anywhere_by_itself_and_is_still_not_at_its_end*"],
+    "target": "the network folder \\\\server\\<share>",
+    "converted": false,
+    "edited": true,
+    "network": ["\\\\server\\<share>"]
+  },
+  "others": {
+    "others": {
+      "folder": "/Users/anna/Documents",
+      "when": "1 January 2027 at 12:04"
+    }
+  }
+}

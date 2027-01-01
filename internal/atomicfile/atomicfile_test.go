@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sync"
 	"testing"
 )
 
@@ -57,4 +58,39 @@ func wantOnlyFile(t *testing.T, path string) {
 	if err != nil || len(entries) != 1 {
 		t.Errorf("the folder holds %v, %v, want only the file", entries, err)
 	}
+}
+
+// Windows refuses to replace a file that somebody reads at that moment. The app reads the
+// files of the service all the time, and must not keep it from saving.
+func TestReadWhileItIsWritten(t *testing.T) {
+	logTries(t)
+	path := filepath.Join(t.TempDir(), "file")
+	if err := Write(path, []byte("content"), nil); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	var readers sync.WaitGroup
+	for range 4 {
+		readers.Go(func() {
+			for {
+				select {
+				case <-done:
+					return
+				default:
+				}
+				if b, err := Read(path); err != nil || string(b) != "content" {
+					t.Errorf("read %q, %v", b, err)
+					return
+				}
+			}
+		})
+	}
+	for range 200 {
+		if err := Write(path, []byte("content"), nil); err != nil {
+			t.Error(err)
+			break
+		}
+	}
+	close(done)
+	readers.Wait()
 }
