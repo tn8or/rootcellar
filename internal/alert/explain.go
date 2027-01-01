@@ -27,8 +27,9 @@ type explanation struct {
 }
 
 const (
-	settleFor  = 15 * time.Minute
-	startAgain = ` Then run "rootcellar stop" and "rootcellar start".`
+	settleFor = 15 * time.Minute
+	// StartAgain ends what to do where only a start of the background job helps.
+	StartAgain = ` Then run "rootcellar stop" and "rootcellar start".`
 )
 
 // explanations has what we know of. A kind that is not here is like Unknown, so
@@ -93,14 +94,14 @@ var explanations = map[restic.Kind]explanation{
 		title:    "{folder} cannot be read",
 		happened: "Rootcellar is not allowed to open the folder, so it is not backed up.",
 		todo:     "Give Rootcellar access to it. On a Mac, open System Settings, Privacy & Security, Full Disk Access, and turn it on for Rootcellar.",
-		macJob:   startAgain,
+		macJob:   StartAgain,
 	},
 	restic.NoFullAccess: {
 		atOnce:   true,
 		after:    settleFor,
 		title:    "macOS does not let Rootcellar read all files",
 		happened: `Rootcellar does not have Full Disk Access. Without it, macOS keeps some files from Rootcellar, such as those of Mail, Messages and Safari, so they are not backed up. Other folders, such as Documents and Desktop, may be kept from it too. Everything that Rootcellar can read is still backed up. "rootcellar status --files" lists what could not be read.`,
-		todo:     "Open System Settings, Privacy & Security, Full Disk Access, and turn on Rootcellar." + startAgain + " If you can do without the files of Mail, Messages and Safari, you can instead add ~/Library/Mail, ~/Library/Messages and ~/Library/Safari to exclude in the configuration, and stop and start in the same way. That also ends this message.",
+		todo:     "Open System Settings, Privacy & Security, Full Disk Access, and turn on Rootcellar." + StartAgain + " If you can do without the files of Mail, Messages and Safari, you can instead add ~/Library/Mail, ~/Library/Messages and ~/Library/Safari to exclude in the configuration, and stop and start in the same way. That also ends this message.",
 	},
 	restic.CannotStart: {
 		atOnce:   true,
@@ -114,14 +115,14 @@ var explanations = map[restic.Kind]explanation{
 		title:    "Rootcellar is not allowed to open the backup storage",
 		happened: "The folder where the backups are kept is there, but the system refuses Rootcellar access to it, so no backup can be made.",
 		todo:     "Give Rootcellar access to the folder. On a Mac, open System Settings, Privacy & Security, Full Disk Access, and turn it on for Rootcellar.",
-		macJob:   startAgain,
+		macJob:   StartAgain,
 	},
 	restic.PhotosRefused: {
 		atOnce:   true,
 		title:    "macOS does not let Rootcellar read the Photos library",
 		happened: "Rootcellar needs full access to the Photos library to back it up. It only reads the library. Everything else is still backed up.",
 		todo:     "Open System Settings, Privacy & Security, Photos, and give Rootcellar full access. If Rootcellar is not in the list, it asks again by itself within an hour, and a window then shows on this Mac. To ask now, run \"rootcellar backup photos\".",
-		macJob:   startAgain,
+		macJob:   StartAgain,
 	},
 	restic.PhotosIncomplete: {
 		title:    "not all photos are in the backup yet",

@@ -34,7 +34,7 @@ func MoveNew(from, to string) error {
 		return err
 	}
 	if err := syscall.Rename(from, to); err != nil {
-		os.Remove(to)
+		syscall.Rmdir(to) // and never a file
 		return &os.LinkError{Op: "rename", Old: from, New: to, Err: err}
 	}
 	return nil

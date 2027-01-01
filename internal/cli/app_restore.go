@@ -124,7 +124,8 @@ func notListed() *AppError {
 
 // Snapshots returns all backups, or only those of folder if that is not "". It changes
 // nothing, and works while a backup runs.
-func (a *App) Snapshots(ctx context.Context, folder string) (History, error) {
+func (a *App) Snapshots(ctx context.Context, folder string) (_ History, err error) {
+	defer a.shown(&err)
 	c, err := a.call(ctx)
 	if err != nil {
 		return History{}, historyError(ctx, err)
@@ -225,7 +226,8 @@ func byFolder(all []restic.Snapshot, own, given string, now time.Time) []History
 
 // List returns what is in a folder of a backup, folders first. The backup must be from
 // Snapshots, and the folder one that it is of, or from an earlier List.
-func (a *App) List(ctx context.Context, snapshot, folder string) ([]Entry, error) {
+func (a *App) List(ctx context.Context, snapshot, folder string) (_ []Entry, err error) {
+	defer a.shown(&err)
 	known, isFolder := a.hasListed(snapshot, folder)
 	if !known || !isFolder {
 		return nil, notListed()
@@ -342,7 +344,8 @@ func (a *App) ForgetHistory() {
 
 // NewPlace returns the path of a folder that is not there yet, for what is restored from a
 // snapshot. It is in the folder parent, or on the Desktop if that is "".
-func (a *App) NewPlace(snapshot, parent string) (string, error) {
+func (a *App) NewPlace(snapshot, parent string) (_ string, err error) {
+	defer a.shown(&err)
 	a.history.mu.Lock()
 	s, ok := a.history.snapshots[snapshot]
 	a.history.mu.Unlock()
@@ -414,7 +417,8 @@ func placeError(err error) *AppError {
 // there. Until all is there and was checked, the name of the folder ends with notFinished.
 // Snapshot and item are as in List. It can take hours, and ends soon after ctx. If not all was
 // restored, there is an error, and Restored tells what is on the disk.
-func (a *App) Restore(ctx context.Context, snapshot, item, into string) (Restored, error) {
+func (a *App) Restore(ctx context.Context, snapshot, item, into string) (_ Restored, err error) {
+	defer a.shown(&err)
 	if known, _ := a.hasListed(snapshot, item); !known {
 		return Restored{}, notListed()
 	}
@@ -436,13 +440,13 @@ func (a *App) Restore(ctx context.Context, snapshot, item, into string) (Restore
 	}
 	defer s.stayAwake()()
 	// Something can have come there since it was chosen.
-	work := into + notFinished
+	work, taken := into+notFinished, into
 	free, err := isFree(into)
 	if err == nil && free {
-		err = os.Mkdir(work, 0o700)
+		err, taken = os.Mkdir(work, 0o700), work
 	}
 	if errors.Is(err, fs.ErrExist) || err == nil && !free {
-		return Restored{}, &AppError{"taken", "There is already something at " + into + ". " + restoredNothing, "Choose the place once more."}
+		return Restored{}, &AppError{"taken", "There is already something at " + taken + ". " + restoredNothing, "Choose the place once more."}
 	} else if err != nil {
 		return Restored{Failed: []FailedItem{}, Details: err.Error()}, placeError(err)
 	}

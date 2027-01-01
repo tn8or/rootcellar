@@ -123,6 +123,12 @@ func TestAppRestore(t *testing.T) {
 	_, err = a.Restore(t.Context(), old, folder.Path, into)
 	wantCode(t, err, "taken", into)
 	w.wantFile(filepath.Join(into, "letter"), "first")
+	half := filepath.Join(w.dir, "half") // and the text names what is in the way
+	if err := os.Mkdir(half+" (not finished)", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	_, err = a.Restore(t.Context(), old, folder.Path, half)
+	wantCode(t, err, "taken", half+" (not finished)")
 
 	for i, item := range []string{folder.Path, all[0].Path, all[1].Path} {
 		into := filepath.Join(w.dir, fmt.Sprint("back", i))

@@ -14,6 +14,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -386,9 +387,15 @@ func (a *Alerter) dueFiles(now time.Time) []notice {
 			continue
 		}
 
-		paths := append(added, old...)
+		paths, rest := append(added, old...), "folder"
+		if f.Path == a.Photos {
+			rest = "library"
+		}
 		var list strings.Builder
 		for _, path := range paths[:min(len(paths), filesListed)] {
+			if f.Path == a.Photos { // which is a folder only to us
+				path = strings.TrimPrefix(path, f.Path+string(filepath.Separator))
+			}
 			list.WriteString("  " + clean(path) + "\n")
 		}
 		if more := len(paths) - filesListed; more > 0 {
@@ -396,9 +403,9 @@ func (a *Alerter) dueFiles(now time.Time) []notice {
 		}
 		due = append(due, notice{
 			problem: key, order: orderOther, title: title,
-			text: fmt.Sprintf("%s.\n\nWhat happened: These files have failed for at least 3 days, so the backups do not have their newest content. The rest of the folder is backed up.\n\n"+
+			text: fmt.Sprintf("%s.\n\nWhat happened: These files have failed for at least 3 days, so the backups do not have their newest content. The rest of the %s is backed up.\n\n"+
 				"Since: %s\n\nWhat to do: %s\n\nFiles:\n%s",
-				sentence(title), date(since, now), a.filesTodo(f.Path), &list),
+				sentence(title), rest, date(since, now), a.filesTodo(f.Path), &list),
 			sent: func() {
 				a.store(key, state.Problem{Since: since, MailedAt: now, Mailed: paths})
 			},

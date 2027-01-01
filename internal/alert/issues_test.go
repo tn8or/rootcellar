@@ -83,6 +83,13 @@ func TestPhotosHaveAName(t *testing.T) {
 	const missing, late = "the Photos library is missing", "the Photos library has not been backed up for too long"
 	b.backup(folderB, engine.FolderProblem+folderB, restic.SourceMissing).want(missing)
 	b.solve(engine.FolderProblem+folderB).backup(folderB, "", 0).want(solved + missing)
+	// The mail about the files has the folders that a person sees, and not where they are kept.
+	b.at(hour).backup(folderA, "", 0).failingFiles(folderB, map[string]time.Time{folderB + "/2024/05/a photo": b.now.Add(-3 * day)})
+	b.want("some files in the Photos library cannot be read")
+	b.wantText("The rest of the library is backed up", "Files:\n  2024/05/a photo\n")
+	if mail := b.mails[len(b.mails)-1]; strings.Contains(mail.body, folderB) {
+		t.Errorf("the mail tells the folder:\n%s", mail.body)
+	}
 	b.at(2*day).backup(folderA, "", 0).failingFiles(folderB, nil)
 	b.at(3 * day).wantIssues(folderB + "|" + late)
 }
