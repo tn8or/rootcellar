@@ -154,7 +154,8 @@ func (s *session) photosNote() string {
 	if s.Photos == nil || s.cfg.Photos != nil {
 		return ""
 	}
-	if _, err := os.Stat(filepath.Join(s.home, "Pictures", "Photos Library.photoslibrary")); err != nil {
+	// It can have another name, such as one in the language of the person.
+	if found, _ := filepath.Glob(filepath.Join(s.home, "Pictures", "*.photoslibrary")); len(found) == 0 {
 		return ""
 	}
 	return `The Photos library is not backed up as such. If this Mac has "Optimize Mac Storage" turned

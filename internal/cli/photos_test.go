@@ -69,7 +69,7 @@ func TestPhotosNote(t *testing.T) {
 		t.Fatal(err)
 	}
 	const text = "The Photos library is not backed up as such."
-	library := filepath.Join(home, "Pictures", "Photos Library.photoslibrary")
+	library := filepath.Join(home, "Pictures", "Fotos.photoslibrary")
 	if err := os.MkdirAll(library, 0o700); err != nil {
 		t.Fatal(err)
 	}
