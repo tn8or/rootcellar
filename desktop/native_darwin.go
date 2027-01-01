@@ -46,6 +46,7 @@ import "C"
 import (
 	"fmt"
 	"os"
+	"os/exec"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -67,6 +68,20 @@ func (s *shell) tell(title, text string, then func()) {
 	dialog.AddButton("OK").SetAsDefault().OnClick(func() { go then() })
 	dialog.Show()
 }
+
+// ask asks a question, and calls then with the answer.
+func (s *shell) ask(title, text string, then func(yes bool)) {
+	application.InvokeSync(func() { C.comeForward() })
+	dialog := s.app.Dialog.Question().SetTitle(title).SetMessage(text)
+	dialog.AddButton("Yes").OnClick(func() { go then(true) })
+	no := dialog.AddButton("No").OnClick(func() { go then(false) })
+	no.SetAsDefault().SetAsCancel()
+	dialog.Show()
+}
+
+// openFolder shows a folder in the Finder. It is not what Wails has for that, which changes a
+// path with a $ in it.
+func openFolder(path string) error { return exec.Command("/usr/bin/open", "-a", "Finder", path).Run() }
 
 // letOtherInstanceComeForward has nothing to do on a Mac.
 func letOtherInstanceComeForward() {}

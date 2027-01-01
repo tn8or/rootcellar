@@ -59,18 +59,40 @@ func (s *shell) tell(title, text string, then func()) {
 	then()
 }
 
-func messageBox(title, text string, icon uint32) {
+// ask asks a question, and calls then with the answer.
+func (s *shell) ask(title, text string, then func(yes bool)) {
+	then(messageBox(title, text, windows.MB_ICONWARNING|windows.MB_YESNO|windows.MB_DEFBUTTON2) == idYes)
+}
+
+const idYes = 6 // IDYES, which the package windows does not have
+
+// messageBox returns the button that was pressed, or 0 if it was not shown.
+func messageBox(title, text string, kind uint32) (pressed int32) {
 	t, err := windows.UTF16PtrFromString(title)
 	if err != nil {
-		return
+		return 0
 	}
 	m, err := windows.UTF16PtrFromString(text)
 	if err != nil {
-		return
+		return 0
 	}
-	if _, err := windows.MessageBox(0, m, t, windows.MB_OK|windows.MB_SETFOREGROUND|icon); err != nil {
+	if pressed, err = windows.MessageBox(0, m, t, windows.MB_SETFOREGROUND|kind); err != nil {
 		slog.Error("no message box", "error", err)
 	}
+	return pressed
+}
+
+// openFolder shows a folder in the Explorer. The verb opens nothing but folders.
+func openFolder(path string) error {
+	verb, err := windows.UTF16PtrFromString("explore")
+	if err != nil {
+		return err
+	}
+	name, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return err
+	}
+	return windows.ShellExecute(0, verb, name, nil, nil, windows.SW_SHOWNORMAL)
 }
 
 // letOtherInstanceComeForward is for when one runs already: Windows lets only the program

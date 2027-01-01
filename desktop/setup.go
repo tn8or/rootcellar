@@ -42,6 +42,18 @@ func (s *shell) chooseWhat(kind folders.Kind) (string, error) {
 	return s.choose(d.ShowHiddenFiles(kind != folders.Folder))
 }
 
+// choosePlace lets the person choose where a new folder for what is restored is made.
+func (s *shell) choosePlace() (string, error) {
+	return s.choose(s.app.Dialog.OpenFile().SetTitle("Choose where to put the files").CanChooseFiles(false).CanChooseDirectories(true).CanCreateDirectories(true).ResolvesAliases(true))
+}
+
+// restoreEnded tells a person who does not see the window how it went.
+func (s *shell) restoreEnded(text string) {
+	if !s.window.IsVisible() || s.window.IsMinimised() {
+		s.notes.send(text)
+	}
+}
+
 // choose shows the dialog in front of the window.
 func (s *shell) choose(d *application.OpenFileDialogStruct) (string, error) {
 	path, err := d.AttachToWindow(s.window).PromptForSingleSelection()

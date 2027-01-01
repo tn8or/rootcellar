@@ -43,7 +43,7 @@ func (s *shell) renew() {
 // restartHidden ends the app, and starts the one in bundle without showing its window. It
 // tells if it did.
 func (s *shell) restartHidden(bundle string) bool {
-	if !s.acting.TryLock() {
+	if s.getback.Busy() || !s.acting.TryLock() {
 		return false
 	}
 	defer s.acting.Unlock()

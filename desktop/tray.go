@@ -71,13 +71,32 @@ const (
 
 	quitSoon  = 4 * time.Second // Windows ends a program that takes 5 when the person logs out
 	quitLimit = time.Minute
+	// stopSoon is for a restore to end before that, so that restic removes its lock.
+	stopSoon = 3 * time.Second
+
+	quitRestoreText = "Your files are still being restored. If you quit now, that stops before all of them are there. Quit anyway?"
 )
 
-// quit ends the app. The first time, it says what that means.
+// quit ends the app. While files are restored, it asks first.
 func (s *shell) quit() {
 	if !s.quitting.TryLock() {
 		return // the text is shown now
 	}
+	if !s.getback.Busy() {
+		s.quitNow()
+		return
+	}
+	s.ask("Quit Rootcellar", quitRestoreText, func(yes bool) {
+		if yes {
+			s.app.Quit()
+			return
+		}
+		s.quitting.Unlock()
+	})
+}
+
+// quitNow ends the app. The first time, it says what that means. The caller has quitting.
+func (s *shell) quitNow() {
 	dir, err := ownFolder()
 	told := filepath.Join(dir, "quit-explained")
 	if err == nil {
