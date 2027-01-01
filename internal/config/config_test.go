@@ -382,7 +382,7 @@ func TestThreads(t *testing.T) {
 func TestConnections(t *testing.T) {
 	const text = "target: sftp://u@h/b\nfolders: [{path: ~/a}]\n"
 	home := t.TempDir()
-	for setting, want := range map[string]int{"": 4, "connections: 1": 1, "connections: 10": 10} {
+	for setting, want := range map[string]int{"": 4, "connections: 1": 1, "connections: 23": 23, "connections: 1000": 1000} {
 		c, err := Parse([]byte(text+setting), home)
 		if err != nil || c.Connections != want {
 			t.Errorf("%q: %+v, %v, want %d", setting, c, err, want)
@@ -404,7 +404,7 @@ func TestConnections(t *testing.T) {
 	if old.Fingerprint() != without.Fingerprint() {
 		t.Error("the default changes older fingerprints")
 	}
-	for _, setting := range []string{"connections: 0", "connections: -1", "connections: 11", "connections: many"} {
+	for _, setting := range []string{"connections: 0", "connections: -1", "connections: many"} {
 		if _, err := Parse([]byte(text+setting), home); err == nil {
 			t.Errorf("%q was accepted", setting)
 		}

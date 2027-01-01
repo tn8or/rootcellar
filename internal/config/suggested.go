@@ -159,11 +159,12 @@ func ConnectionsSetting(connections int) string {
 	if connections == 0 {
 		connections = defaultConnections
 	}
-	return fmt.Sprintf(`# The most connections to a server at a time, from 1 to %d. More can be faster on a
-# fast line. A server may limit them: a Hetzner Storage Box allows 10, for all computers
-# that use it together.
+	return fmt.Sprintf(`# The most connections to a server at a time. More can be faster on a fast line, but
+# takes more memory. A server may allow fewer, and those are then used. A Hetzner Storage
+# Box allows 10 for all computers that use it together, so one that takes them all keeps
+# the others waiting.
 connections: %d
-`, mostConnections, connections)
+`, connections)
 }
 
 // KeepAwakeSetting returns the setting keep_awake, as YAML with a comment, for a new
