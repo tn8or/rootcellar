@@ -241,6 +241,7 @@ jobs:
           go version -m "$app/Contents/MacOS/rootcellar-app" > "$RUNNER_TEMP/about.txt"
           grep -F "vcs.revision=$(git rev-parse HEAD)" "$RUNNER_TEMP/about.txt"
           grep -F vcs.modified=false "$RUNNER_TEMP/about.txt"
+          cmp desktop/internal/notices/THIRD-PARTY-NOTICES.txt "$app/Contents/Resources/THIRD-PARTY-NOTICES.txt"
           # Both kinds need the macOS that Info.plist says.
           oldest=$(plutil -extract LSMinimumSystemVersion raw "$app/Contents/Info.plist")
           [[ $(vtool -show-build "$app/Contents/MacOS/rootcellar-app" | grep -cE "^ *minos ${oldest}(\.0)?$") == 2 ]]
