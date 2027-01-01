@@ -69,3 +69,34 @@ func TestPathsWithoutTildeThroughLink(t *testing.T) {
 		}
 	}
 }
+
+func TestWithTilde(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "anna")
+	other := filepath.Join(t.TempDir(), "other")
+	for path, want := range map[string]string{home: "~", filepath.Join(home, "My files", "a"): "~/My files/a", other: other, home + "bel": home + "bel"} {
+		if got := WithTilde(path, home); got != want {
+			t.Errorf("%s: %s", path, got)
+		}
+	}
+}
+
+func TestAboutRule(t *testing.T) {
+	home := t.TempDir()
+	for rule, want := range map[string]string{
+		"node_modules": "What tools for developers can fetch or make again.", "~/Library/Caches": "Caches. Programs fill them again.",
+		filepath.Join(home, "Library", "Caches"):          "Caches. Programs fill them again.",
+		"~/Library/Containers/com.docker.docker/Data/vms": "Everything in Docker, also its volumes. Remove this if they hold data of yours.", "*.iso": "", "Caches": "",
+	} {
+		if got := AboutRule("darwin", home, rule); got != want {
+			t.Errorf("%s: %q", rule, got)
+		}
+	}
+}
+
+func TestCheckRule(t *testing.T) {
+	for rule, wrong := range map[string]string{"*.iso": "", "!a": "must not start", "[a": "not a valid pattern", "~/[a": "not a valid pattern"} {
+		if err := CheckRule(rule); (err == nil) != (wrong == "") || err != nil && !strings.Contains(err.Error(), wrong) {
+			t.Errorf("%s: %v", rule, err)
+		}
+	}
+}

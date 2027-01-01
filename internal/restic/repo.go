@@ -717,6 +717,57 @@ func CheckPattern(pattern string) error {
 	return nil
 }
 
+// LeavesOutAll tells whether an exclude pattern leaves out all that could be in a folder: it
+// matches the folder, one above it, or every name in it. As restic does, it compares name by
+// name, and a pattern that does not begin at the top can begin anywhere.
+func LeavesOutAll(pattern, folder string) bool {
+	if pattern == "" {
+		return false
+	}
+	names := func(path string) []string {
+		path = filepath.ToSlash(filepath.Clean(path))
+		if ignoreCase {
+			path = strings.ToLower(path)
+		}
+		if path == "/" {
+			return []string{""}
+		}
+		return strings.Split(path, "/")
+	}
+	wanted := slices.CompactFunc(names(pattern), func(a, b string) bool { return a == "**" && b == "**" })
+	// Only a pattern that fits every name fits this one.
+	all := append(names(folder), "\x01\x01\x01")
+	if wanted[0] == "" {
+		return matchesFrom(wanted, all)
+	}
+	for i := range all {
+		if all[i] != "" && matchesFrom(wanted, all[i:]) {
+			return true
+		}
+	}
+	return false
+}
+
+// matchesFrom tells whether names begin with what the pattern says.
+func matchesFrom(pattern, names []string) bool {
+	if len(pattern) == 0 {
+		return true
+	}
+	if pattern[0] == "**" {
+		for i := range len(names) + 1 {
+			if matchesFrom(pattern[1:], names[i:]) {
+				return true
+			}
+		}
+		return false
+	}
+	if len(names) == 0 {
+		return false
+	}
+	ok, err := filepath.Match(pattern[0], names[0])
+	return err == nil && ok && matchesFrom(pattern[1:], names[1:])
+}
+
 // ErrNotEmpty is why Restore does not begin.
 var ErrNotEmpty = errors.New("is not empty")
 

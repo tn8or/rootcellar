@@ -103,6 +103,18 @@ func PathsWithoutTilde(b []byte, home string) ([]PathWithoutTilde, error) {
 	return found, nil
 }
 
+// WithTilde returns how to write a full path in a configuration: with ~ if it is in home.
+func WithTilde(path, home string) string {
+	switch below, ok := belowHome(path, home); {
+	case !ok:
+		return path
+	case below == "":
+		return "~"
+	default:
+		return "~/" + filepath.ToSlash(below)
+	}
+}
+
 // belowHome returns the path from home to a full path or rule, if it is in home. The
 // path to home itself is "".
 func belowHome(path, home string) (below string, ok bool) {

@@ -186,6 +186,18 @@ func PlainExcludes(system, home string, rules []string) (plain, others []string)
 	return plain, others
 }
 
+// AboutRule tells what a rule is for, in the words of the comment above it in a new
+// configuration, or "" if it is not among the suggested ones for system.
+func AboutRule(system, home, rule string) string {
+	rule = ExpandHome(rule, home)
+	for _, g := range groupsFor(system) {
+		if slices.ContainsFunc(g.rules, func(r string) bool { return ExpandHome(r, home) == rule }) {
+			return strings.ReplaceAll(g.about, "\n", " ")
+		}
+	}
+	return ""
+}
+
 // SuggestedExcludes returns the setting exclude, as YAML with comments, for a new
 // configuration on system.
 func SuggestedExcludes(system string) string {

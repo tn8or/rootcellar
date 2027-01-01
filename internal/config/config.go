@@ -290,6 +290,9 @@ func (c *Config) Fingerprint() string {
 	return hex.EncodeToString(sum[:])
 }
 
+// CheckRule refuses an exclude rule as Parse does.
+func CheckRule(rule string) error { return checkExclude([]string{rule}) }
+
 // checkExclude refuses the rules that restic would refuse, or read as exceptions to
 // others.
 func checkExclude(rules []string) error {
