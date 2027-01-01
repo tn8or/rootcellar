@@ -107,6 +107,13 @@ func TestParsePhotos(t *testing.T) {
 	}
 }
 
+func TestMisplacedSetting(t *testing.T) {
+	_, err := Parse([]byte("target: sftp://u@host.example/b\nfolders:\n  - path: ~/a\n  - photos:\n    enabled: true\n    portion: 10GB\n"), t.TempDir())
+	if err == nil || !strings.Contains(err.Error(), `line 4: "photos" is in the wrong place`) || strings.Contains(err.Error(), "enabled") {
+		t.Error(err)
+	}
+}
+
 func TestParseMailSettings(t *testing.T) {
 	c := mustParse(t, `
 target: sftp://u12345@host.example/backup

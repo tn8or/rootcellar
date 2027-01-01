@@ -48,9 +48,9 @@ func TestRunningText(t *testing.T) {
 
 func TestTrafficText(t *testing.T) {
 	for want, traffic := range map[string]progress.Traffic{
-		"  Network connections: 1":                                 {Connections: 1},
-		"  Network throughput: 4.9 MB/s\n  Network connections: 4": {Connections: 4, Speed: 4.9e6, SpeedKnown: true},
-		"  Network throughput: 0.0 kB/s\n  Network connections: 4": {Connections: 4, SpeedKnown: true},
+		"  Connections: 1":                         {Connections: 1},
+		"  Throughput: 4.9 MB/s\n  Connections: 4": {Connections: 4, Speed: 4.9e6, SpeedKnown: true},
+		"  Throughput: 0.0 kB/s\n  Connections: 4": {Connections: 4, SpeedKnown: true},
 	} {
 		if got := trafficText(traffic); got != want {
 			t.Errorf("got\n%s\nwant\n%s", got, want)

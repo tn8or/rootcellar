@@ -119,11 +119,12 @@ func (r repoWithPhotos) Restore(ctx context.Context, snapshotID, item, targetDir
 		Message: fmt.Sprintf("%s in the snapshot %s is not as it was when it was fetched from Photos", item, snapshotID)}
 }
 
-// sayPhotos tells how far the backup of the Photos library is.
-func (c *call) sayPhotos(runs bool, now time.Time) {
+// sayPhotos tells how far the backup of the Photos library is. uploading tells whether
+// restic works on it now, and not only what it said about the portion before.
+func (c *call) sayPhotos(runs bool, now time.Time) (uploading bool) {
 	r, ok := photos.ReadReport(c.dir.Photos())
 	if !ok {
-		return
+		return false
 	}
 	if r.Total > 0 {
 		c.say("  In the backup: %d of %d photos and videos (%s)", r.Saved, r.Total, size(r.Bytes))
@@ -146,6 +147,7 @@ func (c *call) sayPhotos(runs bool, now time.Time) {
 	if !runs && r.Waits == "space" {
 		c.say("  Waits for more than %s to be free before it fetches more. It looks about once an hour", size(r.KeepFree))
 	}
+	return !r.Ended && r.Doing == photos.Uploading
 }
 
 // photosNote tells that the Photos library is not backed up, or is "" if that is not so, or
@@ -154,7 +156,8 @@ func (s *session) photosNote() string {
 	if s.Photos == nil || s.cfg.Photos != nil {
 		return ""
 	}
-	if _, err := os.Stat(filepath.Join(s.home, "Pictures", "Photos Library.photoslibrary")); err != nil {
+	// It can have another name, such as one in the language of the person.
+	if found, _ := filepath.Glob(filepath.Join(s.home, "Pictures", "*.photoslibrary")); len(found) == 0 {
 		return ""
 	}
 	return `The Photos library is not backed up as such. If this Mac has "Optimize Mac Storage" turned
