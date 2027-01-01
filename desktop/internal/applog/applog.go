@@ -21,18 +21,18 @@ const maxSize = 200_000
 
 // Start makes folder and a log in it, and lets slog write there and to also. The log has no
 // secrets, and no lists of files: whoever logs an error gives one message, and not what was
-// done.
-func Start(folder string, also io.Writer) error {
+// done. What it returns closes the file, which the app leaves to its end.
+func Start(folder string, also io.Writer) (io.Closer, error) {
 	if err := os.MkdirAll(folder, 0o700); err != nil {
-		return err
+		return nil, err
 	}
 	f, err := logfile.Open(filepath.Join(folder, Name), maxSize)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	// The file is first, as a program without a terminal cannot write to the other on Windows.
 	slog.SetDefault(New(io.MultiWriter(f, also)))
-	return nil
+	return f, nil
 }
 
 // New returns a logger that writes what went wrong.

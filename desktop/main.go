@@ -57,7 +57,7 @@ func main() {
 func startLog() {
 	folder, err := ownFolder()
 	if err == nil {
-		err = applog.Start(folder, os.Stderr)
+		_, err = applog.Start(folder, os.Stderr)
 	}
 	if err != nil {
 		slog.Warn("the app has no log", "error", err)

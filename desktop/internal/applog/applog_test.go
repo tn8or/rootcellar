@@ -20,9 +20,11 @@ func TestStart(t *testing.T) {
 	was := slog.Default()
 	t.Cleanup(func() { slog.SetDefault(was) })
 	folder := filepath.Join(t.TempDir(), "own", "app")
-	if err := Start(folder, noTerminal{}); err != nil {
+	file, err := Start(folder, noTerminal{})
+	if err != nil {
 		t.Fatal(err)
 	}
+	defer file.Close() // or Windows does not let the folder be removed
 	slog.Info("all is well")
 	slog.Error("bridge", "code", "no-such-function")
 	slog.Warn("cannot look at the place", "error", errors.New("no such folder"))
