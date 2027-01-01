@@ -137,8 +137,20 @@ func TestOnlyOneRuns(t *testing.T) {
 	}
 	m.job.takeLock("run", true)
 	defer m.job.release()
-	m.want(0, "status", nil, "\n\nNetwork\n  Throughput: 5.0 MB/s\n  Connections: 4\n", other+"\n  Last backup: never\n  A backup is running", m.folder+"\n  Last backup: never\n  Was stopped before")
+	m.want(0, "status", nil, "\n\nNetwork\n  Throughput: 5.0 MB/s\n  Connections: 4\n", other+"\n  Last backup: never\n  A backup is running", m.folder+"\n  Last backup: never\n  Waiting for its turn. Running now: "+other+"\n  It was stopped before")
 	if n := strings.Count(m.out.String(), "A backup is running"); n != 1 {
 		t.Errorf("%d run", n)
+	}
+
+	// One that is done does not wait, and one that has not begun does.
+	for done, waits := range map[time.Time]bool{now.Add(-2 * time.Minute): false, now.Add(-48 * time.Hour): true} {
+		st.Folders[m.folder] = state.FolderState{LastAttempt: done, LastSuccess: done, NoSuccessSince: done}
+		if err := st.Save(m.dir.State()); err != nil {
+			t.Fatal(err)
+		}
+		m.want(0, "status", nil)
+		if got := strings.Contains(m.out.String(), "Waiting for its turn. "); got != waits || strings.Contains(m.out.String(), "It was stopped") {
+			t.Errorf("done at %v: waits %v\n%s", done, got, &m.out)
+		}
 	}
 }

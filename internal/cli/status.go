@@ -5,11 +5,14 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/tn8or/rootcellar/internal/alert"
+	"github.com/tn8or/rootcellar/internal/config"
 	"github.com/tn8or/rootcellar/internal/datadir"
+	"github.com/tn8or/rootcellar/internal/engine"
 	"github.com/tn8or/rootcellar/internal/paths"
 	"github.com/tn8or/rootcellar/internal/progress"
 	"github.com/tn8or/rootcellar/internal/restic"
@@ -110,19 +113,30 @@ func (c *call) status() error {
 	}
 	issues := alerter.Issues()
 	anyRuns := false
+	runsNow := ""             // the folder whose backup runs
+	var queue []config.Folder // those that come after it
+	if running || held && holder.Command == "backup" {
+		runsNow = s.newestUnfinished()
+	}
+	if running { // and not one that only does what it was told
+		queue = (&engine.Engine{Cfg: s.cfg, State: s.state}).Due(now)
+		queue = slices.DeleteFunc(queue, func(f config.Folder) bool { return f.Path == runsNow })
+	}
 	network := "" // of the backup that runs
 	for _, f := range s.cfg.Folders {
 		st := s.state.Folders[f.Path]
 		c.say("\n%s\n%s", c.folderName(f.Path), lastBackupText(st, now))
 		c.sayOwnFiles(f.Path)
-		started := (running || held && holder.Command == "backup") && unfinished(st)
-		runs := started && f.Path == s.newestUnfinished()
+		runs := f.Path == runsNow
 		working := true // restic, and not only what comes before it
 		if c.isPhotos(f.Path) {
 			working = c.sayPhotos(runs, now)
 		}
-		if started && !runs {
-			c.say("  Was stopped before it had ended, and goes on by itself. One folder is backed up at a time")
+		if runsNow != "" && slices.ContainsFunc(queue, func(q config.Folder) bool { return q.Path == f.Path }) {
+			c.say("  Waiting for its turn. Running now: %s", c.folderName(runsNow))
+			if unfinished(st) {
+				c.say("  It was stopped before it had ended, and then goes on with what is left")
+			}
 		}
 		if runs {
 			anyRuns = true
@@ -215,7 +229,7 @@ func lastBackupText(st state.FolderState, now time.Time) string {
 func lower(s string) string { return strings.ToLower(s[:1]) + s[1:] }
 
 // newestUnfinished returns the folder whose backup runs, if one does. Only one runs at a
-// time, so the others that have not ended were stopped, and wait for their turn.
+// time, so the others that have not ended were stopped.
 func (s *session) newestUnfinished() (path string) {
 	var began time.Time
 	for _, f := range s.cfg.Folders {
