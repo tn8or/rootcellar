@@ -117,6 +117,7 @@ func TestAppRestore(t *testing.T) {
 	}
 	w.wantFile(filepath.Join(into, "letter"), "first")
 	w.wantFile(filepath.Join(w.docs, "letter"), "second")
+	wantGone(t, into+" (not finished)")
 
 	// Nothing that is there is touched, also not an empty folder that somebody has made.
 	_, err = a.Restore(t.Context(), old, folder.Path, into)
@@ -226,6 +227,58 @@ func TestAppRestoreWhileOthersWork(t *testing.T) {
 	if holder, held := w.data.Holder(); !held || holder.Command != "run" {
 		t.Errorf("the lock is now %+v, %v", holder, held)
 	}
+
+	// A cleanup removes what it has packed anew. That is no damage.
+	packs, _ := filepath.Glob(filepath.Join(w.dir, "disk", "backup", "data", "*", "*"))
+	for _, pack := range packs {
+		if err := errors.Join(os.Chmod(pack, 0o600), os.Remove(pack)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := a.Restore(t.Context(), id, folder.Path, filepath.Join(w.dir, "back2"))
+	wantCode(t, err, "cleanup", "Try again later")
+	if said := cli.Explain(err); strings.Contains(said.Text+said.Do, "damaged") || got.Details == "" {
+		t.Errorf("%+v, %+v", said, got)
+	}
+}
+
+// All in a folder is missing if its list of files is lost, and restic only names the folder.
+func TestAppRestoreOfLostFolder(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	if err := os.Mkdir(filepath.Join(w.docs, "sub"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	w.write(filepath.Join(w.docs, "sub", "b"), "b")
+	w.write(filepath.Join(w.docs, "sub", "c"), "c")
+	w.write(filepath.Join(w.docs, "first"), "first")
+	pack := filepath.Join(w.dir, "disk", "backup", "data", "*", "*")
+	w.setUp().want(0, words("backup"))
+	w.write(filepath.Join(w.docs, "later"), "later")
+	old, _ := filepath.Glob(pack)
+	w.want(0, words("backup"))
+	// The second backup uses the list of sub from the first. The content of the files is in
+	// other data files, which cannot be told apart by name, so each is tried.
+	a := w.app()
+	folder, id := newest(t, a)
+	found := false
+	for i, gone := range old {
+		if err := errors.Join(os.Chmod(gone, 0o600), os.Rename(gone, gone+".gone"), os.RemoveAll(w.data.Cache())); err != nil {
+			t.Fatal(err)
+		}
+		got, err := a.Restore(t.Context(), id, folder.Path, filepath.Join(w.dir, fmt.Sprint("back", i)))
+		if slices.Contains(got.Failed, cli.FailedItem{Name: filepath.Join("My docs", "sub"), Folder: true}) {
+			found = true
+			wantCode(t, err, "damaged", "all that was in it may be missing")
+			w.wantFile(filepath.Join(got.Folder, "My docs", "later"), "later")
+		}
+		if err := os.Rename(gone+".gone", gone); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !found {
+		t.Error("no folder was told to be lost")
+	}
 }
 
 // What is listed at the same time, and by another window, has logs of its own.
@@ -256,14 +309,29 @@ func TestAppListsAtTheSameTime(t *testing.T) {
 func TestAppRestoreIsCancelled(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
-	w.writeRandom(filepath.Join(w.docs, "large"), 400<<20)
+	// restic tells of each data file when it has all of it. The first is small, as it is from
+	// a backup of its own. At 1 MiB a second, the others take longer than the test waits, on
+	// any computer.
+	w.writeRandom(filepath.Join(w.docs, "a small one"), 100<<10)
 	w.setUp().want(0, words("backup"))
+
+	slow := filepath.Join(t.TempDir(), slowName+filepath.Ext(os.Args[0]))
+	self, err := os.ReadFile(os.Args[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(slow, self, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	w.restic = func(context.Context, string) (string, error) { return slow, nil }
+	w.writeRandom(filepath.Join(w.docs, "large"), 100<<20)
+	w.want(0, words("backup"))
 	a := w.app()
 	folder, id := newest(t, a)
 
 	stopped, stop := context.WithCancel(t.Context())
 	stop()
-	_, err := a.Snapshots(stopped, "")
+	_, err = a.Snapshots(stopped, "")
 	wantCancelled(t, err)
 	_, err = a.List(stopped, id, folder.Path)
 	wantCancelled(t, err)
@@ -271,6 +339,7 @@ func TestAppRestoreIsCancelled(t *testing.T) {
 	got, err := a.Restore(stopped, id, folder.Path, into)
 	wantCancelled(t, err)
 	wantGone(t, into)
+	wantGone(t, into+" (not finished)")
 	if got.Folder != "" {
 		t.Errorf("nothing is there, but it says %+v", got)
 	}
@@ -288,22 +357,28 @@ func TestAppRestoreIsCancelled(t *testing.T) {
 		got, err := a.Restore(ctx, id, folder.Path, into)
 		ended <- result{got, err}
 	}()
-	for begin := time.Now(); a.Restoring().Percent <= 0; time.Sleep(time.Millisecond) {
+	for begin := time.Now(); slices.Contains([]string{"", "0 bytes"}, a.Restoring().Done); time.Sleep(time.Millisecond) {
 		if len(ended) > 0 || time.Since(begin) > time.Minute {
 			t.Fatalf("no progress was seen: %+v", a.Restoring())
 		}
 	}
+	// Who finds it after a crash can see that it is not whole.
+	if _, err := os.Stat(into + " (not finished)"); err != nil {
+		t.Error(err)
+	}
+	wantGone(t, into)
 	_, err = a.Restore(t.Context(), id, folder.Path, filepath.Join(w.dir, "other"))
 	wantCode(t, err, "busy")
 	cancel()
 	r := <-ended
 	wantCancelled(t, r.err)
-	if r.Folder != into || !strings.Contains(cli.Explain(r.err).Do, "right size but wrong content") {
+	if r.Folder != into+" (not finished)" || !strings.Contains(cli.Explain(r.err).Do, "right size but wrong content") {
 		t.Errorf("%+v, %+v", r.Restored, cli.Explain(r.err))
 	}
-	if _, err := os.Stat(into); err != nil {
+	if _, err := os.Stat(r.Folder); err != nil {
 		t.Error(err)
 	}
+	wantGone(t, into)
 	if locks, _ := os.ReadDir(filepath.Join(w.dir, "disk", "backup", "locks")); len(locks) > 0 {
 		t.Errorf("restic left %d locks", len(locks))
 	}
@@ -342,8 +417,8 @@ func TestAppRestoreOfDamaged(t *testing.T) {
 	folder, id := newest(t, a)
 	into := filepath.Join(w.dir, "back")
 	got, err := a.Restore(t.Context(), id, folder.Path, into)
-	wantCode(t, err, "partly", "another time")
-	if got.Folder != into || len(got.Failed) == 0 || got.Details == "" {
+	wantCode(t, err, "damaged", "another time", "All other files are there")
+	if got.Folder != into+" (not finished)" || len(got.Failed) == 0 || got.Details == "" {
 		t.Errorf("%+v", got)
 	}
 	for _, name := range []string{"one", "small"} {
@@ -351,9 +426,9 @@ func TestAppRestoreOfDamaged(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		there, _ := os.ReadFile(filepath.Join(into, "My docs", name))
-		if told := slices.Contains(got.Failed, filepath.Join("My docs", name)); told == bytes.Equal(there, want) {
-			t.Errorf("%s: %v that it failed, in %q", name, told, got.Failed)
+		there, _ := os.ReadFile(filepath.Join(got.Folder, "My docs", name))
+		if told := slices.Contains(got.Failed, cli.FailedItem{Name: filepath.Join("My docs", name)}); told == bytes.Equal(there, want) {
+			t.Errorf("%s: %v that it failed, in %+v", name, told, got.Failed)
 		}
 	}
 }

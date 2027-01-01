@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path"
 	"path/filepath"
@@ -59,12 +60,21 @@ type Entry struct {
 
 // Restored is what Restore has put on the disk.
 type Restored struct {
-	Folder  string   `json:"folder"`  // the new folder, or "" if nothing is there
-	Name    string   `json:"name"`    // of what was restored, which is in it
-	Files   int      `json:"files"`   // that are there now, also those that are not whole
-	Failed  []string `json:"failed"`  // files that could not be restored, below Folder
-	More    int      `json:"more"`    // how many others there are
-	Details string   `json:"details"` // the technical message, if something went wrong
+	// Folder is the new folder, or "" if nothing is there. Unless all went well, its name says
+	// that it is not finished.
+	Folder  string       `json:"folder"`
+	Name    string       `json:"name"`    // of what was restored, which is in it
+	Files   int          `json:"files"`   // that are there now, also those that are not whole
+	Failed  []FailedItem `json:"failed"`  // what could not be restored
+	More    int          `json:"more"`    // how many others there are
+	Details string       `json:"details"` // the technical message, if something went wrong
+	OldName bool         `json:"oldName"` // all is there, but Folder could not get its final name
+}
+
+// FailedItem is something that could not be restored. Of a folder, all may be missing.
+type FailedItem struct {
+	Name   string `json:"name"`   // below Restored.Folder
+	Folder bool   `json:"folder"` // if it is known to be one
 }
 
 // RestoreProgress is how far Restore is. It is empty if nothing is being restored.
@@ -92,10 +102,20 @@ type history struct {
 }
 
 const (
+	// notFinished is added to the name of the folder until restic has checked all in it. A
+	// restore that is cut off can leave files of the right size with wrong content, and after a
+	// crash only the name can tell so.
+	notFinished = " (not finished)"
+
 	restoredNothing = "Nothing was restored."
 	notWhole        = "Do not trust the files that are there now: some may be missing, and others have the right size but wrong content. Delete that folder"
-	anotherTime     = "Another backup may have a good copy, so go back and choose another time."
-	failedSent      = 1000 // files that the page gets
+	// whatFailed is about a list that may have folders in it.
+	whatFailed = "The files in the list may be missing, or have the right size but wrong content. If a folder is in the list, all that was in it may be missing."
+	// cleaning is for when there was no lock, so that a cleanup can have removed data.
+	cleaning    = "Perhaps old backups are being removed from the storage just now, which gets in the way. Your backup may be fine."
+	laterAgain  = "Try again later."
+	anotherTime = "Another backup may have a good copy, so go back and choose another time."
+	failedSent  = 1000 // files that the page gets
 )
 
 func notListed() *AppError {
@@ -123,7 +143,11 @@ func (a *App) Snapshots(ctx context.Context, folder string) (History, error) {
 		return err
 	})
 	if ctx.Err() != nil || err != nil && len(all) == 0 {
-		return History{}, historyError(ctx, cmp.Or(err, ctx.Err()))
+		e := historyError(ctx, cmp.Or(err, ctx.Err()))
+		if e.Code == "damaged" {
+			e.Text, e.Do = "The list of backups is damaged and cannot be read.", "Ask the person who made the setup for help."
+		}
+		return History{}, e
 	}
 	h := History{Folders: byFolder(all, repo.Machine, folder, a.now()), Partly: err != nil}
 	if len(h.Folders) == 0 {
@@ -332,25 +356,61 @@ func (a *App) NewPlace(snapshot, parent string) (string, error) {
 	// Two versions of a file are told apart by the day that they are from.
 	name := "Files from " + s.Time.Local().Format("2 January 2006")
 	for i := 1; ; i++ {
-		place := filepath.Join(parent, name)
-		if i > 1 {
-			place += fmt.Sprintf(" (%d)", i)
+		place := numbered(filepath.Join(parent, name), i)
+		free, err := isFree(place)
+		if err == nil && free {
+			free, err = isFree(place + notFinished)
 		}
-		if _, err := os.Lstat(place); errors.Is(err, fs.ErrNotExist) {
-			return place, nil
-		} else if err != nil {
+		if err != nil {
+			slog.Warn("cannot look at the place for what is restored", "error", err)
 			return "", placeError(err)
+		} else if free {
+			return place, nil
+		}
+	}
+}
+
+// numbered is the name for the folder with number i of the same name.
+func numbered(place string, i int) string {
+	if i == 1 {
+		return place
+	}
+	return fmt.Sprintf("%s (%d)", place, i)
+}
+
+func isFree(place string) (bool, error) {
+	_, err := os.Lstat(place)
+	if errors.Is(err, fs.ErrNotExist) {
+		return true, nil
+	}
+	return false, err
+}
+
+// finished gives the folder for into its final name, as all in it is there and right. If into
+// was taken meanwhile, it gets a number. It returns where the folder is, also with an error.
+func finished(into string) (string, error) {
+	for i := 1; ; i++ {
+		place := numbered(into, i)
+		if err := paths.MoveNew(into+notFinished, place); err == nil {
+			return place, nil
+		} else if !errors.Is(err, fs.ErrExist) || i == 100 {
+			return into + notFinished, err
 		}
 	}
 }
 
 func placeError(err error) *AppError {
-	return &AppError{"place", "Nothing can be put there: " + err.Error(), "Choose another place. If the system or a program against viruses has asked about Rootcellar, allow it to use the folder."}
+	text := "Nothing can be put there."
+	if errors.Is(err, fs.ErrPermission) {
+		text = "Rootcellar may not write there."
+	}
+	return &AppError{"place", text, "Choose another place. If the system or a program against viruses has asked about Rootcellar, allow it to use the folder."}
 }
 
 // Restore puts a file or a folder from a backup in the new folder into, which must not be
-// there. Snapshot and item are as in List. It can take hours, and ends soon after ctx. If not
-// all was restored, there is an error, and Restored tells what is on the disk.
+// there. Until all is there and was checked, the name of the folder ends with notFinished.
+// Snapshot and item are as in List. It can take hours, and ends soon after ctx. If not all was
+// restored, there is an error, and Restored tells what is on the disk.
 func (a *App) Restore(ctx context.Context, snapshot, item, into string) (Restored, error) {
 	if known, _ := a.hasListed(snapshot, item); !known {
 		return Restored{}, notListed()
@@ -372,42 +432,51 @@ func (a *App) Restore(ctx context.Context, snapshot, item, into string) (Restore
 		return Restored{}, a.withCommand(c, historyError(ctx, err))
 	}
 	defer s.stayAwake()()
-	// Made here, so that it fails if something has come there since it was chosen.
-	if err := os.Mkdir(into, 0o700); errors.Is(err, fs.ErrExist) {
+	// Something can have come there since it was chosen.
+	work := into + notFinished
+	free, err := isFree(into)
+	if err == nil && free {
+		err = os.Mkdir(work, 0o700)
+	}
+	if errors.Is(err, fs.ErrExist) || err == nil && !free {
 		return Restored{}, &AppError{"taken", "There is already something at " + into + ". " + restoredNothing, "Choose the place once more."}
 	} else if err != nil {
-		return Restored{}, placeError(err)
+		return Restored{Failed: []FailedItem{}, Details: err.Error()}, placeError(err)
 	}
 
 	p := RestoreProgress{Phase: "fetching"}
 	var bytes int64
 	err = s.readAnyway(repo, func() (err error) {
-		bytes, err = repo.RestoreSize(ctx, snapshot, item, into)
+		bytes, err = repo.RestoreSize(ctx, snapshot, item, work)
 		return err
 	})
 	switch kind := restic.KindOf(err); {
 	case err == nil:
-		known, err := hasRoom(bytes, into)
+		known, err := hasRoom(bytes, work)
 		if err != nil {
-			os.Remove(into)
+			os.Remove(work)
 			return Restored{}, err
 		}
 		p.RoomUnknown = !known
 	case ctx.Err() == nil && (kind == restic.Damaged || kind == restic.Unknown):
 		p.RoomUnknown = true // what is whole can still be restored
 	default:
-		return restoreFailed(ctx, err, into)
+		return restoreFailed(ctx, err, work)
 	}
 
 	began := time.Now()
 	p.Percent = -1
 	a.setRestoring(p)
 	repo.OnRestore = func(now restic.RestoreProgress) { a.setRestoring(restoreProgress(p, now, time.Since(began))) }
-	err = s.readAnyway(repo, func() error { return repo.Restore(ctx, snapshot, item, into) })
+	err = s.readAnyway(repo, func() error { return repo.Restore(ctx, snapshot, item, work) })
 	if err != nil {
-		return restoreFailed(ctx, err, into)
+		return restoreFailed(ctx, err, work)
 	}
-	files, err := countFiles(into)
+	place, renameErr := finished(into)
+	if renameErr != nil {
+		slog.Warn("the folder with what was restored keeps its name", "error", renameErr)
+	}
+	files, err := countFiles(place)
 	if err != nil {
 		files = -1 // all is there, but cannot be counted
 	}
@@ -415,7 +484,7 @@ func (a *App) Restore(ctx context.Context, snapshot, item, into string) (Restore
 	if name == "/" {
 		name = ""
 	}
-	return Restored{Folder: into, Name: name, Files: files, Failed: []string{}}, nil
+	return Restored{Folder: place, Name: name, Files: files, Failed: []FailedItem{}, OldName: renameErr != nil}, nil
 }
 
 func restoreProgress(p RestoreProgress, now restic.RestoreProgress, worked time.Duration) RestoreProgress {
@@ -466,23 +535,28 @@ func hasRoom(bytes int64, folder string) (known bool, err error) {
 
 // restoreFailed tells what is in the new folder after a restore that did not go well. If no
 // files are, the folder is removed.
+//
+// Files of which only the rights or the time could not be set are in the list too. restic does
+// not check the content after any error, so nobody knows that they are right.
 func restoreFailed(ctx context.Context, err error, into string) (Restored, error) {
-	r := Restored{Failed: []string{}, Details: err.Error()}
-	if files, countErr := countFiles(into); countErr == nil && files == 0 {
-		removeEmpty(into)
-	} else {
-		r.Folder, r.Files = into, max(files, 0)
-	}
+	r := Restored{Failed: []FailedItem{}, Details: err.Error()}
 	var failed *restic.Error
-	kind := restic.KindOf(err)
+	kind, cleanup := restic.KindOf(err), errors.As(err, new(withoutLock))
 	if errors.As(err, &failed) {
 		for _, item := range failed.Items {
 			if len(r.Failed) == failedSent {
 				r.More = len(failed.Items) - failedSent
 				break
 			}
-			r.Failed = append(r.Failed, strings.TrimPrefix(filepath.FromSlash(item), string(filepath.Separator)))
+			name := strings.TrimPrefix(filepath.FromSlash(item), string(filepath.Separator))
+			info, err := os.Lstat(filepath.Join(into, name)) // restic makes a folder before it reads what is in it
+			r.Failed = append(r.Failed, FailedItem{Name: cmp.Or(name, "/"), Folder: err == nil && info.IsDir()})
 		}
+	}
+	if files, countErr := countFiles(into); countErr == nil && files == 0 {
+		removeEmpty(into)
+	} else {
+		r.Folder, r.Files = into, max(files, 0)
 	}
 	left := r.Folder != ""
 	again := func(first string) string {
@@ -499,19 +573,27 @@ func restoreFailed(ctx context.Context, err error, into string) (Restored, error
 	}
 	switch {
 	case ctx.Err() != nil && left:
-		return r, &AppError{"cancelled", "This was stopped before all was there.", notWhole + " when you do not need it."}
+		return r, &AppError{"cancelled", "This was stopped before all was there.", notWhole + ", and get the files back again when you want them."}
 	case ctx.Err() != nil:
 		return r, &AppError{"cancelled", "This was stopped. " + restoredNothing, ""}
-	case len(r.Failed) > 0 && (kind == restic.Damaged || kind == restic.Unknown): // it went on with the others
-		text := count(len(r.Failed)+r.More, "file") + " could not be restored."
-		do := "They may be missing, or have the right size but wrong content."
+	case failed != nil && failed.Ended && len(r.Failed) > 0 && (kind == restic.Damaged || kind == restic.Unknown): // it went on with the rest
+		do := whatFailed
 		if left {
-			do = "The others are there. These may be missing, or have the right size but wrong content."
+			do += " All other files are there."
 		}
-		if kind == restic.Damaged {
-			return r, &AppError{"partly", text, "The backup is damaged there. " + do + " " + anotherTime}
+		switch {
+		case cleanup:
+			return r, &AppError{"cleanup", "Some of it could not be restored now.", cleaning + " " + laterAgain + " " + do}
+		case kind == restic.Damaged:
+			return r, &AppError{"damaged", "Some of it could not be restored, as the backup is damaged there.", do + " " + anotherTime}
 		}
-		return r, &AppError{"partly", text, do + " You can try again with another place."}
+		return r, &AppError{"partly", "Some of it could not be restored.", do + " You can try again, also with another place."}
+	case cleanup:
+		do := cleaning + " " + laterAgain
+		if left {
+			do += " " + notWhole + "."
+		}
+		return r, &AppError{"cleanup", what("This ended"), do}
 	case kind == restic.LocalDiskFull:
 		return r, &AppError{"disk-full", what("The disk got full"), again("Make room on it, or choose a place on another disk.")}
 	case kind == restic.Offline:
@@ -548,7 +630,23 @@ func (s *session) readAnyway(repo *restic.Repo, read func() error) error {
 		repo.R.NoLock = true
 		err = read()
 	}
-	return engine.BlameTarget(s.cfg.Target, err)
+	return maybeCleanup(engine.BlameTarget(s.cfg.Target, err), repo.R.NoLock)
+}
+
+// withoutLock is an error that a cleanup can be the cause of, as there was no lock to keep it
+// from removing what was being read.
+type withoutLock struct{ error }
+
+func (e withoutLock) Unwrap() error { return e.error }
+
+// maybeCleanup marks err if it is about missing data that was read without a lock. Data that
+// is there and wrong is damaged, whatever else goes on.
+func maybeCleanup(err error, noLock bool) error {
+	var e *restic.Error
+	if noLock && errors.As(err, &e) && e.Kind == restic.Damaged && !e.WrongData {
+		return withoutLock{err}
+	}
+	return err
 }
 
 // historyError is err from reading the backups, for the person.
@@ -567,6 +665,8 @@ func historyError(ctx context.Context, err error) *AppError {
 		return busyWith(held.Command)
 	case kind == restic.Offline:
 		return &AppError{"not-reachable", "The backups cannot be reached now.", strings.TrimSpace(alert.Advice(err)) + " " + thenTry}
+	case errors.As(err, new(withoutLock)):
+		return &AppError{"cleanup", "This cannot be read now.", cleaning + " " + laterAgain}
 	case kind == restic.Damaged:
 		return &AppError{"damaged", "This part of the backup is damaged and cannot be shown.", anotherTime}
 	case kind == restic.NotInSnapshot:
