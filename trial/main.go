@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 )
 
 var ids = regexp.MustCompile(`[0-9a-f]{64}`)
@@ -53,16 +54,18 @@ func trial(name string, share bool) int64 {
 	os.WriteFile(filepath.Join(src, "f"), []byte("x"), 0o600)
 	restic(cacheOf(0), "init")
 	restic(cacheOf(0), "backup", src)
-	restic(cacheOf(1), "ls", "latest")
+	for who := 1; who < 4; who++ {
+		restic(cacheOf(who), "ls", "latest")
+	}
 	// Packs that are no longer in the repository, as after a prune or a backup that was cut
 	// off. Each restic that starts removes them from the cache.
-	for round := 0; round < 12; round++ {
-		for who := range 2 {
+	for round := 0; round < 8; round++ {
+		for who := range 4 {
 			data, _ := filepath.Glob(filepath.Join(cacheOf(who), "*", "data"))
 			if len(data) != 1 {
 				panic(fmt.Sprint(data))
 			}
-			for i := range 1500 {
+			for i := range 6000 {
 				id := fmt.Sprintf("%x", sha256.Sum256(fmt.Append(nil, round, i)))
 				os.Mkdir(filepath.Join(data[0], id[:2]), 0o700)
 				os.WriteFile(filepath.Join(data[0], id[:2], id), []byte("old"), 0o600)
@@ -72,10 +75,15 @@ func trial(name string, share bool) int64 {
 			}
 		}
 		var wg sync.WaitGroup
-		for who := range 2 {
-			wg.Go(func() { restic(cacheOf(who), "ls", "latest") })
+		for who := range 4 {
+			wg.Go(func() {
+				time.Sleep(time.Duration(who*150) * time.Millisecond)
+				restic(cacheOf(who), "ls", "latest")
+			})
 		}
 		wg.Wait()
+		left, _ := filepath.Glob(filepath.Join(cacheOf(0), "*", "data", "*", "*"))
+		fmt.Println("left in the cache:", len(left))
 	}
 	fmt.Printf("%s: %d of %d runs failed\n", name, failed.Load(), runs.Load())
 	return failed.Load()
