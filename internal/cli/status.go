@@ -224,9 +224,9 @@ func progressText(r progress.Report) string {
 			size(r.BytesDone), count(r.FilesDone, "file"), size(r.TotalBytes), count(r.TotalFiles, "file"))
 	}
 	if r.SpeedKnown && r.Speed == 0 && r.FileSpeed == 0 {
-		text += "\n  Disk read speed: nothing was read in the last minute"
+		text += "\n  Speed: no progress in the last minute"
 	} else if r.SpeedKnown {
-		text += fmt.Sprintf("\n  Disk read speed: %s/s, %s", size(r.Speed), filesPerSecond(r.FileSpeed))
+		text += fmt.Sprintf("\n  Speed: %s/s, %s, with the unchanged files that it only looks at", size(r.Speed), filesPerSecond(r.FileSpeed))
 	}
 	if left, ok := r.Left(); ok {
 		text += "\n  Time left: about " + duration(left)

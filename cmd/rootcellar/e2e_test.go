@@ -439,7 +439,7 @@ func TestSecondCopyRefused(t *testing.T) {
 	for _, command := range []string{"run", "setup", "setup --join", "new-code", "check"} {
 		w.want(1, words(command), "running", "stop")
 	}
-	w.want(0, words("status"), "running")
+	w.want(0, words("status"), "runs in a window")
 	w.want(0, []string{"snapshots", w.docs})
 	w.want(0, []string{"restore", "latest", file, "--to", filepath.Join(w.dir, "restored")})
 	w.wantFile(filepath.Join(w.dir, "restored", "a"), "a")
