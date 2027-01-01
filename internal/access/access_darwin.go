@@ -9,7 +9,8 @@ import (
 
 var probes = []string{"Library/Safari", "Library/Mail", "Library/Messages"}
 
-// OpenSettings shows the page in System Settings where a person can turn on the access.
+// OpenSettings opens System Settings for a person to turn on the access. From macOS 27.3,
+// Apple no longer supports the link, and it shows Privacy & Security, one click away.
 func OpenSettings(ctx context.Context) error {
 	return exec.CommandContext(ctx, "/usr/bin/open", "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles").Run()
 }

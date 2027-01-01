@@ -355,10 +355,14 @@ To back them up too, open this page, if it does not open by itself:
 
   System Settings, Privacy & Security, Full Disk Access
 
-Turn on Rootcellar there.`)
+From macOS 27.3, only Privacy & Security opens by itself, and you click Full Disk
+Access there. Turn on Rootcellar in the list.`)
 	if job, _, err := c.job(); err == nil && job.App != "" {
 		c.say("If it is not in the list, click + and choose\n\n  %s", job.App)
 	}
+	c.say(`
+macOS may warn, and offer to give access to some folders only. Rootcellar needs full
+access ("Bypass System Protections") to back up everything you chose.`)
 	c.say("")
 	open := c.openAccessSettings
 	if open == nil {

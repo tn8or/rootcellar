@@ -872,3 +872,12 @@ func TestAdviceAboutTheMacJob(t *testing.T) {
 		}
 	}
 }
+
+// On a Mac, no program has to be closed, and nothing about Windows helps.
+func TestAdviceAboutFilesOnAMac(t *testing.T) {
+	a := &Alerter{MacJob: true, CloudFiles: true, ReadsOpenFiles: true}
+	todo := a.filesTodo("/Users/anna")
+	if !strings.Contains(todo, "belong to macOS") || strings.Contains(todo, "Windows") || strings.Contains(todo, "Close the programs") {
+		t.Errorf("%q", todo)
+	}
+}

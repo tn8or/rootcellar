@@ -163,7 +163,9 @@ export const texts = {
     accessText: "macOS keeps some files from Rootcellar, such as those of Mail, Messages and Safari, until you allow it.",
     accessSteps: [
       "Open System Settings with the button below.",
+      "Click Full Disk Access, if that page is not open already.",
       "Turn on Rootcellar in the list. macOS asks for your password or your finger.",
+      "If macOS warns and offers to choose folders, choose Bypass System Protections. Otherwise Rootcellar cannot back up everything you chose.",
       "If macOS offers to quit Rootcellar and open it again, say yes.",
     ],
     accessMissing: "Is Rootcellar not in the list? Press + and choose {app}. This page sees by itself when it is done.",

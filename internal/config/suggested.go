@@ -30,6 +30,7 @@ var suggested = map[string][]ruleGroup{
 			"~/Library/Caches",
 			"~/Library/Containers/*/Data/Library/Caches",
 			"~/Library/Group Containers/*/Library/Caches",
+			"~/Library/Group Containers/*/Caches",
 			"~/Library/Application Support/*/Cache",
 			"Code Cache",
 			"GPUCache",
@@ -40,6 +41,11 @@ var suggested = map[string][]ruleGroup{
 			"~/Library/Developer/Xcode/DerivedData",
 			"~/Library/Developer/Xcode/iOS DeviceSupport",
 		})},
+		{"Files that macOS keeps closed to all programs, also with Full Disk Access.", "Files that macOS keeps closed to all programs", []string{
+			"~/Library/Application Support/FileProvider/*/wharf/tombstone",
+			"~/Library/Developer/CoreDevice/DeviceFS",
+			"~/Library/Group Containers/group.com.apple.secure-control-center-preferences",
+		}},
 		{"Everything in Docker, also its volumes. Remove this if they hold data of yours.", plainDocker, []string{
 			"~/Library/Containers/com.docker.docker/Data/vms",
 		}},
