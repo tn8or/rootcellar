@@ -178,7 +178,7 @@ func TestLinuxExcludes(t *testing.T) {
 		".bashrc":                                      true,
 		".cache/a":                                     false,
 		"Documents/Cache/a":                            true,
-		"Documents/cache/a":                            true,
+		"Pictures/cache/a":                             true,
 		".local/share/Trash/files/a":                   false,
 		".local/share/keyrings/login.keyring":          true,
 		".local/share/containers/storage/a":            false,
