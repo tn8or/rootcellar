@@ -10,7 +10,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"strconv"
+	"sync/atomic"
 	"time"
 
 	"github.com/tn8or/rootcellar/internal/access"
@@ -256,16 +256,25 @@ func (s *session) open() (*restic.Repo, error) {
 // work without the state, as that must not keep anybody from the backups, but then
 // repo.Machine is "".
 func (c *call) openToRead() (repo *restic.Repo, done func(), err error) {
-	s, err := c.loadConfig()
+	_, repo, done, err = c.reader()
+	return repo, done, err
+}
+
+// readers counts the readers of this program, as the app can have more than one at a time.
+var readers atomic.Int64
+
+// reader is openToRead, and also returns the session.
+func (c *call) reader() (s *session, repo *restic.Repo, done func(), err error) {
+	s, err = c.loadConfig()
 	if err != nil {
-		return nil, func() {}, err
+		return nil, nil, func() {}, err
 	}
 	if st, err := state.Load(c.dir.State()); err == nil && st.RecoveryConfirmed { // or it is a new one
 		s.state = st
 	}
-	s.ssh.Tag, s.ssh.Traffic = strconv.Itoa(os.Getpid()), ""
+	s.ssh.Tag, s.ssh.Traffic = fmt.Sprintf("%d-%d", os.Getpid(), readers.Add(1)), ""
 	repo, err = s.open()
-	return repo, s.ssh.RemoveTagged, err
+	return s, repo, s.ssh.RemoveTagged, err
 }
 
 // reading calls read, which only reads from repo. If a cleanup has locked it, which

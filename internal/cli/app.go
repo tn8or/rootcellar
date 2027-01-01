@@ -20,8 +20,8 @@ import (
 )
 
 // App offers what the commands do to the window: without questions or printed text, and
-// with errors that say what to do. Only Overview may be called while another call is not
-// done.
+// with errors that say what to do. Only Overview and what is in app_restore.go may be called
+// while another call is not done.
 type App struct {
 	program Program
 	dataDir string
@@ -34,6 +34,8 @@ type App struct {
 	accessTried   bool // the job was started again as hasAccess said yes
 	installChecks sync.Once
 	canInstall    bool // what Service.Check said, which does not change
+
+	history history // for what is in app_restore.go
 
 	mu       sync.Mutex // for what Overview remembers
 	setup    *loadedSetup
