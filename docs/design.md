@@ -180,7 +180,7 @@ Mail goes through ordinary SMTP with a separate account. If it cannot be sent, o
 - [x] How many connections does a backup use? One at first and up to `connections`, for each restic process. The engine runs one restic process at a time.
 - [ ] Can the separate check read every machine's folder without the main account?
 - [x] Does restic work over SFTP with an SSH key from a Windows service? Yes, with our own SSH client.
-- [x] Can a person who is not an administrator use the service on Windows? Yes: setup, `status`, `backup`, `restore`, `start` and `stop`, after an administrator has run `install`. That person can change neither the program nor the service.
+- [x] Can a person who is not an administrator use the service on Windows? Yes: setup, `status`, `backup`, `restore`, `start`, `stop` and `restart`, after an administrator has run `install`. That person can change neither the program nor the service.
 - [x] Does a stop during a backup on Windows leave a shadow copy? No, as restic is interrupted and not killed. See [the trial](restic-behaviour.md#in-the-background).
 - [ ] What does a restart or shutdown of Windows during a backup leave behind? Windows gives a service little time then. `stop` is tested, but not this.
 - [ ] Can the service on Windows open a share on another computer, and what does `install` say when it cannot?

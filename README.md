@@ -66,12 +66,13 @@ After that, open a new Terminal window:
 rootcellar status      # when each folder was backed up, and what is wrong
 rootcellar stop        # until you log in again, or start it
 rootcellar start
+rootcellar restart     # after you change the configuration
 rootcellar uninstall   # no longer runs in the background
 ```
 
 macOS keeps some files from all programs, such as those of Mail, Messages and Safari, until you give a program Full Disk Access. Other folders, such as Documents and Desktop, may be kept from it too. If Rootcellar needs the access for the folders you back up, `install` opens the page in System Settings: Privacy & Security, Full Disk Access. Turn on Rootcellar there, and press Enter in Terminal. If Rootcellar is not in the list, click + and choose the installed app. `install` then starts Rootcellar again, as macOS gives the access only to a program that starts, and tells if it worked.
 
-Without the access, everything that Rootcellar can read is still backed up. `status` tells about the problem at once, and a mail does after 15 minutes. After a backup, `rootcellar status --files` lists what could not be read. To turn the access on later, do the same in System Settings, and run `rootcellar stop` and `rootcellar start`. If you can do without the files of Mail, Messages and Safari, add `~/Library/Mail`, `~/Library/Messages` and `~/Library/Safari` to `exclude` in the configuration instead, and stop and start in the same way.
+Without the access, everything that Rootcellar can read is still backed up. `status` tells about the problem at once, and a mail does after 15 minutes. After a backup, `rootcellar status --files` lists what could not be read. To turn the access on later, do the same in System Settings, and run `rootcellar restart`. If you can do without the files of Mail, Messages and Safari, add `~/Library/Mail`, `~/Library/Messages` and `~/Library/Safari` to `exclude` in the configuration instead, and restart in the same way.
 
 To update, delete the old download first, or the new one gets another name, such as `Rootcellar 2.app`, and it is easy to install the old one again. Then download the new app and run `install` from it. It says which version it installs, and which one that replaces. There is one background job for each user, so to change to a setup in another data folder, run `uninstall` first. `uninstall` keeps the app, the setup and the backups. When you no longer need the app, move it to the Trash. If you used `--data-dir` for the setup, add it to all these commands.
 
@@ -86,7 +87,7 @@ photos:
   keep_free: 20GB   # nothing is fetched when less is free
 ```
 
-Then run `rootcellar stop` and `rootcellar start`. macOS asks if Rootcellar may read your photos. Choose full access. Nothing in Photos or iCloud is changed. The first time can take days, and other folders are backed up in between. `status` shows how far it is. To restore, use `photos` as the folder: `rootcellar restore latest photos/2024/05 --to ~/restored`.
+Then run `rootcellar restart`. macOS asks if Rootcellar may read your photos. Choose full access. Nothing in Photos or iCloud is changed. The first time can take days, and other folders are backed up in between. `status` shows how far it is. To restore, use `photos` as the folder: `rootcellar restore latest photos/2024/05 --to ~/restored`.
 
 Photos keeps a copy of what is fetched, and we do not know yet when macOS removes it. So the disk may fill up to the limit in `keep_free`. Rootcellar then waits for more space and goes on by itself.
 
@@ -119,6 +120,7 @@ rootcellar backup   # now, and not when it is time
 rootcellar restore latest ~/Documents/letter.txt --to ~/restored
 rootcellar stop     # until the computer restarts, or you start it
 rootcellar start
+rootcellar restart  # after you change the configuration
 ```
 
 To update, download the new program and run `install` with it as administrator. To remove Rootcellar, run `.\rootcellar.exe uninstall` as administrator, with a downloaded program. It keeps the setup in `C:\ProgramData\Rootcellar`, and the backups.
@@ -150,7 +152,7 @@ On other systems, download [the program for amd64](https://github.com/tn8or/root
 - **Your own files:** run everything as yourself, without `sudo`. Rootcellar then has only your rights. So that it also runs when you are not logged in, `install` lets your programs do that (`loginctl enable-linger`). It says so if the system refuses.
 - **A whole server:** run everything as root, with `sudo` in front of both `setup` and `install`. Rootcellar can then read all files. `~` is the home folder of root, so write full paths, such as `/etc` and `/srv`. Root does not run a setup that belongs to somebody else.
 
-The setup is in `~/.config/Rootcellar`, with the keys in files that only you can read. `rootcellar stop`, `start`, `status` and `uninstall` work as on a Mac. The job is `rootcellar.service`, so `systemctl --user status rootcellar` works too, or without `--user` for root. What it does is in `service.log` in the folder with the setup.
+The setup is in `~/.config/Rootcellar`, with the keys in files that only you can read. `rootcellar stop`, `start`, `restart`, `status` and `uninstall` work as on a Mac. The job is `rootcellar.service`, so `systemctl --user status rootcellar` works too, or without `--user` for root. What it does is in `service.log` in the folder with the setup.
 
 To update, install the new package. The background job then starts again with the new program. Without the package, run `install` with the new program. Before you remove the package, run `rootcellar uninstall`, as the job otherwise stays and starts again if the package comes back. The setup and the backups are kept.
 

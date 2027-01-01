@@ -265,7 +265,13 @@ func TestServiceControl(t *testing.T) {
 		return held && holder.Command == "run" && holder.Repository == datadir.RepositoryOpened
 	}
 	i.waitUntil("the start", 30*time.Second, running)
+	started := i.wantRunning()
+	i.say(i.installed, 0, words("restart"), "is started again")
+	i.waitUntil("the restart", 30*time.Second, running)
 	second := i.wantRunning()
+	if second == started {
+		t.Errorf("process %d again after restart", second)
+	}
 
 	if err := syscall.Kill(second, syscall.SIGKILL); err != nil {
 		t.Fatal(err)
