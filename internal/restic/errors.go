@@ -78,6 +78,9 @@ type Error struct {
 }
 
 func (e *Error) Error() string {
+	if e.Kind == PhotosRefused || e.Kind == PhotosIncomplete { // restic has no part in it
+		return e.Message
+	}
 	return fmt.Sprintf("restic: %s (exit code %d)", e.Message, e.ExitCode)
 }
 

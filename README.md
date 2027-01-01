@@ -104,7 +104,7 @@ Then run `rootcellar restart`. macOS asks if Rootcellar may read your photos. Ch
 
 If you also back up your whole home folder or `~/Pictures`, add `~/Pictures/*.photoslibrary` to `exclude`. That is where Photos keeps its own files: previews, which it can make again, and copies of what is fetched, which would be read twice. It also holds keywords and the names of people, which `photos` does not get. Leave the rule out if you want a copy of those.
 
-Photos keeps a copy of what is fetched, and we do not know yet when macOS removes it. So the disk may fill up to the limit in `keep_free`. Rootcellar then waits for more space and goes on by itself.
+Photos keeps a copy of what is fetched, and macOS removes it only when it finds space short. We do not know yet how short, but 20 GB free was not enough to make it. So the disk may fill up to the limit in `keep_free`. Rootcellar then waits for more space and goes on by itself. You can set `keep_free` as low as 5GB.
 
 ### Windows
 

@@ -343,6 +343,9 @@ func (s *session) issues(b background) []alert.Issue {
 			delete(s.state.Problems, problem) // which is not saved
 		}
 	}
+	if s.photosWaitForSpace() { // which is told in another way. A backup that is overdue still counts
+		delete(s.state.Problems, engine.FolderProblem+s.photosFolder()) // which is not saved
+	}
 	issues := alerter.Issues()
 	for _, found := range s.found(alerter, b) {
 		// A backup may have failed for the same reason since.

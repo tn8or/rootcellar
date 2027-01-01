@@ -135,6 +135,7 @@ type look struct {
 	busy         []Note // what goes on, most important first
 	oldest       time.Time
 	first        string // a folder that has no backup yet
+	noSpace      bool   // the photos wait for space, so not all are in the backup
 	serviceTitle Note   // what is wrong with how Rootcellar runs
 }
 
@@ -145,7 +146,8 @@ type look struct {
 //  1. stopped: no backups are made by itself, whatever else is true.
 //  2. attention: something is wrong that a person should look at. Backups may go on.
 //  3. unknown: nothing wrong is seen, but not everything could be looked at.
-//  4. working: a backup runs, Rootcellar is starting, or a folder waits for its first.
+//  4. working: a backup runs, Rootcellar is starting, the photos wait for space, or a folder
+//     waits for its first.
 //  5. ok: the background job runs, and every folder has a backup that is new enough.
 func (l *look) decide() {
 	o := &l.out
@@ -161,6 +163,8 @@ func (l *look) decide() {
 		set("unknown", "unknown", "Rootcellar cannot tell how your backups are")
 	case len(l.busy) > 0:
 		set("working", l.busy[0].Code, l.busy[0].Text)
+	case l.noSpace:
+		set("working", "photos-wait", "The Photos library waits for space on this Mac")
 	case l.first != "":
 		set("working", "first-backup", fmt.Sprintf(`%s waits for its first backup`, l.nameOf(l.first)))
 	case o.Setup == "done" && o.Service == "running" && !l.oldest.IsZero():
@@ -428,6 +432,7 @@ func (l *look) backups(s *session, setup *loadedSetup, b background) {
 		working := true // as in status
 		if l.c.isPhotos(f.Path) {
 			folder.Photos, working = l.c.photosFacts(runs)
+			l.noSpace = !runs && l.c.photosWaitForSpace()
 		}
 		if runs {
 			folder.Progress = l.progress(f.Path, st, working)

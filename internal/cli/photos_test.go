@@ -58,7 +58,22 @@ func TestPhotos(t *testing.T) {
 	if err := errors.Join(err, os.MkdirAll(m.dir.Photos(), 0o700), os.WriteFile(filepath.Join(m.dir.Photos(), "status.json"), b, 0o600)); err != nil {
 		t.Fatal(err)
 	}
-	m.want(0, "status", nil, "400 of 1000 photos and videos (5.0 GB)", "Could not be fetched: 2.", "No longer in Photos: 3.", "19.0 GB, or 60.0 GB with", "more than 20.0 GB")
+	// That it waits for space is no problem, but to have no connection is one.
+	problem := state.Problem{Since: now, Kind: restic.PhotosIncomplete.String(), Text: "400 of 1000"}
+	st := &state.State{MachineID: "m", RecoveryConfirmed: true, Problems: map[string]state.Problem{engine.FolderProblem + folder: problem}}
+	if err := st.Save(m.dir.State()); err != nil {
+		t.Fatal(err)
+	}
+	m.want(0, "status", nil, "400 of 1000 photos and videos (5.0 GB)", "Could not be fetched: 2.", "No longer in Photos: 3.", "19.0 GB, or 60.0 GB with", "over 20.0 GB is free")
+	if strings.Contains(m.out.String(), "PROBLEM") {
+		t.Errorf("waiting is a problem:\n%s", &m.out)
+	}
+	report.Waits = "iCloud"
+	b, err = json.Marshal(report)
+	if err := errors.Join(err, os.WriteFile(filepath.Join(m.dir.Photos(), "status.json"), b, 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	m.want(0, "status", nil, "PROBLEM", "not all photos are in the backup yet")
 
 	// Turned off, what protects the snapshots stays.
 	m.configure(string(config))
@@ -145,8 +160,11 @@ func TestOverviewOfPhotos(t *testing.T) {
 			headline: "Some files in the Photos library cannot be read", details: "a photo from 2024", leftOut: "Of the Photos library, 1 that could not be fetched from Photos.",
 			facts: []string{"In the backup: 400 of 1000 photos and videos (5.0 GB)", "Could not be fetched: 2", "No longer in Photos: 3. New backups leave them out 30 days after they disappeared"}},
 		"no room": {state: well, report: func(r *photos.Report) { r.Waits, r.KeepFree = "space", 20e9 }, problem: restic.PhotosIncomplete.String(),
+			headline: "The Photos library waits for space on this Mac",
+			facts:    []string{"In the backup: 400 of 1000 photos and videos (5.0 GB)", "Waiting for space: it fetches more when over 20.0 GB is free, and looks about once an hour. What is fetched is safe in the backup. macOS may free some space by itself. To go on sooner, free some on this Mac"}},
+		"no connection": {state: well, report: func(r *photos.Report) { r.Waits = "iCloud" }, problem: restic.PhotosIncomplete.String(),
 			headline: "Not all photos are in the backup yet", details: "The Photos library is not done",
-			facts: []string{"In the backup: 400 of 1000 photos and videos (5.0 GB)", "Waits for more than 20.0 GB to be free before it fetches more. It looks about once an hour"}},
+			facts: []string{"In the backup: 400 of 1000 photos and videos (5.0 GB)"}},
 		"too old": {state: with(func(f *state.FolderState) {
 			f.LastSuccess, f.LastAttempt, f.NoSuccessSince = now.Add(-96*time.Hour), now.Add(-96*time.Hour), now.Add(-96*time.Hour)
 		}), headline: "The Photos library has not been backed up for too long", facts: []string{"In the backup: 400 of 1000 photos and videos (5.0 GB)"}},

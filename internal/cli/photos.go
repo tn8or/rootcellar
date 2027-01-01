@@ -159,6 +159,13 @@ func (r repoWithPhotos) Restore(ctx context.Context, snapshotID, item, targetDir
 		Message: fmt.Sprintf("%s in the snapshot %s is not as it was when it was fetched from Photos", item, snapshotID)}
 }
 
+// photosWaitForSpace tells whether the newest backup of the photos ended well, but for a lack
+// of space to fetch the rest.
+func (c *call) photosWaitForSpace() bool {
+	r, ok := photos.ReadReport(c.dir.Photos())
+	return ok && r.Ended && r.Waits == "space"
+}
+
 // sayPhotos tells how far the backup of the Photos library is. uploading tells whether
 // restic works on it now, and not only what it said about the portion before.
 func (c *call) sayPhotos(runs bool, now time.Time) (uploading bool) {
@@ -185,7 +192,7 @@ func (c *call) sayPhotos(runs bool, now time.Time) (uploading bool) {
 		c.say("  Free on this Mac %s: %s, or %s with what macOS says it can remove by itself", lastTime(r.At, now), size(r.Space.Free), size(r.Space.Usable))
 	}
 	if !runs && r.Waits == "space" {
-		c.say("  %s", photosWait(r))
+		c.say("  %s\n  %s\n  free some on this Mac, or set a lower keep_free for photos in the configuration", photosWait(r), photosSafe)
 	}
 	return uploads(r)
 }
@@ -214,8 +221,10 @@ func photosGone(r photos.Report) string {
 }
 
 func photosWait(r photos.Report) string {
-	return fmt.Sprintf("Waits for more than %s to be free before it fetches more. It looks about once an hour", size(r.KeepFree))
+	return fmt.Sprintf("Waiting for space: it fetches more when over %s is free, and looks about once an hour.", size(r.KeepFree))
 }
+
+const photosSafe = "What is fetched is safe in the backup. macOS may free some space by itself. To go on sooner,"
 
 // photosFacts is sayPhotos for the window, which has the files that failed in another place.
 func (c *call) photosFacts(runs bool) (facts []string, uploading bool) {
@@ -236,7 +245,7 @@ func (c *call) photosFacts(runs bool) (facts []string, uploading bool) {
 	if runs && !r.Ended {
 		facts = append(facts, "Now: "+r.Doing)
 	} else if !runs && r.Waits == "space" {
-		facts = append(facts, photosWait(r))
+		facts = append(facts, photosWait(r)+" "+photosSafe+" free some on this Mac")
 	}
 	return facts, uploads(r)
 }

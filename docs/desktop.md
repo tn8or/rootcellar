@@ -56,7 +56,7 @@ The texts from Go are in English. So that the window can have them in another la
 | Code | Where |
 |---|---|
 | `last-backup`, `all-backed-up` | Headline of "ok" |
-| `backing-up`, `starting`, `soon`, `first-backup` | Headline of "working" |
+| `backing-up`, `starting`, `soon`, `photos-wait`, `first-backup` | Headline of "working" |
 | `problems` | Headline, when there is more than one. With one, it has the code of that |
 | `unknown`, `none`, `unfinished` | Headline: the state is not known, nothing is set up, the setup is not finished |
 | `stopped`, `missing`, `does-not-start`, `older`, `window`, `not-installed` | Problem with how Rootcellar runs |
