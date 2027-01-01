@@ -54,7 +54,8 @@ jobs:
           fi
           echo "RESTIC_BIN=$bin" >> "$GITHUB_ENV"
       - run: go vet ./...
-      - run: go test ./...
+      # cmd/rootcellar takes up to 10 minutes on Windows, where Go would stop it.
+      - run: go test -timeout 20m ./...
       # It tells how close Windows came to refusing a file that is read all the time.
       - if: runner.os == 'Windows'
         run: go test -count=1 -v -run '^TestReadWhileItIsWritten$' ./internal/atomicfile
