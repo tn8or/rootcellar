@@ -5,14 +5,20 @@ package main
 /*
 #cgo CFLAGS: -x objective-c
 #cgo LDFLAGS: -framework Cocoa -framework WebKit
+#include <stdatomic.h>
 #include <stdbool.h>
 #import <Cocoa/Cocoa.h>
 #import <WebKit/WebKit.h>
 #import <objc/runtime.h>
 
+static atomic_int refused;
+
+static int refusedPages(void) { return atomic_load(&refused); }
+
 static void decide(id self, SEL selector, WKWebView *view, WKNavigationAction *action, void (^answer)(WKNavigationActionPolicy)) {
 	NSURL *url = action.request.URL;
 	BOOL own = [url.scheme isEqualToString:@"wails"] && [url.host isEqualToString:@"localhost"];
+	if (!own) atomic_fetch_add(&refused, 1);
 	answer(own ? WKNavigationActionPolicyAllow : WKNavigationActionPolicyCancel);
 }
 
@@ -63,6 +69,9 @@ func (s *shell) tell(title, text string, then func()) {
 func letOtherInstanceComeForward() {}
 
 func stayOnOwnPage() bool { return bool(C.stayOnOwnPage()) }
+
+// refusedPages is how often the window was not allowed to leave its page.
+func refusedPages() int { return int(C.refusedPages()) }
 
 // trayShown tells if the menu bar has the icon.
 func (s *shell) trayShown() bool {

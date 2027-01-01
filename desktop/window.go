@@ -38,6 +38,10 @@ type shell struct {
 	notes  *notifier
 	test   *selfTest // or nil
 
+	hidden   bool          // at the start
+	started  chan struct{} // closed when all of the above is there
+	wentBack atomic.Int32  // how often the window went back to its page
+
 	moving sync.Mutex // while the window is shown or hidden
 	first  sync.Once  // the first time that it is shown
 
@@ -57,8 +61,9 @@ type shell struct {
 	looked     atomic.Int64 // when the backups were last looked at, in nanoseconds
 }
 
-func newShell(test *selfTest) *shell {
-	s := &shell{test: test, dock: dock.New(), notes: newNotifier(), engine: newEngine()}
+// newShell makes the app. With hidden, the window is not shown before the person asks for it.
+func newShell(test *selfTest, hidden bool) *shell {
+	s := &shell{test: test, hidden: hidden, started: make(chan struct{}), dock: dock.New(), notes: newNotifier(), engine: newEngine()}
 	s.page = ui.New(bridge.New(map[string]bridge.Func{
 		"about":     bridge.Call(s.about),
 		"ready":     bridge.Call(s.ready),
@@ -83,19 +88,20 @@ func newShell(test *selfTest) *shell {
 			WndClass:                      "Rootcellar",
 			DisableQuitOnLastWindowClosed: true,
 			WebviewUserDataPath:           s.webFolder(),
-			// WebView2 finds no other computer, whatever the page or Edge itself asks for.
+			// WebView2 finds no other computer, whatever the page or Edge itself asks for. A
+			// proxy would find them for it.
 			AdditionalBrowserArgs: []string{`--host-resolver-rules="MAP * ~NOTFOUND"`, "--disable-background-networking", "--disable-pinch"},
 		},
 	}
 	if test == nil {
 		options.SingleInstance = &application.SingleInstanceOptions{
 			UniqueID:               "dk.rootcellar.app",
-			OnSecondInstanceLaunch: func(application.SecondInstanceData) { s.open() },
+			OnSecondInstanceLaunch: func(application.SecondInstanceData) { go s.openWhenStarted() },
 		}
 		letOtherInstanceComeForward()
 	}
 	s.app = application.New(options) // ends the program if another instance runs
-	s.notes.clicked(s.open)
+	s.notes.clicked(func() { go s.openWhenStarted() })
 
 	if runtime.GOOS == "darwin" {
 		s.app.Menu.Set(s.macMenu())
@@ -108,6 +114,7 @@ func newShell(test *selfTest) *shell {
 	goBack := func(*application.WindowEvent) {
 		if s.page.Left() {
 			slog.Warn("the window loaded something else than its page, and goes back")
+			s.wentBack.Add(1)
 			s.window.SetURL("/")
 		}
 	}
@@ -119,12 +126,16 @@ func newShell(test *selfTest) *shell {
 	s.app.Event.OnApplicationEvent(events.Mac.ApplicationShouldHandleReopen, func(*application.ApplicationEvent) { s.open() })
 	s.app.Event.OnApplicationEvent(events.Common.ThemeChanged, func(*application.ApplicationEvent) { s.paint() })
 	s.app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
+		close(s.started)
 		if test != nil {
 			test.run(s)
 			return
 		}
-		time.AfterFunc(showAnyway, s.openFirst)
+		if !hidden {
+			time.AfterFunc(showAnyway, s.openFirst)
+		}
 		go s.look()
+		go s.renew()
 	})
 	s.makeTray()
 	return s
@@ -201,6 +212,12 @@ func (s *shell) open() {
 	s.window.Focus()
 }
 
+// openWhenStarted is for what can come from outside while the app still starts.
+func (s *shell) openWhenStarted() {
+	<-s.started
+	s.open()
+}
+
 func (s *shell) openFirst() { s.first.Do(s.open) }
 
 func (s *shell) hide() {
@@ -243,7 +260,9 @@ func (s *shell) ready(_ context.Context, page ready) (any, error) {
 	if s.test != nil {
 		s.test.pageReady(page)
 	}
-	go s.openFirst() // the page may not wait for its own window
+	if !s.hidden {
+		go s.openFirst() // the page may not wait for its own window
+	}
 	return nil, nil
 }
 

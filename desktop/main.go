@@ -6,25 +6,30 @@ package main
 
 import (
 	"cmp"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
+	"strings"
 )
 
 // number is the version, as in 0.1.42. The build sets it.
 var number string
 
 func main() {
-	// Wails has an updater that replaces files when this is set, before anything else. Another
-	// program could so use the access to files that macOS has given to Rootcellar.
-	os.Unsetenv("WAILS_UPDATER_HELPER_MODE")
+	forgetOrders()
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn})))
 	var test *selfTest
+	hidden := len(os.Args) == 2 && os.Args[1] == "--hidden" // see renew
 	// Windows adds arguments of its own when a notification is clicked, so others are no error.
 	if len(os.Args) == 3 && os.Args[1] == "--self-test" {
-		test = newSelfTest(os.Args[2])
+		var err error
+		if test, err = newSelfTest(os.Args[2]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
 	}
 	if problem := cannotRun(); problem != "" {
 		if test != nil {
@@ -33,12 +38,26 @@ func main() {
 		tellBeforeStart(problem)
 		os.Exit(1)
 	}
-	if err := newShell(test).app.Run(); err != nil {
+	if err := newShell(test, hidden).app.Run(); err != nil {
 		if test != nil {
 			test.end(err.Error())
 		}
 		tellBeforeStart("Rootcellar cannot open its window: " + err.Error())
 		os.Exit(1)
+	}
+}
+
+// forgetOrders removes the environment variables with which another program could make this
+// one do something else. Wails has an updater that replaces any file when WAILS_UPDATER_HELPER
+// is set, and so with the access to files that macOS has given to Rootcellar. WebView2 can be
+// told to open a port. It must be called before application.New.
+func forgetOrders() {
+	for _, variable := range os.Environ() {
+		name, _, _ := strings.Cut(variable, "=")
+		// Windows does not tell upper and lower case apart.
+		if strings.ToUpper(name) == "WAILS_UPDATER_HELPER_MODE" {
+			os.Unsetenv(name)
+		}
 	}
 }
 

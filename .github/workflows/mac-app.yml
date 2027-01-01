@@ -205,7 +205,9 @@ jobs:
           mkdir "$RUNNER_TEMP/downloaded"
           ditto -x -k "$zip" "$RUNNER_TEMP/downloaded"
           # The mark must have followed the program, or this proves nothing.
-          xattr -p com.apple.quarantine "$ROOTCELLAR_APP/Contents/MacOS/rootcellar"
+          for program in rootcellar rootcellar-app; do
+            xattr -p com.apple.quarantine "$ROOTCELLAR_APP/Contents/MacOS/$program"
+          done
           go test -count=1 -v -timeout 10m -run '^TestServiceInstall(WhileOpen)?$' ./cmd/rootcellar
 
   # Adds the app to the pre-release "dev", which CI keeps at the newest main.

@@ -25,8 +25,6 @@ func program(t *testing.T) string {
 
 func TestWindowSelfTest(t *testing.T) {
 	app := program(t)
-	// It must not become the updater of Wails, which ends at once.
-	t.Setenv("WAILS_UPDATER_HELPER_MODE", "1")
 	result := filepath.Join(t.TempDir(), "result æ.json")
 	begin := time.Now()
 	out, err := exec.Command(app, "--self-test", result).CombinedOutput()
@@ -34,6 +32,51 @@ func TestWindowSelfTest(t *testing.T) {
 	b, _ := os.ReadFile(result)
 	if want := `{"window":true,"tray":true,"bridge":true}`; err != nil || strings.TrimSpace(string(b)) != want {
 		t.Errorf("%v: %s", err, b)
+	}
+}
+
+// Wails can make the app an updater that replaces any file, with the access to files that the
+// person has given to Rootcellar.
+func TestWindowIsNoUpdater(t *testing.T) {
+	app := program(t)
+	dir := t.TempDir()
+	target, result := filepath.Join(dir, "target"), filepath.Join(dir, "result.json")
+	for path, content := range map[string]string{target: "old", filepath.Join(dir, "new"): "new"} {
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("WAILS_UPDATER_HELPER", "1")
+	t.Setenv("WAILS_UPDATER_HELPER_TARGET", target)
+	t.Setenv("WAILS_UPDATER_HELPER_NEW", filepath.Join(dir, "new"))
+	t.Setenv("WAILS_UPDATER_HELPER_LOG", filepath.Join(dir, "log"))
+	t.Setenv("WAILS_UPDATER_HELPER_READY", filepath.Join(dir, "ready"))
+	out, err := exec.Command(app, "--self-test", result).CombinedOutput()
+	b, _ := os.ReadFile(result)
+	if want := `{"window":true,"tray":true,"bridge":true}`; err != nil || strings.TrimSpace(string(b)) != want {
+		t.Errorf("it did not start as usual: %v: %s\n%s", err, b, out)
+	}
+	if b, err := os.ReadFile(target); err != nil || string(b) != "old" {
+		t.Errorf("the target is now %q, %v", b, err)
+	}
+	for _, name := range []string{"target.bak", "log", "ready"} {
+		if _, err := os.Lstat(filepath.Join(dir, name)); err == nil {
+			t.Errorf("it made the file %s", name)
+		}
+	}
+}
+
+func TestWindowSelfTestKeepsFiles(t *testing.T) {
+	app := program(t)
+	file := filepath.Join(t.TempDir(), "precious")
+	if err := os.WriteFile(file, []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := exec.Command(app, "--self-test", file).Run(); err == nil {
+		t.Error("no error")
+	}
+	if b, err := os.ReadFile(file); err != nil || string(b) != "old" {
+		t.Errorf("the file is now %q, %v", b, err)
 	}
 }
 

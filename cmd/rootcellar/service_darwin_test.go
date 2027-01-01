@@ -221,43 +221,80 @@ func TestServiceInstall(t *testing.T) {
 	i.say(i.installed, 0, words("status"), `Start it with "rootcellar run"`)
 }
 
-// An update does not disturb the window that is open, and the new one works after it.
+// windowPID returns the process of the window of the installed app, or 0.
+func (i *installation) windowPID() int {
+	b, _ := exec.Command("/usr/bin/pgrep", "-f", "^"+regexp.QuoteMeta(i.program(i.installed)+"-app")).Output()
+	pid, _ := strconv.Atoi(strings.TrimSpace(string(b))) // 0 if there are two
+	return pid
+}
+
+// inDock tells if a process has an icon in the Dock, as the app has while its window is open.
+func (i *installation) inDock(pid int) bool {
+	b, _ := exec.Command("/usr/bin/lsappinfo", "info", "-only", "ApplicationType", "-app", "pid="+strconv.Itoa(pid)).Output()
+	return strings.Contains(string(b), "Foreground")
+}
+
+// An update does not disturb the window that is open. When the window is hidden, the new app
+// takes over. Both are opened as a person does, while the job from the same app runs.
 func TestServiceInstallWhileOpen(t *testing.T) {
 	i := newInstallation(t)
 	i.install(i.app)
 	before := i.installedApp()
-	window := func() string { return i.program(i.installed) + "-app" }
-
-	open := exec.Command(window())
-	if err := open.Start(); err != nil {
-		t.Fatal(err)
-	}
-	ended := make(chan error, 1)
-	go func() { ended <- open.Wait() }()
-	defer open.Process.Kill()
-	stillOpen := func(when string) {
-		t.Helper()
-		select {
-		case err := <-ended:
-			i.fatalf("the window closed %s: %v", when, err)
-		case <-time.After(5 * time.Second):
+	t.Cleanup(func() {
+		if pid := i.windowPID(); pid != 0 {
+			syscall.Kill(pid, syscall.SIGKILL)
 		}
+	})
+	open := func(args ...string) int {
+		t.Helper()
+		i.wantRunning()
+		if out, err := exec.Command("/usr/bin/open", append([]string{"-g", i.installed}, args...)...).CombinedOutput(); err != nil {
+			i.fatalf("open: %v\n%s", err, out)
+		}
+		i.waitUntil("the app opens", 20*time.Second, func() bool { return i.windowPID() != 0 })
+		return i.windowPID()
 	}
-	stillOpen("when it was opened")
 
+	shown := open()
+	i.waitUntil("the window is shown", 20*time.Second, func() bool { return i.inDock(shown) })
 	i.install(i.app)
 	if os.SameFile(before, i.installedApp()) {
 		t.Error("the app was not replaced")
 	}
 	i.wantRunning()
-	stillOpen("when the app was replaced")
-	if err := open.Process.Kill(); err != nil {
-		t.Fatal(err)
+	time.Sleep(15 * time.Second) // longer than the app takes to notice
+	if pid := i.windowPID(); pid != shown || !i.inDock(shown) {
+		i.fatalf("the open window did not stay: process %d became %d", shown, pid)
 	}
-	<-ended
+	kill := func(pid int) {
+		t.Helper()
+		if err := syscall.Kill(pid, syscall.SIGKILL); err != nil {
+			t.Fatal(err)
+		}
+		i.waitUntil("the app ends", 10*time.Second, func() bool { return i.windowPID() == 0 })
+	}
+	kill(shown)
+
+	hidden := open("--args", "--hidden")
+	time.Sleep(8 * time.Second) // longer than it waits for its page
+	if i.inDock(hidden) {
+		t.Error("the window is shown, and should be hidden")
+	}
+	i.install(i.app)
+	i.waitUntil("the new app takes over", 40*time.Second, func() bool {
+		pid := i.windowPID()
+		return pid != 0 && pid != hidden
+	})
+	renewed := i.windowPID()
+	time.Sleep(8 * time.Second)
+	if i.windowPID() != renewed || i.inDock(renewed) {
+		t.Errorf("the new app did not stay hidden: process %d became %d", renewed, i.windowPID())
+	}
+	i.wantRunning()
+	kill(renewed)
 
 	result := filepath.Join(i.dir, "self-test.json")
-	out, err := exec.Command(window(), "--self-test", result).CombinedOutput()
+	out, err := exec.Command(i.program(i.installed)+"-app", "--self-test", result).CombinedOutput()
 	b, _ := os.ReadFile(result)
 	if want := `{"window":true,"tray":true,"bridge":true}`; err != nil || strings.TrimSpace(string(b)) != want {
 		t.Errorf("the new app: %v, %s\n%s", err, b, out)

@@ -81,6 +81,12 @@ func letOtherInstanceComeForward() { w32.AllowSetForegroundWindow(w32.ASFW_ANY) 
 // window goes back. See Page.Left.
 func stayOnOwnPage() bool { return true }
 
+// refusedPages has nothing to count here. See shell.wentBack.
+func refusedPages() int { return 0 }
+
+// renew has nothing to do here: Windows does not let a program be replaced while it runs.
+func (s *shell) renew() {}
+
 // trayShown tells if the taskbar has the icon.
 func (s *shell) trayShown() bool {
 	err := s.tray.PositionWindow(s.window, 0) // which asks the taskbar where it is

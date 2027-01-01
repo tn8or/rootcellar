@@ -14,7 +14,6 @@ import (
 	"log/slog"
 	"mime"
 	"net/http"
-	"net/url"
 	"runtime/debug"
 )
 
@@ -129,13 +128,12 @@ func (b *Bridge) call(ctx context.Context, name string, args json.RawMessage) (r
 	return f(ctx, args)
 }
 
-// fromOwnPage tells if the request is from the page of this program: wails://localhost on a
-// Mac, http://wails.localhost on Windows. Not every request says where it is from.
+// fromOwnPage tells if the request is from the page of this program, on a Mac or on Windows.
+// Not every request says where it is from.
 func fromOwnPage(r *http.Request) bool {
-	origin := r.Header.Get("Origin")
-	if origin == "" {
+	switch r.Header.Get("Origin") {
+	case "", "wails://localhost", "http://wails.localhost":
 		return true
 	}
-	u, err := url.Parse(origin)
-	return err == nil && (u.Hostname() == "localhost" || u.Hostname() == "wails.localhost")
+	return false
 }
