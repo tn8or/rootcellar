@@ -183,6 +183,16 @@ test("asks before a backup is stopped", async (t) => {
   }
 });
 
+test("saves nothing if it is not known whether a backup runs", async (t) => {
+  let asked = null;
+  const { page, saved } = await start(t, { overview: () => (asked ? asked() : states.working) });
+  await button(page, "Remove *.tmp").click();
+  asked = fail("other", "The state cannot be read.", "Try again.");
+  await button(page, "Save").click();
+  await page.getByRole("alert").filter({ hasText: "The state cannot be read." }).waitFor();
+  assert.equal(saved(), undefined);
+});
+
 test("a failure is seen, and the changes stay", async (t) => {
   const { page, count } = await start(t, { saveFolders: fail("changed", "The settings were changed somewhere else.", "Open the page again.") });
   await button(page, "Remove *.tmp").click();

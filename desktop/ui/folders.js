@@ -345,12 +345,10 @@ export class FoldersPage {
       this.#close();
       return;
     }
-    const visit = this.#visit;
-    this.#busy(words.saving);
-    const overview = await bridge.call("overview").catch(() => null);
-    this.#busy("");
-    if (visit !== this.#visit) return;
-    const running = overview?.service === "running" && overview.folders.find((f) => f.progress);
+    // Without an answer, it is not known if this stops a backup.
+    const overview = await this.#work(words.saving, "overview", {});
+    if (!overview) return;
+    const running = overview.service === "running" && overview.folders.find((f) => f.progress);
     let use = true;
     if (running) {
       const name = shortName(baseName(running.path, this.#system()));
