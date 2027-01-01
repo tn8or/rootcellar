@@ -4,7 +4,7 @@ Cross-platform backup client for Windows and macOS, and from the command line on
 
 Rootcellar takes encrypted backups of the folders you choose to a Hetzner Storage Box, another SFTP server or a mounted folder. It runs in the background and only writes to you when something needs your attention. [restic](https://restic.net) does the encryption, deduplication and snapshots, so you can always get your files back without Rootcellar.
 
-**Status:** early. It works from the command line and in the background on Windows and macOS, but it is not yet for real data, and there is no window.
+**Status:** early. It works from the command line and in the background on Windows, macOS and Linux, but it is not yet for real data, and there is no window.
 
 - [Design for version 1](docs/design.md)
 - [Plan for stage 1: the backup engine](docs/superpowers/plans/2026-12-27-backup-engine.md)
