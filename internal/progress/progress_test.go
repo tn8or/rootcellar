@@ -82,12 +82,21 @@ func TestLeft(t *testing.T) {
 	if left, ok := b.read().Left(); ok {
 		t.Errorf("%v left, before a tenth is done", left)
 	}
-	b.after(time.Hour, b.last.Progress) // asleep, which does not count
-	// 41% in the next minute, so half is done in 10 minutes.
+	// Then 41% in a minute, which were unchanged, and 1% in the next one.
 	b.steady(time.Minute, 6_900_000, 60)
-	b.after(5*time.Second, b.last.Progress)
-	if left, ok := b.read().Left(); !ok || left < 9*time.Minute || left > 11*time.Minute {
-		t.Errorf("%v left, %v, want about 10 minutes", left, ok)
+	b.steady(time.Minute+time.Second, 170_000, 60)
+	r := b.read()
+	if left, ok := r.Left(); !ok || left < 45*time.Minute || left > 52*time.Minute {
+		t.Errorf("%v left, %v, want about 48 minutes at %d bytes a second", left, ok, r.Speed)
+	}
+	b.steady(70*time.Second, 0, 0)
+	if left, ok := b.read().Left(); ok {
+		t.Errorf("%v left, without progress", left)
+	}
+	// Without the speed, as for a restore, the average has to do.
+	r = Report{Counted: true, Worked: 10 * time.Minute, Progress: restic.Progress{BytesDone: 50, TotalBytes: 100}}
+	if left, ok := r.Left(); !ok || left.Round(time.Second) != 10*time.Minute {
+		t.Errorf("%v left, %v, want 10 minutes", left, ok)
 	}
 }
 
