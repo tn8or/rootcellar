@@ -83,7 +83,7 @@ func (c *call) status() error {
 			c.say("Rootcellar is running.")
 		}
 	case runsByHand:
-		c.say("Rootcellar is running.")
+		c.say("Rootcellar runs in a window, and not in the background, so it stops when that is closed.")
 	case jobMissing:
 		c.say(`Rootcellar is not running, so nothing is backed up by itself. Start it with "rootcellar run".`)
 	case busy:
@@ -93,6 +93,7 @@ func (c *call) status() error {
 		sayIdle()
 	}
 
+	c.say("%s", versionText(c.Version, holder, b.running))
 	if b.unknown != nil {
 		c.say("Rootcellar cannot tell whether it runs in the background: %v", b.unknown)
 	} else if b.other != "" {
@@ -103,7 +104,7 @@ func (c *call) status() error {
 	anyRuns := false
 	for _, f := range s.cfg.Folders {
 		st := s.state.Folders[f.Path]
-		c.say("\n%s\n  Last backup: %s", f.Path, lastTime(st.LastSuccess, now))
+		c.say("\n%s\n%s", f.Path, lastBackupText(st, now))
 		c.sayOwnFiles(f.Path)
 		runs := b.backsUp(st)
 		if runs {
@@ -155,6 +156,48 @@ func (c *call) status() error {
 		c.say("\nRootcellar runs without the password for the mail server, so no mail can be sent and nobody\nwill be told when a backup fails. To store it again, run: %s", c.command("setup --mail-password"))
 	}
 	return nil
+}
+
+// versionText tells which version this program is, and which one runs if that is another.
+func versionText(own string, holder datadir.HeldError, running bool) string {
+	if !running || holder.Version == own {
+		return "Version: " + own
+	}
+	where, other := "in the window", holder.Version
+	if holder.Hosted {
+		where = "in the background"
+	}
+	if other == "" && holder.Config == "" { // it tells both at the same time
+		return fmt.Sprintf("Version of this command: %s\nRootcellar is starting %s, and has not told its version yet.", own, where)
+	}
+	if other == "" {
+		other = "not known, as it is from before this was told"
+	}
+	return fmt.Sprintf("Version that runs %s: %s\nVersion of this command, which is another: %s", where, other, own)
+}
+
+// lastBackupText tells when the last backup of a folder was done, and when it began, as
+// what was changed after that may not be in it.
+func lastBackupText(st state.FolderState, now time.Time) string {
+	done, began := lastBackup(st, now)
+	if began == "" {
+		return "  Last backup: " + done
+	}
+	return "  Last backup: done " + done + "\n  " + began
+}
+
+// lastBackup returns when the last backup of a folder was done, or "never", and when it
+// began and how long it took. Without that, done is when it began.
+func lastBackup(st state.FolderState, now time.Time) (done, began string) {
+	start, end := st.LastSuccess, st.NoSuccessSince
+	if start.IsZero() || end.Before(start) { // or the clock was set back
+		return lastTime(start, now), ""
+	}
+	took := "less than a minute"
+	if d := end.Sub(start); d >= time.Minute {
+		took = duration(d)
+	}
+	return lastTime(end, now), fmt.Sprintf("It began %s, and took %s", start.Local().Format(timeFormat), took)
 }
 
 func lower(s string) string { return strings.ToLower(s[:1]) + s[1:] }
@@ -347,7 +390,7 @@ func progressText(r progress.Report) string {
 	done, speed, left, _ := progressParts(r)
 	text := "  " + done
 	if speed != "" {
-		text += "\n  Disk read speed: " + speed
+		text += "\n  Speed: " + speed
 	}
 	if left != "" {
 		text += "\n  Time left: " + left
@@ -370,9 +413,9 @@ func progressParts(r progress.Report) (done, speed, left string, percent int) {
 			size(r.BytesDone), count(r.FilesDone, "file"), size(r.TotalBytes), count(r.TotalFiles, "file"))
 	}
 	if r.SpeedKnown && r.Speed == 0 && r.FileSpeed == 0 {
-		speed = "nothing was read in the last minute"
+		speed = "no progress in the last minute"
 	} else if r.SpeedKnown {
-		speed = fmt.Sprintf("%s/s, %s", size(r.Speed), filesPerSecond(r.FileSpeed))
+		speed = fmt.Sprintf("%s/s, %s, with the unchanged files that it only looks at", size(r.Speed), filesPerSecond(r.FileSpeed))
 	}
 	if d, ok := r.Left(); ok {
 		left = "about " + duration(d)

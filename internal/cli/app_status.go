@@ -62,7 +62,8 @@ type Note struct {
 // Folder is one folder that is backed up.
 type Folder struct {
 	Path       string    `json:"path"`
-	LastBackup string    `json:"lastBackup"` // when, or "never"
+	LastBackup string    `json:"lastBackup"` // when it was done, or "never"
+	Began      string    `json:"began"`      // when that began, and how long it took; "" if not known
 	Next       string    `json:"next"`       // when; "" if that is not known, or a backup runs
 	Asked      bool      `json:"asked"`      // a person has asked for a backup, which has not been seen yet
 	Progress   *Progress `json:"progress"`   // of the backup that runs, or nil
@@ -402,7 +403,8 @@ func (l *look) backups(s *session, setup *loadedSetup, b background) {
 	var working []Note
 	for _, f := range s.cfg.Folders {
 		st := s.state.Folders[f.Path]
-		folder := Folder{Path: f.Path, LastBackup: lastTime(st.LastSuccess, l.now), Unread: len(st.FailingFiles)}
+		done, began := lastBackup(st, l.now)
+		folder := Folder{Path: f.Path, LastBackup: done, Began: began, Unread: len(st.FailingFiles)}
 		runs := b.backsUp(st)
 		if runs {
 			anyRuns = true

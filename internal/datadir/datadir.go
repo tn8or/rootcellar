@@ -117,6 +117,7 @@ type HeldError struct {
 	Command string // the one that it runs; may be empty
 	Hosted  bool   // whether the system has started it, and not a person
 	Config  string // from Lock.UseConfig; empty if it has not read its configuration
+	Version string // from Lock.ReportVersion; empty if it is too old to tell
 	// Repository is from Lock.ReportRepository; empty if it has not looked.
 	Repository string
 	// NoFullAccess is from Lock.ReportRepository too: macOS keeps the copy out of some
@@ -152,6 +153,7 @@ type Lock struct {
 	f          *os.File
 	command    string
 	config     string
+	version    string
 	repository string
 	noAccess   bool
 	noShare    bool
@@ -258,8 +260,13 @@ const (
 	noFullAccess = "no-full-access"
 	noShare      = "no-share"
 	noMail       = "no-mail"
-	since        = "since " // followed by the time
+	since        = "since "   // followed by the time
+	version      = "version " // followed by it
 )
+
+// ReportVersion tells others which version of the program this is. It is told by the next
+// UseConfig.
+func (l *Lock) ReportVersion(v string) { l.version = v }
 
 // ReportNoShare is for HeldError.NoShare. It is told by the next ReportRepository.
 func (l *Lock) ReportNoShare() { l.noShare = true }
@@ -282,6 +289,9 @@ func (l *Lock) ReportMail(missing bool) error {
 // notes that it does not know.
 func (l *Lock) write() error {
 	text := l.command + "\n" + l.config + "\n" + l.repository + "\n" + since + l.since.UTC().Format(time.RFC3339Nano)
+	if l.version != "" {
+		text += "\n" + version + l.version
+	}
 	if l.repository != "" && l.noAccess {
 		text += "\n" + noFullAccess
 	}
@@ -327,6 +337,8 @@ func readHolder(f *os.File) HeldError {
 	for _, note := range notes {
 		if text, ok := strings.CutPrefix(note, since); ok {
 			h.Since, _ = time.Parse(time.RFC3339Nano, text) // zero if it is damaged
+		} else if v, ok := strings.CutPrefix(note, version); ok {
+			h.Version = v
 		}
 	}
 	return h

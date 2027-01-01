@@ -486,7 +486,7 @@ func TestOverviewTellsWhatStatusTells(t *testing.T) {
 	// A minute may begin between them, but hardly twice.
 	status := m.out.String()
 	for _, f := range o.Folders {
-		if !strings.Contains(status, f.Path+"\n  Last backup: "+f.LastBackup+"\n") {
+		if !strings.Contains(status, f.Path+"\n  Last backup: done "+f.LastBackup+"\n  "+f.Began+"\n") {
 			t.Errorf("status says something else than %q about %s", f.LastBackup, f.Path)
 		}
 	}

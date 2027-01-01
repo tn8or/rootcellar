@@ -187,6 +187,7 @@ func TestHolderTellsAboutTheRepository(t *testing.T) {
 		{func() error { return lock.ReportRepository(RepositoryOpened, false) }, HeldError{Command: "run", Config: "abc", Repository: "opened"}},
 		{func() error { lock.ReportNoShare(); return lock.ReportRepository(RepositoryOpened, false) }, HeldError{Command: "run", Config: "abc", Repository: "opened", NoShare: true}},
 		{func() error { return lock.ReportRepository(RepositoryOpened, true) }, HeldError{Command: "run", Config: "abc", Repository: "opened", NoFullAccess: true, NoShare: true}},
+		{func() error { lock.ReportVersion("v0.1"); return lock.UseConfig("def") }, HeldError{Command: "run", Config: "def", Version: "v0.1", Repository: "opened", NoFullAccess: true, NoShare: true}},
 	} {
 		if err := step.do(); err != nil {
 			t.Fatal(err)

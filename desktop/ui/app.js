@@ -94,6 +94,8 @@ function updateFolder(row, folder) {
   if (folder.asked) times.push(texts.waiting);
   else if (folder.next) times.push(fill(texts.next, { time: folder.next }));
   say(part(row, "times"), times.join(" · "));
+  // What was changed after it began may not be in it.
+  part(row, "times").title = folder.began || "";
   // What is wrong is told once, above or below.
   say(part(row, "problem"), folder.problem && texts.folderProblem);
   say(part(row, "unread"), folder.unread && !folder.problem ? (folder.unread === 1 ? texts.unread.one : fill(texts.unread.more, { count: folder.unread })) : "");

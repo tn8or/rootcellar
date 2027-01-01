@@ -439,7 +439,7 @@ func TestSecondCopyRefused(t *testing.T) {
 	for _, command := range []string{"run", "setup", "setup --join", "new-code", "check"} {
 		w.want(1, words(command), "running", "stop")
 	}
-	w.want(0, words("status"), "running")
+	w.want(0, words("status"), "runs in a window")
 	w.want(0, []string{"snapshots", w.docs})
 	w.want(0, []string{"restore", "latest", file, "--to", filepath.Join(w.dir, "restored")})
 	w.wantFile(filepath.Join(w.dir, "restored", "a"), "a")
@@ -682,7 +682,7 @@ func TestRunDoesRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.configure("# more\n" + string(b))
-	if text := w.want(0, words("status"), "is running"); strings.Contains(text, "older configuration") {
+	if text := w.want(0, words("status"), "runs in a window"); strings.Contains(text, "older configuration") {
 		t.Errorf("a comment matters:\n%s", text)
 	}
 	w.configure(strings.Replace(string(b), "folders: [", "folders: [{path: '"+other+"'}, ", 1))

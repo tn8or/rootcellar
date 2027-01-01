@@ -9,6 +9,7 @@
    {
     "path": "/Users/anna/Documents",
     "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
+    "began": "It began 1 January 2027 at 11:59, and took 5 minutes",
     "next": "today at 16:04",
     "asked": false,
     "progress": null,
@@ -18,6 +19,7 @@
    {
     "path": "/Users/anna/Pictures",
     "lastBackup": "1 January 2027 at 09:10 (3 hours ago)",
+    "began": "It began 1 January 2027 at 09:10, and took less than a minute",
     "next": "tomorrow at 09:10",
     "asked": false,
     "progress": null,
@@ -27,6 +29,7 @@
    {
     "path": "/Users/anna/Library/Mobile Documents/com~apple~CloudDocs/Work/Customers/Example Company/2026/Projects/Website/Final version",
     "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
+    "began": "It began 1 January 2027 at 11:59, and took 5 minutes",
     "next": "today at 16:04",
     "asked": true,
     "progress": null,
@@ -53,6 +56,7 @@
    {
     "path": "/Users/anna/Documents",
     "lastBackup": "31 December 2026 at 12:04 (24 hours ago)",
+    "began": "It began 31 December 2026 at 12:04, and took less than a minute",
     "next": "",
     "asked": false,
     "progress": {
@@ -69,6 +73,7 @@
    {
     "path": "/Users/anna/Pictures",
     "lastBackup": "never",
+    "began": "",
     "next": "soon",
     "asked": false,
     "progress": null,
@@ -100,6 +105,7 @@
    {
     "path": "/Users/anna/Documents",
     "lastBackup": "never",
+    "began": "",
     "next": "",
     "asked": false,
     "progress": {
@@ -133,6 +139,7 @@
    {
     "path": "/Users/anna/Documents",
     "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
+    "began": "It began 1 January 2027 at 11:59, and took 5 minutes",
     "next": "today at 16:04",
     "asked": false,
     "progress": null,
@@ -142,6 +149,7 @@
    {
     "path": "/Users/anna/Pictures",
     "lastBackup": "27 December 2026 at 09:10 (5 days ago)",
+    "began": "It began 27 December 2026 at 09:10, and took less than a minute",
     "next": "soon",
     "asked": false,
     "progress": null,
@@ -204,6 +212,7 @@
    {
     "path": "/Users/anna/Documents",
     "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
+    "began": "It began 1 January 2027 at 11:59, and took 5 minutes",
     "next": "today at 16:04",
     "asked": false,
     "progress": null,
@@ -213,6 +222,7 @@
    {
     "path": "/Users/anna/Pictures",
     "lastBackup": "27 December 2026 at 09:10 (5 days ago)",
+    "began": "It began 27 December 2026 at 09:10, and took less than a minute",
     "next": "soon",
     "asked": false,
     "progress": null,
@@ -255,6 +265,7 @@
    {
     "path": "/Users/anna/Documents",
     "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
+    "began": "It began 1 January 2027 at 11:59, and took 5 minutes",
     "next": "today at 16:04",
     "asked": false,
     "progress": null,
@@ -264,6 +275,7 @@
    {
     "path": "/Users/anna/Pictures",
     "lastBackup": "27 December 2026 at 09:10 (5 days ago)",
+    "began": "It began 27 December 2026 at 09:10, and took less than a minute",
     "next": "soon",
     "asked": false,
     "progress": null,
@@ -306,6 +318,7 @@
    {
     "path": "/Users/anna/Documents",
     "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
+    "began": "It began 1 January 2027 at 11:59, and took 5 minutes",
     "next": "today at 16:04",
     "asked": false,
     "progress": null,
@@ -315,6 +328,7 @@
    {
     "path": "/Users/anna/Pictures",
     "lastBackup": "27 December 2026 at 09:10 (5 days ago)",
+    "began": "It began 27 December 2026 at 09:10, and took less than a minute",
     "next": "soon",
     "asked": false,
     "progress": null,
@@ -357,6 +371,7 @@
    {
     "path": "/Users/anna/Documents",
     "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
+    "began": "It began 1 January 2027 at 11:59, and took 5 minutes",
     "next": "",
     "asked": false,
     "progress": null,
@@ -366,6 +381,7 @@
    {
     "path": "/Users/anna/Pictures",
     "lastBackup": "1 January 2027 at 09:10 (3 hours ago)",
+    "began": "It began 1 January 2027 at 09:10, and took less than a minute",
     "next": "",
     "asked": false,
     "progress": null,
@@ -403,6 +419,7 @@
    {
     "path": "/Users/anna/Documents",
     "lastBackup": "never",
+    "began": "",
     "next": "",
     "asked": false,
     "progress": null,
@@ -412,6 +429,7 @@
    {
     "path": "/Users/anna/Pictures",
     "lastBackup": "never",
+    "began": "",
     "next": "",
     "asked": false,
     "progress": null,
@@ -449,6 +467,7 @@
    {
     "path": "/Users/anna/Documents",
     "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
+    "began": "It began 1 January 2027 at 11:59, and took 5 minutes",
     "next": "today at 16:04",
     "asked": false,
     "progress": null,
@@ -486,6 +505,7 @@
    {
     "path": "/Users/anna/Documents",
     "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
+    "began": "It began 1 January 2027 at 11:59, and took 5 minutes",
     "next": "today at 16:04",
     "asked": false,
     "progress": null,
@@ -523,6 +543,7 @@
    {
     "path": "/Users/anna/Documents",
     "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
+    "began": "It began 1 January 2027 at 11:59, and took 5 minutes",
     "next": "today at 16:04",
     "asked": false,
     "progress": null,
@@ -560,6 +581,7 @@
    {
     "path": "/Users/anna/Documents",
     "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
+    "began": "It began 1 January 2027 at 11:59, and took 5 minutes",
     "next": "",
     "asked": false,
     "progress": null,
@@ -586,6 +608,7 @@
    {
     "path": "/Users/anna/Documents",
     "lastBackup": "never",
+    "began": "",
     "next": "",
     "asked": false,
     "progress": null,
@@ -617,6 +640,7 @@
    {
     "path": "/Users/anna/Documents",
     "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
+    "began": "It began 1 January 2027 at 11:59, and took 5 minutes",
     "next": "",
     "asked": false,
     "progress": null,
@@ -695,6 +719,7 @@
    {
     "path": "/Users/anna/<img src=x onerror=\"document.title='ran'\">",
     "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
+    "began": "It began 1 January 2027 at 11:59, and took 5 minutes",
     "next": "today at 16:04",
     "asked": false,
     "progress": null,
@@ -704,6 +729,7 @@
    {
     "path": "/Users/anna/\"quotes\" & 'more' </li><script>document.title='ran'</script>",
     "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
+    "began": "It began 1 January 2027 at 11:59, and took 5 minutes",
     "next": "today at 16:04",
     "asked": false,
     "progress": null,
@@ -713,6 +739,7 @@
    {
     "path": "/Users/anna/👩‍👩‍👧‍👦 family 🥕",
     "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
+    "began": "It began 1 January 2027 at 11:59, and took 5 minutes",
     "next": "today at 16:04",
     "asked": false,
     "progress": null,
@@ -722,6 +749,7 @@
    {
     "path": "/Users/anna/a-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-name/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
     "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
+    "began": "It began 1 January 2027 at 11:59, and took 5 minutes",
     "next": "today at 16:04",
     "asked": false,
     "progress": null,
@@ -731,6 +759,7 @@
    {
     "path": "/Users/anna/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep",
     "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
+    "began": "It began 1 January 2027 at 11:59, and took 5 minutes",
     "next": "today at 16:04",
     "asked": false,
     "progress": null,
@@ -740,6 +769,7 @@
    {
     "path": "/Users/anna/{time} $& ‮gnp.exe",
     "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
+    "began": "It began 1 January 2027 at 11:59, and took 5 minutes",
     "next": "today at 16:04",
     "asked": false,
     "progress": null,
