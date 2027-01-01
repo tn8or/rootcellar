@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/tn8or/rootcellar/desktop/internal/getback"
 	"github.com/tn8or/rootcellar/internal/cli"
 )
 
@@ -27,7 +28,7 @@ func TestPage(t *testing.T) {
 	p := New(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("bridge")) }))
 	for path, kind := range map[string]string{
 		"/": "text/html", "/style.css": "text/css", "/app.js": "text/javascript", "/bridge.js": "text/javascript",
-		"/paths.js": "text/javascript", "/setup.js": "text/javascript", "/folders.js": "text/javascript", "/texts.js": "text/javascript", "/icon.svg": "image/svg+xml", "/bridge": "",
+		"/paths.js": "text/javascript", "/setup.js": "text/javascript", "/folders.js": "text/javascript", "/restore.js": "text/javascript", "/texts.js": "text/javascript", "/icon.svg": "image/svg+xml", "/bridge": "",
 	} {
 		w := get(p, http.MethodGet, path)
 		if w.Code != http.StatusOK || !strings.HasPrefix(w.Header().Get("Content-Type"), kind) || w.Body.Len() == 0 {
@@ -71,6 +72,26 @@ func TestStatesOfThePage(t *testing.T) {
 		Odd      cli.FolderSettings `json:"odd"`
 		Picked   cli.PickedFolder   `json:"picked"`
 		Rule     cli.Rule           `json:"rule"`
+	}))
+	sameAsSent(t, "test/restore.json", new(struct {
+		History     cli.History     `json:"history"`
+		Others      cli.History     `json:"others"`
+		Odd         cli.History     `json:"odd"`
+		Top         getback.Listing `json:"top"`
+		Work        getback.Listing `json:"work"`
+		OddFolder   getback.Listing `json:"oddFolder"`
+		Empty       getback.Listing `json:"empty"`
+		Place       getback.Place   `json:"place"`
+		None        getback.State   `json:"none"`
+		Looking     getback.State   `json:"looking"`
+		Fetching    getback.State   `json:"fetching"`
+		RoomUnknown getback.State   `json:"roomUnknown"`
+		Checking    getback.State   `json:"checking"`
+		Done        getback.State   `json:"done"`
+		NoFiles     getback.State   `json:"noFiles"`
+		Partly      getback.State   `json:"partly"`
+		Stopped     getback.State   `json:"stopped"`
+		Nothing     getback.State   `json:"nothing"`
 	}))
 }
 

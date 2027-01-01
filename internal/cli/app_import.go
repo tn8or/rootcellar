@@ -77,11 +77,10 @@ type Imported struct {
 	Others *OtherBackups `json:"others"`
 }
 
-// OtherBackups are backups that another computer has made.
+// OtherBackups are backups that another computer has made. Snapshots has them all.
 type OtherBackups struct {
-	Folder   string   `json:"folder"`
-	When     string   `json:"when"`     // the newest one
-	Commands []string `json:"commands"` // to see them, and to get them back
+	Folder string `json:"folder"`
+	When   string `json:"when"` // the newest one
 }
 
 // Installed is how Install went.
@@ -360,7 +359,7 @@ func (a *App) UseSetup(ctx context.Context) (Imported, error) {
 	if err != nil {
 		return Imported{}, importError(ctx, err)
 	}
-	return a.imported(i.s, others), nil
+	return imported(others), nil
 }
 
 // ResumeSetup is for when the app was closed after UseSetup and before Install. It shows
@@ -391,18 +390,14 @@ func (a *App) ResumeSetup(ctx context.Context) (Imported, error) {
 	case err != nil:
 		return Imported{}, importError(ctx, unprovenError{err})
 	}
-	return a.imported(s, others), nil
+	return imported(others), nil
 }
 
-func (a *App) imported(s *session, others *restic.Snapshot) Imported {
+func imported(others *restic.Snapshot) Imported {
 	if others == nil {
 		return Imported{}
 	}
-	folder := others.Paths[0]
-	return Imported{&OtherBackups{Folder: folder, When: others.Time.Local().Format(timeFormat), Commands: []string{
-		a.command(s.call, `snapshots "`+folder+`"`),
-		a.command(s.call, `restore latest "`+folder+`" --to "`+filepath.Join(s.home, "restored")+`"`),
-	}}}
+	return Imported{&OtherBackups{Folder: others.Paths[0], When: others.Time.Local().Format(timeFormat)}}
 }
 
 // Install makes the setup on this computer run in the background, and waits until it does.

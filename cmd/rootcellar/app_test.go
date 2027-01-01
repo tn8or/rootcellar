@@ -107,11 +107,11 @@ func TestAppImport(t *testing.T) {
 	wantCode(t, err, "")
 	got, err = a.UseSetup(t.Context())
 	wantCode(t, err, "")
-	if got.Others == nil || got.Others.Folder != bo || got.Others.When == "" || len(got.Others.Commands) != 2 {
+	if got.Others == nil || got.Others.Folder != bo || got.Others.When == "" {
 		t.Fatalf("backups of others: %+v", got.Others)
 	}
-	if !strings.Contains(got.Others.Commands[0], `snapshots "`+bo+`"`) {
-		t.Errorf("%q", got.Others.Commands)
+	if h, err := a.Snapshots(t.Context(), bo); err != nil || len(h.Folders) != 1 || h.Folders[0].Folder != bo || !h.Folders[0].Other {
+		t.Errorf("the pages for getting files back show %+v, %v", h, err)
 	}
 	// The app was closed then, and opened again.
 	got, err = w.app().ResumeSetup(t.Context())

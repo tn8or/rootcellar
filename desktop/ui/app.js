@@ -3,6 +3,7 @@
 import { bridge } from "./bridge.js";
 import { FoldersPage } from "./folders.js";
 import { baseName, shortName, showPath } from "./paths.js";
+import { RestorePages } from "./restore.js";
 import { Setup } from "./setup.js";
 import { fill, texts } from "./texts.js";
 
@@ -166,6 +167,7 @@ function showOverview(overview) {
   const fixable = problems.find((p) => p.fix);
   const fix = element("fix");
   say(fix, fixable ? texts.fix[fixable.fix] : "");
+  say(element("restore"), texts.getBack);
   const pages = { install: () => setup.resume(), access: () => setup.access() };
   fix.onclick = pages[fixable?.fix] ?? (() => act(fix, fixable.fix));
   if (fixable?.fix === "start") element("answer-start").hidden = true; // one is enough
@@ -222,6 +224,7 @@ function showBegin(overview) {
   const title = none ? texts.none : texts.unfinished;
   say(element("begin-title"), title);
   announce(overview.setup, title);
+  say(element("begin-restore"), none ? "" : texts.getBack); // without a setup, there is nowhere to look
   say(element("begin-text"), none ? texts.noneText : texts.unfinishedText);
   say(element("by-hand").querySelector("summary"), none ? texts.byHand : texts.byHandGoOn);
   say(element("by-hand-text"), fill(texts.byHandText, { terminal: own(texts.terminal) }));
@@ -234,7 +237,7 @@ function showNothing(headline, what, problems) {
   element("status").hidden = false;
   showState("unknown", headline, what, problems);
   element("lead").replaceChildren();
-  for (const id of ["folders", "problems", "notes", "left-out", "fix", "all"]) element(id).hidden = true;
+  for (const id of ["folders", "problems", "notes", "left-out", "fix", "all", "restore"]) element(id).hidden = true;
 }
 
 function showNoAnswer(error) {
@@ -265,35 +268,37 @@ function answer(text, what = "", start = false, good = false) {
   box.hidden = text === "";
 }
 
+const past = new RestorePages({ announce: (text) => { element("announce").textContent = text; } });
+
+// backToState is for when another page was left.
+function backToState() {
+  heard = { state: "", problems: [] };
+  shownAt = 0;
+  showNothing(texts.looking, "");
+  element("main").focus();
+  refresh();
+}
+
 // The pages for the first start stand in place of the state.
 const setup = new Setup({
+  getBack: (leave) => past.open(leave),
   system: () => system,
   announce: (text) => { element("announce").textContent = text; },
-  leave: () => {
-    heard = { state: "", problems: [] };
-    shownAt = 0;
-    showNothing(texts.looking, "");
-    element("main").focus();
-    refresh();
-  },
+  leave: backToState,
 });
 
 const folders = new FoldersPage({
   system: () => system,
   announce: (text) => { element("announce").textContent = text; },
   leave: (told) => {
-    heard = { state: "", problems: [] };
-    shownAt = 0;
-    showNothing(texts.looking, "");
     clearTimeout(act.timer);
     answer(told?.text ?? "", told?.do, told?.start, told?.good);
-    element("main").focus();
-    refresh();
+    backToState();
   },
 });
 
 // away tells if another page stands in place of the state.
-const away = () => setup.shown || folders.shown;
+const away = () => setup.shown || folders.shown || past.shown;
 
 let acting = false;
 
@@ -374,6 +379,7 @@ async function start() {
   element("left-out").querySelector("summary").textContent = texts.leftOut;
   element("all").onclick = () => act(element("all"), "backUpNow", { folder: "" });
   element("change").onclick = () => { if (!acting) folders.open(); };
+  for (const id of ["restore", "begin-restore"]) element(id).onclick = () => { if (!acting) past.open(backToState); };
   element("use-file").textContent = texts.useFile;
   element("use-file").onclick = () => setup.file();
   element("answer-start").onclick = () => act(element("answer-start"), "start");

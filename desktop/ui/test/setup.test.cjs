@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 const path = require("node:path");
 const { test } = require("node:test");
 const { noneTooWide, open, seen, tooPale } = require("./helper.cjs");
-const { about, setup, states } = require("./server.cjs");
+const { about, restore, setup, states } = require("./server.cjs");
 
 const password = "abcd-efgh-2345-6723";
 const file = "for anna.rootcellar";
@@ -211,21 +211,22 @@ test("opening the file can be cancelled", async (t) => {
 });
 
 test("another computer has backups", async (t) => {
-  const { page } = await open(t, good({ useSetup: setup.others }));
+  const { page } = await open(t, good({ useSetup: setup.others, restoring: restore.none, backups: restore.others, leaveRestore: null, leaveSetup: null }));
   await until(page, "use");
   await title(page, "Does this computer replace another one?");
   assert.ok((await page.innerText("#setup")).includes("1 January 2027 at 12:04"));
   await button(page, "Get files back first").click();
-  await title(page, "Get your files back");
-  const text = await page.innerText("#setup");
-  for (const command of setup.others.others.commands) assert.ok(text.includes(command), command);
+  // The pages for getting files back take over, and give the way back. See restore.test.cjs.
+  await page.locator("#past-title").getByText("Which backup?").waitFor();
+  assert.ok(await page.locator("#setup").isHidden());
   await button(page, "Back").click();
+  await title(page, "Does this computer replace another one?");
   await button(page, "Start backups now").click();
   await title(page, "Ready to start");
   await button(page, "Back").click();
-  await button(page, "Get files back first").click();
-  await button(page, "My files are back").click();
-  await title(page, "Ready to start");
+  await title(page, "Does this computer replace another one?");
+  await button(page, "Later").click();
+  await page.locator("#headline, #begin-title").filter({ visible: true }).first().waitFor();
 });
 
 test("Windows is not allowed to install, and then is", async (t) => {
@@ -442,7 +443,7 @@ test("the app was closed before the start", async (t) => {
 });
 
 test("names are text on these pages too", async (t) => {
-  const others = { others: { folder: "/a/<img src=x onerror=alert(1)>", when: "<b>now</b>", commands: ["<i>1</i>", "<i>2</i>"] } };
+  const others = { others: { folder: "/a/<img src=x onerror=alert(1)>", when: "<b>now</b>" } };
   const { page } = await open(t, good({ chooseFile: { name: "<script>alert(1)</script>.rootcellar" }, openSetup: setup.odd, useSetup: others }));
   await until(page, "password");
   const none = async () => assert.equal(await page.locator("#setup :is(img, b, i, script)").count(), 0);
@@ -453,8 +454,6 @@ test("names are text on these pages too", async (t) => {
   await page.getByText("The exact rules").click();
   await noneTooWide(page);
   await steps.use(page);
-  await none();
-  await button(page, "Get files back first").click();
   await none();
 });
 
@@ -500,7 +499,6 @@ const pages = {
   "4-preview-offline": [async (page) => { await until(page, "use"); await page.getByRole("alert").waitFor(); },
     { useSetup: fail("not-reachable", "The setup is in place, but this computer cannot reach the place for the backups.", "Check the network. Then try again.") }],
   "5-others": [async (page) => { await until(page, "use"); await title(page, "Does this computer replace another one?"); }, { useSetup: setup.others }],
-  "5-restore": [async (page) => { await until(page, "use"); await button(page, "Get files back first").click(); }, { useSetup: setup.others }],
   "6-start": [async (page) => { await until(page, "use"); await title(page, "Ready to start"); }],
   "6-start-windows": [async (page) => { await until(page, "use"); await title(page, "Ready to start"); }, { about: windows }],
   "7-access": [async (page) => { await until(page, "start"); await title(page, "Let Rootcellar read all your files"); }, { install: { ...installed, noFullAccess: true } }],

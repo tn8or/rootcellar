@@ -48,11 +48,7 @@
   "others": {
     "others": {
       "folder": "/Users/anna/Documents",
-      "when": "1 January 2027 at 12:04",
-      "commands": [
-        "/Applications/Rootcellar.app/Contents/MacOS/rootcellar snapshots \"/Users/anna/Documents\"",
-        "/Applications/Rootcellar.app/Contents/MacOS/rootcellar restore latest \"/Users/anna/Documents\" --to \"/Users/anna/restored\""
-      ]
+      "when": "1 January 2027 at 12:04"
     }
   }
 }

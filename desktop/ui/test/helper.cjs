@@ -37,6 +37,7 @@ async function open(t, answers, options = {}) {
     if (!options.faulty) assert.deepEqual(wrong, []);
   });
   if (options.clock) await page.clock.install();
+  if (options.now) await page.clock.setFixedTime(options.now); // the timers go on
   await page.goto(own);
   await page.waitForFunction(() => ["#headline", "#begin-title", "#setup-title"].some((id) => document.querySelector(id).textContent));
   return { page, calls, count: (name) => calls.filter((c) => c.name === name).length };

@@ -46,9 +46,10 @@ function serve(answer, port = 0) {
 const states = JSON.parse(fs.readFileSync(path.join(__dirname, "states.json"), "utf8"));
 const setup = JSON.parse(fs.readFileSync(path.join(__dirname, "setup.json"), "utf8"));
 const folders = JSON.parse(fs.readFileSync(path.join(__dirname, "folders.json"), "utf8"));
+const restore = JSON.parse(fs.readFileSync(path.join(__dirname, "restore.json"), "utf8"));
 const about = { version: "0.1.42", system: "darwin", accent: "rgb(0,122,255)", setup: false };
 
-module.exports = { about, folders, serve, setup, states };
+module.exports = { about, folders, restore, serve, setup, states };
 
 if (require.main === module) {
   const state = states[process.argv[2] ?? "ok"];
@@ -59,7 +60,19 @@ if (require.main === module) {
     placed: { app: "/Applications/Rootcellar.app", other: "", version: "version 0.1.42", before: "" },
     access: { known: true, granted: false },
     folders: folders.settings, pickFolder: folders.picked, pickRule: folders.rule, saveFolders: { state: "used" } };
+  // What is restored takes 20 seconds here.
+  let began = 0;
+  const restoring = () => {
+    if (!began) return restore.none;
+    const percent = Math.floor((Date.now() - began) / 200);
+    return percent < 100 ? { ...restore.fetching, progress: { ...restore.fetching.progress, percent } } : restore.done;
+  };
+  Object.assign(answers, { backups: state.setup === "done" ? restore.history : restore.others, restorePlace: restore.place });
   serve((name, args) => {
+    if (name === "listBackup") return args.path.endsWith("/Documents") ? restore.top : restore.work;
+    if (name === "restore") began = Date.now();
+    if (name === "cancelRestore" || name === "leaveRestore") began = 0;
+    if (name === "restoring") return restoring();
     if (name === "checkRule") return { rule: args.rule.trim(), about: "" };
     return name === "access" && args.again ? { known: true, granted: true } : answers[name];
   }, 8080).then(() => console.log("http://127.0.0.1:8080/"));

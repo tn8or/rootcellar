@@ -13,6 +13,7 @@ export function baseName(path, system) {
 function cut(text, base) {
   const longest = 28;
   const all = Array.from(graphemes.segment(text), (s) => s.segment);
+  if (all.length <= longest) return ["", text];
   const ofBase = text === base ? longest + 1 : Array.from(graphemes.segment(base)).length + 1;
   const at = Math.max(0, all.length - (ofBase <= longest ? ofBase : Math.ceil(longest / 2)));
   return [all.slice(0, at).join(""), all.slice(at).join("")];

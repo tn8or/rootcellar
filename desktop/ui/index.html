@@ -17,6 +17,8 @@
       <symbol id="attention" viewBox="0 0 24 24"><path d="M12 2.6 22.4 21H1.6Z" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12 9.2v5m0 3.3v.1" class="cut"/></symbol>
       <symbol id="stopped" viewBox="0 0 24 24"><path d="M7.4 1h9.2L23 7.4v9.2L16.6 23H7.4L1 16.6V7.4Z" fill="currentColor"/><path d="m8.5 8.5 7 7m0-7-7 7" class="cut"/></symbol>
       <symbol id="unknown" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9.3 9.4a2.8 2.8 0 1 1 4.3 2.4c-1 .6-1.6 1.1-1.6 2.2m0 3v.1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="folder" viewBox="0 0 24 24"><path d="M2 6.5A2.5 2.5 0 0 1 4.5 4h4.7l2.5 2.8h7.8A2.5 2.5 0 0 1 22 9.3v8.2a2.5 2.5 0 0 1-2.5 2.5h-15A2.5 2.5 0 0 1 2 17.5Z" fill="currentColor"/></symbol>
+      <symbol id="file" viewBox="0 0 24 24"><path d="M5.5 3h8.3l4.7 4.7V21h-13Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M13.5 3.3v4.7h4.7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
     </svg>
     <div id="announce" class="unseen" role="status"></div>
     <main id="main" tabindex="-1">
@@ -24,7 +26,10 @@
         <img src="/icon.svg" alt="" width="96" height="96" draggable="false">
         <h1 id="begin-title"></h1>
         <p id="begin-text" class="quiet"></p>
-        <button id="use-file" class="main" type="button"></button>
+        <div class="controls">
+          <button id="use-file" class="main" type="button"></button>
+          <button id="begin-restore" type="button"></button>
+        </div>
         <details id="by-hand">
           <summary></summary>
           <p id="by-hand-text" class="quiet"></p>
@@ -69,6 +74,26 @@
           </div>
         </div>
       </div>
+      <div id="past" hidden>
+        <h1 id="past-title" tabindex="-1"></h1>
+        <p id="past-text" class="quiet"></p>
+        <div id="past-body"></div>
+        <div id="past-foot">
+          <div id="past-answer" class="answer" role="alert" hidden>
+            <p class="copy"><strong id="past-answer-text"></strong> <span id="past-answer-do"></span></p>
+          </div>
+          <div id="past-work" hidden>
+            <p id="past-work-text"></p>
+            <progress aria-labelledby="past-work-text"></progress>
+            <button id="past-cancel" type="button"></button>
+          </div>
+          <div id="past-buttons">
+            <button id="past-back" type="button"></button>
+            <button id="past-other" type="button"></button>
+            <button id="past-main" class="main" type="button"></button>
+          </div>
+        </div>
+      </div>
       <dialog id="ask" aria-labelledby="ask-title" aria-describedby="ask-text">
         <h2 id="ask-title"></h2>
         <p id="ask-text"></p>
@@ -86,6 +111,7 @@
           <div class="buttons">
             <button id="fix" class="main" type="button"></button>
             <button id="all" type="button"></button>
+            <button id="restore" type="button"></button>
           </div>
         </header>
         <div id="answer" class="answer" role="alert" hidden>

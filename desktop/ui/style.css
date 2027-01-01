@@ -160,8 +160,12 @@ main {
   line-height: 1.2;
 }
 
-#use-file {
+.empty .controls {
+  justify-content: center;
   margin-top: 1.5rem;
+}
+
+.empty .controls button {
   padding: 0.5rem 1.4rem;
 }
 
@@ -190,7 +194,8 @@ main {
 
 /* The pages for the first start. */
 #setup,
-#edit {
+#edit,
+#past {
   display: flex;
   flex: 1 0 auto;
   flex-direction: column;
@@ -207,7 +212,8 @@ main {
 }
 
 #setup-title,
-#edit-title {
+#edit-title,
+#past-title {
   font-size: 1.7rem;
   font-weight: 600;
   letter-spacing: -0.01em;
@@ -216,17 +222,20 @@ main {
 
 /* It has the keyboard only so that it is read out. */
 #setup-title:focus-visible,
-#edit-title:focus-visible {
+#edit-title:focus-visible,
+#past-title:focus-visible {
   outline: none;
 }
 
 #setup-text,
-#edit-text {
+#edit-text,
+#past-text {
   margin-top: 0.5rem;
 }
 
 #setup-body,
-#edit-body {
+#edit-body,
+#past-body {
   margin-top: 1.5rem;
   overflow-wrap: anywhere;
 }
@@ -264,13 +273,15 @@ main {
 }
 
 #setup-body summary,
-#edit-body summary {
+#edit-body summary,
+#past-body summary {
   color: var(--quiet);
 }
 
 /* The buttons and what goes on stay in sight when a page is longer than the window. */
 #setup-foot,
-#edit-foot {
+#edit-foot,
+#past-foot {
   position: sticky;
   bottom: 0;
   margin-top: auto;
@@ -279,7 +290,8 @@ main {
 }
 
 #setup-foot::before,
-#edit-foot::before {
+#edit-foot::before,
+#past-foot::before {
   position: absolute;
   right: 0;
   bottom: 100%;
@@ -291,12 +303,14 @@ main {
 }
 
 #setup-foot .answer,
-#edit-foot .answer {
+#edit-foot .answer,
+#past-foot .answer {
   margin-top: 0;
 }
 
 #setup-buttons,
-#edit-buttons {
+#edit-buttons,
+#past-buttons {
   display: flex;
   flex-wrap: wrap;
   gap: 0.6rem;
@@ -305,12 +319,14 @@ main {
 }
 
 #setup-back,
-#edit-back {
+#edit-back,
+#past-back {
   margin-right: auto;
 }
 
 #setup-buttons button,
-#edit-buttons button {
+#edit-buttons button,
+#past-buttons button {
   min-width: 6rem;
 }
 
@@ -408,18 +424,21 @@ input {
   -webkit-user-select: text;
 }
 
-#setup-work {
+#setup-work,
+#past-work {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem 1.1rem;
 }
 
-#setup-work p {
+#setup-work p,
+#past-work p {
   flex: 1 0 100%;
 }
 
-#setup-work progress {
+#setup-work progress,
+#past-work progress {
   flex: 1 1 12rem;
   width: auto;
   margin: 0;
@@ -472,7 +491,8 @@ input {
   margin: 0;
 }
 
-#edit-body section:first-child {
+#edit-body section:first-child,
+#past-body section:first-child {
   margin-top: 0;
 }
 
@@ -616,6 +636,154 @@ input[type="checkbox"] {
   height: 1.15rem;
   margin: 0;
   accent-color: var(--accent);
+}
+
+/* The pages for getting files back. */
+#past-title {
+  overflow-wrap: anywhere;
+}
+
+#past-body > * + * {
+  margin-top: 0.9rem;
+}
+
+#past-body > label + .field {
+  margin-top: 0.35rem;
+}
+
+#past-body > .box + p,
+#past-body > section + section,
+#past-body > section + details {
+  margin-top: 1.3rem;
+}
+
+.card.rows > li {
+  padding: 0;
+}
+
+.row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  width: 100%;
+  padding: 0.85rem 1rem;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+
+.row > * {
+  max-width: 100%;
+}
+
+.row .line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.2rem 0.6rem;
+}
+
+.row .line > .path {
+  min-width: 0;
+}
+
+.row:focus-visible {
+  outline-offset: -3px;
+}
+
+.days > li + li {
+  margin-top: 1rem;
+}
+
+.days h2 {
+  margin-bottom: 0.35rem;
+}
+
+.days button {
+  font-variant-numeric: tabular-nums;
+}
+
+.way {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.way button {
+  max-width: 100%;
+  padding: 0.15rem 0.5rem;
+  border-color: transparent;
+  background: none;
+  color: var(--working);
+}
+
+.way button::after {
+  content: "\a0\203a" / "";
+  color: var(--quiet);
+}
+
+.card.files > li {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  padding: 0.5rem 1rem;
+}
+
+.files .words {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.files .name {
+  display: block;
+  max-width: 100%;
+}
+
+.files button.name {
+  margin: 0 -0.3rem;
+  padding: 0 0.3rem;
+  border: 0;
+  background: none;
+  font-weight: 600;
+  text-align: left;
+}
+
+.files button.name:hover {
+  text-decoration: underline;
+}
+
+.files .get {
+  flex: none;
+}
+
+.kind {
+  flex: none;
+  width: 1.5rem;
+  height: 1.5rem;
+  color: var(--quiet);
+}
+
+.more {
+  align-items: center;
+  justify-content: space-between;
+}
+
+.more > p:empty + [hidden],
+.more > p:empty {
+  display: none;
+}
+
+.box h2 {
+  margin-bottom: 0.3rem;
+}
+
+.box button {
+  margin-top: 0.8rem;
+}
+
+.card.names > li {
+  padding: 0.45rem 1rem;
 }
 
 dialog {

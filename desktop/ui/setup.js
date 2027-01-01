@@ -25,11 +25,13 @@ const upper = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 const paragraph = (text, className = "") => make("p", className, text);
 
 // Setup shows the pages in place of the state. leave is called when the person has left them,
-// system tells the system, and announce tells a screen reader.
+// system tells the system, announce tells a screen reader, and getBack shows the pages for
+// getting files back and calls what it is given when the person has left those.
 export class Setup {
   #leave;
   #system;
   #announce;
+  #getBack;
   #step = ""; // the page that is shown; "" for none
   #visit = 0; // counts the pages, so that an answer for an earlier one is not used
   #working = false;
@@ -43,10 +45,11 @@ export class Setup {
   #awayTimer = 0;
   #settings = false; // System Settings was opened, and the person has not been back
 
-  constructor({ leave, system, announce }) {
+  constructor({ leave, system, announce, getBack }) {
     this.#leave = leave;
     this.#system = system;
     this.#announce = announce;
+    this.#getBack = getBack;
     element("setup-main").type = "submit";
     element("setup-form").addEventListener("submit", (event) => {
       event.preventDefault();
@@ -364,19 +367,20 @@ export class Setup {
     const folder = make("p", "strong copy", this.#path(o.folder));
     const box = make("div", "box", folder, paragraph(fill(texts.last, { time: o.when }), "quiet"));
     this.#page("others", { title: words.othersTitle, text: words.othersText, body: [box, paragraph(words.othersWhy)],
-      main: [words.restoreFirst, () => this.#restore()], other: [words.startNow, () => this.#start()] });
+      main: [words.restoreFirst, () => this.#restore()], other: [words.startNow, () => this.#start()], back: [words.later, () => this.leave()] });
   }
 
-  // Until the app can restore files itself, this tells how the commands do it.
+  // restore leaves the place to the pages for that, as the setup is there by now.
   #restore() {
-    const terminal = words.terminal[this.#system()] ?? words.terminal.other;
-    const steps = make("ol", "steps",
-      make("li", "", fill(words.restoreOpen, { terminal })),
-      make("li", "", words.restoreSee, make("code", "copy", this.#others.commands[0])),
-      make("li", "", words.restoreGet, make("code", "copy", this.#others.commands[1])),
-      make("li", "", words.restoreMove));
-    this.#page("restore", { title: words.restoreTitle, text: words.restoreText, body: [steps],
-      main: [words.restored, () => this.#start()], other: [words.later, () => this.leave()], back: [words.back, () => this.#showOthers()] });
+    this.#getBack((got) => {
+      if (got) this.#restored();
+      else this.#showOthers();
+    });
+  }
+
+  #restored() {
+    this.#page("restored", { title: words.restoredTitle, text: words.restoredText, main: [words.start, () => this.#start()],
+      other: [words.restoreMore, () => this.#restore()], back: [words.later, () => this.leave()] });
   }
 
   #start() {

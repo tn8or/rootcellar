@@ -1,0 +1,813 @@
+{
+ "history": {
+  "folders": [
+   {
+    "folder": "/Users/anna/Documents",
+    "path": "/Users/anna/Documents",
+    "other": false,
+    "computer": "",
+    "backups": [
+     {
+      "id": "0000000000000000000000000000000000000000000000000000000000000001",
+      "began": 1798800360000,
+      "ended": 1798800600000,
+      "files": 1234
+     },
+     {
+      "id": "0000000000000000000000000000000000000000000000000000000000000002",
+      "began": 1798785960000,
+      "ended": 1798786200000,
+      "files": 1234
+     },
+     {
+      "id": "0000000000000000000000000000000000000000000000000000000000000003",
+      "began": 1798740120000,
+      "ended": 1798740360000,
+      "files": 1234
+     },
+     {
+      "id": "0000000000000000000000000000000000000000000000000000000000000004",
+      "began": 1798725480000,
+      "ended": 1798725720000,
+      "files": 1234
+     },
+     {
+      "id": "0000000000000000000000000000000000000000000000000000000000000005",
+      "began": 1798710900000,
+      "ended": 1798711140000,
+      "files": 1234
+     },
+     {
+      "id": "0000000000000000000000000000000000000000000000000000000000000006",
+      "began": 1798650810000,
+      "ended": 1798651050000,
+      "files": 1234
+     },
+     {
+      "id": "0000000000000000000000000000000000000000000000000000000000000007",
+      "began": 1798650780000,
+      "ended": 1798651020000,
+      "files": 1234
+     },
+     {
+      "id": "0000000000000000000000000000000000000000000000000000000000000008",
+      "began": 1798445100000,
+      "ended": 1798460400000,
+      "files": 1234
+     },
+     {
+      "id": "0000000000000000000000000000000000000000000000000000000000000009",
+      "began": 1798059600000,
+      "ended": 1798177200000,
+      "files": -1
+     },
+     {
+      "id": "000000000000000000000000000000000000000000000000000000000000000a",
+      "began": 1797764400000,
+      "ended": 0,
+      "files": 1234
+     },
+     {
+      "id": "000000000000000000000000000000000000000000000000000000000000000b",
+      "began": 1797678000000,
+      "ended": 1797678240000,
+      "files": 1234
+     },
+     {
+      "id": "000000000000000000000000000000000000000000000000000000000000000c",
+      "began": 1797591600000,
+      "ended": 1797591840000,
+      "files": 1234
+     },
+     {
+      "id": "000000000000000000000000000000000000000000000000000000000000000d",
+      "began": 1797505200000,
+      "ended": 1797505440000,
+      "files": 1234
+     },
+     {
+      "id": "000000000000000000000000000000000000000000000000000000000000000e",
+      "began": 1797418800000,
+      "ended": 1797419040000,
+      "files": 1234
+     },
+     {
+      "id": "000000000000000000000000000000000000000000000000000000000000000f",
+      "began": 1797332400000,
+      "ended": 1797332640000,
+      "files": 1234
+     },
+     {
+      "id": "0000000000000000000000000000000000000000000000000000000000000010",
+      "began": 1797246000000,
+      "ended": 1797246240000,
+      "files": 1234
+     },
+     {
+      "id": "0000000000000000000000000000000000000000000000000000000000000011",
+      "began": 1797159600000,
+      "ended": 0,
+      "files": 1234
+     },
+     {
+      "id": "0000000000000000000000000000000000000000000000000000000000000012",
+      "began": 1797073200000,
+      "ended": 1797073440000,
+      "files": 1234
+     },
+     {
+      "id": "0000000000000000000000000000000000000000000000000000000000000013",
+      "began": 1796986800000,
+      "ended": 1796987040000,
+      "files": 1234
+     },
+     {
+      "id": "0000000000000000000000000000000000000000000000000000000000000014",
+      "began": 1796900400000,
+      "ended": 1796900640000,
+      "files": 1234
+     },
+     {
+      "id": "0000000000000000000000000000000000000000000000000000000000000015",
+      "began": 1796814000000,
+      "ended": 1796814240000,
+      "files": 1234
+     },
+     {
+      "id": "0000000000000000000000000000000000000000000000000000000000000016",
+      "began": 1796727600000,
+      "ended": 1796727840000,
+      "files": 1234
+     },
+     {
+      "id": "0000000000000000000000000000000000000000000000000000000000000017",
+      "began": 1796641200000,
+      "ended": 1796641440000,
+      "files": 1234
+     },
+     {
+      "id": "0000000000000000000000000000000000000000000000000000000000000018",
+      "began": 1796554800000,
+      "ended": 0,
+      "files": 1234
+     },
+     {
+      "id": "0000000000000000000000000000000000000000000000000000000000000019",
+      "began": 1796468400000,
+      "ended": 1796468640000,
+      "files": 1234
+     },
+     {
+      "id": "000000000000000000000000000000000000000000000000000000000000001a",
+      "began": 1796382000000,
+      "ended": 1796382240000,
+      "files": 1234
+     },
+     {
+      "id": "000000000000000000000000000000000000000000000000000000000000001b",
+      "began": 1796295600000,
+      "ended": 1796295840000,
+      "files": 1234
+     },
+     {
+      "id": "000000000000000000000000000000000000000000000000000000000000001c",
+      "began": 1796209200000,
+      "ended": 1796209440000,
+      "files": 1234
+     },
+     {
+      "id": "000000000000000000000000000000000000000000000000000000000000001d",
+      "began": 1796122800000,
+      "ended": 1796123040000,
+      "files": 1234
+     },
+     {
+      "id": "000000000000000000000000000000000000000000000000000000000000001e",
+      "began": 1796036400000,
+      "ended": 1796036640000,
+      "files": 1234
+     },
+     {
+      "id": "000000000000000000000000000000000000000000000000000000000000001f",
+      "began": 1795950000000,
+      "ended": 0,
+      "files": 1234
+     },
+     {
+      "id": "0000000000000000000000000000000000000000000000000000000000000020",
+      "began": 1795863600000,
+      "ended": 1795863840000,
+      "files": 1234
+     },
+     {
+      "id": "0000000000000000000000000000000000000000000000000000000000000021",
+      "began": 1795777200000,
+      "ended": 1795777440000,
+      "files": 1234
+     },
+     {
+      "id": "0000000000000000000000000000000000000000000000000000000000000022",
+      "began": 1795690800000,
+      "ended": 1795691040000,
+      "files": 1234
+     },
+     {
+      "id": "0000000000000000000000000000000000000000000000000000000000000023",
+      "began": 1795604400000,
+      "ended": 1795604640000,
+      "files": 1234
+     },
+     {
+      "id": "0000000000000000000000000000000000000000000000000000000000000024",
+      "began": 1795518000000,
+      "ended": 1795518240000,
+      "files": 1234
+     },
+     {
+      "id": "0000000000000000000000000000000000000000000000000000000000000025",
+      "began": 1795431600000,
+      "ended": 1795431840000,
+      "files": 1234
+     },
+     {
+      "id": "0000000000000000000000000000000000000000000000000000000000000026",
+      "began": 1795345200000,
+      "ended": 0,
+      "files": 1234
+     },
+     {
+      "id": "0000000000000000000000000000000000000000000000000000000000000027",
+      "began": 1795258800000,
+      "ended": 1795259040000,
+      "files": 1234
+     },
+     {
+      "id": "0000000000000000000000000000000000000000000000000000000000000028",
+      "began": 1795172400000,
+      "ended": 1795172640000,
+      "files": 1234
+     },
+     {
+      "id": "0000000000000000000000000000000000000000000000000000000000000029",
+      "began": 1795086000000,
+      "ended": 1795086240000,
+      "files": 1234
+     },
+     {
+      "id": "000000000000000000000000000000000000000000000000000000000000002a",
+      "began": 1794999600000,
+      "ended": 1794999840000,
+      "files": 1234
+     },
+     {
+      "id": "000000000000000000000000000000000000000000000000000000000000002b",
+      "began": 1794913200000,
+      "ended": 1794913440000,
+      "files": 1234
+     },
+     {
+      "id": "000000000000000000000000000000000000000000000000000000000000002c",
+      "began": 1794826800000,
+      "ended": 1794827040000,
+      "files": 1234
+     },
+     {
+      "id": "000000000000000000000000000000000000000000000000000000000000002d",
+      "began": 1794740400000,
+      "ended": 0,
+      "files": 1234
+     },
+     {
+      "id": "000000000000000000000000000000000000000000000000000000000000002e",
+      "began": 1794654000000,
+      "ended": 1794654240000,
+      "files": 1234
+     },
+     {
+      "id": "000000000000000000000000000000000000000000000000000000000000002f",
+      "began": 1794567600000,
+      "ended": 1794567840000,
+      "files": 1234
+     },
+     {
+      "id": "0000000000000000000000000000000000000000000000000000000000000030",
+      "began": 1794481200000,
+      "ended": 1794481440000,
+      "files": 1234
+     },
+     {
+      "id": "0000000000000000000000000000000000000000000000000000000000000031",
+      "began": 1794394800000,
+      "ended": 1794395040000,
+      "files": 1234
+     },
+     {
+      "id": "0000000000000000000000000000000000000000000000000000000000000032",
+      "began": 1794308400000,
+      "ended": 1794308640000,
+      "files": 1234
+     },
+     {
+      "id": "0000000000000000000000000000000000000000000000000000000000000033",
+      "began": 1794222000000,
+      "ended": 1794222240000,
+      "files": 1234
+     },
+     {
+      "id": "0000000000000000000000000000000000000000000000000000000000000034",
+      "began": 1794135600000,
+      "ended": 0,
+      "files": 1234
+     },
+     {
+      "id": "0000000000000000000000000000000000000000000000000000000000000035",
+      "began": 1794049200000,
+      "ended": 1794049440000,
+      "files": 1234
+     },
+     {
+      "id": "0000000000000000000000000000000000000000000000000000000000000036",
+      "began": 1793962800000,
+      "ended": 1793963040000,
+      "files": 1234
+     },
+     {
+      "id": "0000000000000000000000000000000000000000000000000000000000000037",
+      "began": 1793876400000,
+      "ended": 1793876640000,
+      "files": 1234
+     },
+     {
+      "id": "0000000000000000000000000000000000000000000000000000000000000038",
+      "began": 1793790000000,
+      "ended": 1793790240000,
+      "files": 1234
+     },
+     {
+      "id": "0000000000000000000000000000000000000000000000000000000000000039",
+      "began": 1793703600000,
+      "ended": 1793703840000,
+      "files": 1234
+     },
+     {
+      "id": "000000000000000000000000000000000000000000000000000000000000003a",
+      "began": 1793617200000,
+      "ended": 1793617440000,
+      "files": 1234
+     },
+     {
+      "id": "000000000000000000000000000000000000000000000000000000000000003b",
+      "began": 1793530800000,
+      "ended": 0,
+      "files": 1234
+     },
+     {
+      "id": "000000000000000000000000000000000000000000000000000000000000003c",
+      "began": 1793444400000,
+      "ended": 1793444640000,
+      "files": 1234
+     },
+     {
+      "id": "000000000000000000000000000000000000000000000000000000000000003d",
+      "began": 1793358000000,
+      "ended": 1793358240000,
+      "files": 1234
+     },
+     {
+      "id": "000000000000000000000000000000000000000000000000000000000000003e",
+      "began": 1793271600000,
+      "ended": 1793271840000,
+      "files": 1234
+     },
+     {
+      "id": "000000000000000000000000000000000000000000000000000000000000003f",
+      "began": 1793185200000,
+      "ended": 1793185440000,
+      "files": 1234
+     },
+     {
+      "id": "0000000000000000000000000000000000000000000000000000000000000040",
+      "began": 1793098800000,
+      "ended": 1793099040000,
+      "files": 1234
+     },
+     {
+      "id": "0000000000000000000000000000000000000000000000000000000000000041",
+      "began": 1793012400000,
+      "ended": 1793012640000,
+      "files": 1234
+     },
+     {
+      "id": "0000000000000000000000000000000000000000000000000000000000000042",
+      "began": 1792926000000,
+      "ended": 0,
+      "files": 1234
+     },
+     {
+      "id": "0000000000000000000000000000000000000000000000000000000000000043",
+      "began": 1792839600000,
+      "ended": 1792839840000,
+      "files": 1234
+     },
+     {
+      "id": "0000000000000000000000000000000000000000000000000000000000000044",
+      "began": 1792753200000,
+      "ended": 1792753440000,
+      "files": 1234
+     },
+     {
+      "id": "0000000000000000000000000000000000000000000000000000000000000045",
+      "began": 1792666800000,
+      "ended": 1792667040000,
+      "files": 1234
+     }
+    ]
+   },
+   {
+    "folder": "/Users/anna/Pictures",
+    "path": "/Users/anna/Pictures",
+    "other": false,
+    "computer": "",
+    "backups": [
+     {
+      "id": "0000000000000000000000000000000000000000000000000000000000000046",
+      "began": 1798751400000,
+      "ended": 1798751640000,
+      "files": 1234
+     },
+     {
+      "id": "0000000000000000000000000000000000000000000000000000000000000047",
+      "began": 1798664940000,
+      "ended": 1798665180000,
+      "files": 1234
+     }
+    ]
+   }
+  ],
+  "partly": false
+ },
+ "others": {
+  "folders": [
+   {
+    "folder": "/Users/anna/Documents",
+    "path": "/Users/anna/Documents",
+    "other": true,
+    "computer": "",
+    "backups": [
+     {
+      "id": "0000000000000000000000000000000000000000000000000000000000000048",
+      "began": 1798542240000,
+      "ended": 1798542480000,
+      "files": 1234
+     },
+     {
+      "id": "0000000000000000000000000000000000000000000000000000000000000049",
+      "began": 1798455840000,
+      "ended": 1798456080000,
+      "files": 1234
+     }
+    ]
+   }
+  ],
+  "partly": false
+ },
+ "odd": {
+  "folders": [
+   {
+    "folder": "/Users/anna/A very long name of a folder that somebody has chosen without thinking of windows/A very long name of a folder that somebody has chosen without thinking of windows/A very long name of a folder that somebody has chosen without thinking of windows/<b>Bold</b> & \"quoted\" 😀",
+    "path": "/Users/anna/A very long name of a folder that somebody has chosen without thinking of windows/A very long name of a folder that somebody has chosen without thinking of windows/A very long name of a folder that somebody has chosen without thinking of windows/<b>Bold</b> & \"quoted\" 😀",
+    "other": false,
+    "computer": "",
+    "backups": [
+     {
+      "id": "0000000000000000000000000000000000000000000000000000000000000046",
+      "began": 1798751400000,
+      "ended": 1798751640000,
+      "files": 1234
+     },
+     {
+      "id": "0000000000000000000000000000000000000000000000000000000000000047",
+      "began": 1798664940000,
+      "ended": 1798665180000,
+      "files": 1234
+     }
+    ]
+   },
+   {
+    "folder": "C:\\Users\\Bo\\<img src=x onerror=alert(1)>",
+    "path": "/C/Users/Bo/<img src=x onerror=alert(1)>",
+    "other": true,
+    "computer": "3f2a9c01",
+    "backups": [
+     {
+      "id": "000000000000000000000000000000000000000000000000000000000000004a",
+      "began": 1793602800000,
+      "ended": 1793603040000,
+      "files": 1234
+     }
+    ]
+   },
+   {
+    "folder": "/",
+    "path": "/",
+    "other": true,
+    "computer": "77aa0102",
+    "backups": [
+     {
+      "id": "000000000000000000000000000000000000000000000000000000000000004b",
+      "began": 1790920800000,
+      "ended": 1790921040000,
+      "files": 1234
+     }
+    ]
+   }
+  ],
+  "partly": true
+ },
+ "top": {
+  "entries": [
+   {
+    "name": "Invoices",
+    "path": "/Users/anna/Documents/Invoices",
+    "kind": "folder",
+    "size": "",
+    "changed": 1797755400000
+   },
+   {
+    "name": "Work",
+    "path": "/Users/anna/Documents/Work",
+    "kind": "folder",
+    "size": "",
+    "changed": 1798731600000
+   },
+   {
+    "name": "budget.xlsx",
+    "path": "/Users/anna/Documents/budget.xlsx",
+    "kind": "file",
+    "size": "46 kB",
+    "changed": 1798731600000
+   },
+   {
+    "name": "Current project",
+    "path": "/Users/anna/Documents/Current project",
+    "kind": "link",
+    "size": "",
+    "changed": 1797755400000
+   },
+   {
+    "name": "letter to the bank.docx",
+    "path": "/Users/anna/Documents/letter to the bank.docx",
+    "kind": "file",
+    "size": "1.2 MB",
+    "changed": 1793689200000
+   },
+   {
+    "name": "notes.txt",
+    "path": "/Users/anna/Documents/notes.txt",
+    "kind": "file",
+    "size": "512 bytes",
+    "changed": 1798794120000
+   }
+  ],
+  "total": 6,
+  "found": 6
+ },
+ "work": {
+  "entries": [
+   {
+    "name": "Plans",
+    "path": "/Users/anna/Documents/Work/Plans",
+    "kind": "folder",
+    "size": "",
+    "changed": 1797755400000
+   },
+   {
+    "name": "offer.pdf",
+    "path": "/Users/anna/Documents/Work/offer.pdf",
+    "kind": "file",
+    "size": "3.0 MB",
+    "changed": 1797755400000
+   }
+  ],
+  "total": 2,
+  "found": 2
+ },
+ "oddFolder": {
+  "entries": [
+   {
+    "name": "<img src=x onerror=alert(1)>",
+    "path": "/Users/anna/A very long name of a folder that somebody has chosen without thinking of windows/A very long name of a folder that somebody has chosen without thinking of windows/A very long name of a folder that somebody has chosen without thinking of windows/<b>Bold</b> & \"quoted\" 😀/<img src=x onerror=alert(1)>",
+    "kind": "folder",
+    "size": "",
+    "changed": 1797755400000
+   },
+   {
+    "name": "a very long name a very long name a very long name a very long name a very long name a very long name a very long name a very long name a very long name a very long name a very long name a very long name .txt",
+    "path": "/Users/anna/A very long name of a folder that somebody has chosen without thinking of windows/A very long name of a folder that somebody has chosen without thinking of windows/A very long name of a folder that somebody has chosen without thinking of windows/<b>Bold</b> & \"quoted\" 😀/a very long name a very long name a very long name a very long name a very long name a very long name a very long name a very long name a very long name a very long name a very long name a very long name .txt",
+    "kind": "file",
+    "size": "1 byte",
+    "changed": 0
+   },
+   {
+    "name": "\"quotes\" & <script>alert(1)</script> 😀.txt",
+    "path": "/Users/anna/A very long name of a folder that somebody has chosen without thinking of windows/A very long name of a folder that somebody has chosen without thinking of windows/A very long name of a folder that somebody has chosen without thinking of windows/<b>Bold</b> & \"quoted\" 😀/\"quotes\" & <script>alert(1)</script> 😀.txt",
+    "kind": "file",
+    "size": "12 kB",
+    "changed": 1797755400000
+   },
+   {
+    "name": "pipe",
+    "path": "/Users/anna/A very long name of a folder that somebody has chosen without thinking of windows/A very long name of a folder that somebody has chosen without thinking of windows/A very long name of a folder that somebody has chosen without thinking of windows/<b>Bold</b> & \"quoted\" 😀/pipe",
+    "kind": "other",
+    "size": "",
+    "changed": 1797755400000
+   }
+  ],
+  "total": 4,
+  "found": 4
+ },
+ "empty": {
+  "entries": [],
+  "total": 0,
+  "found": 0
+ },
+ "place": {
+  "place": "/Users/anna/Desktop/Files from 1 January 2027"
+ },
+ "none": {
+  "state": "none",
+  "progress": {
+   "phase": "",
+   "done": "",
+   "total": "",
+   "percent": 0,
+   "left": "",
+   "roomUnknown": false
+  },
+  "outcome": null
+ },
+ "looking": {
+  "state": "running",
+  "progress": {
+   "phase": "looking",
+   "done": "",
+   "total": "",
+   "percent": -1,
+   "left": "",
+   "roomUnknown": false
+  },
+  "outcome": null
+ },
+ "fetching": {
+  "state": "running",
+  "progress": {
+   "phase": "fetching",
+   "done": "1.2 GB",
+   "total": "3.4 GB",
+   "percent": 35,
+   "left": "about 12 minutes",
+   "roomUnknown": false
+  },
+  "outcome": null
+ },
+ "roomUnknown": {
+  "state": "running",
+  "progress": {
+   "phase": "fetching",
+   "done": "0 bytes",
+   "total": "3.4 GB",
+   "percent": 0,
+   "left": "",
+   "roomUnknown": true
+  },
+  "outcome": null
+ },
+ "checking": {
+  "state": "running",
+  "progress": {
+   "phase": "checking",
+   "done": "3.4 GB",
+   "total": "3.4 GB",
+   "percent": 100,
+   "left": "",
+   "roomUnknown": false
+  },
+  "outcome": null
+ },
+ "done": {
+  "state": "ended",
+  "progress": {
+   "phase": "",
+   "done": "",
+   "total": "",
+   "percent": 0,
+   "left": "",
+   "roomUnknown": false
+  },
+  "outcome": {
+   "folder": "/Users/anna/Desktop/Files from 1 January 2027",
+   "name": "Documents",
+   "files": 1234,
+   "failed": [],
+   "more": 0,
+   "details": "",
+   "problem": null
+  }
+ },
+ "noFiles": {
+  "state": "ended",
+  "progress": {
+   "phase": "",
+   "done": "",
+   "total": "",
+   "percent": 0,
+   "left": "",
+   "roomUnknown": false
+  },
+  "outcome": {
+   "folder": "/Users/anna/Desktop/Files from 1 January 2027",
+   "name": "Documents",
+   "files": 0,
+   "failed": [],
+   "more": 0,
+   "details": "",
+   "problem": null
+  }
+ },
+ "partly": {
+  "state": "ended",
+  "progress": {
+   "phase": "",
+   "done": "",
+   "total": "",
+   "percent": 0,
+   "left": "",
+   "roomUnknown": false
+  },
+  "outcome": {
+   "folder": "/Users/anna/Desktop/Files from 1 January 2027",
+   "name": "Documents",
+   "files": 1231,
+   "failed": [
+    "Documents/Work/offer.pdf",
+    "Documents/letter to the bank.docx",
+    "Documents/<b>odd</b>.txt"
+   ],
+   "more": 12,
+   "details": "restic: Fatal: There were 15 errors (exit code 1)",
+   "problem": {
+    "code": "partly",
+    "text": "15 files could not be restored.",
+    "do": "The backup is damaged there. The others are there. These may be missing, or have the right size but wrong content. Another backup may have a good copy, so go back and choose another time."
+   }
+  }
+ },
+ "stopped": {
+  "state": "ended",
+  "progress": {
+   "phase": "",
+   "done": "",
+   "total": "",
+   "percent": 0,
+   "left": "",
+   "roomUnknown": false
+  },
+  "outcome": {
+   "folder": "/Users/anna/Desktop/Files from 1 January 2027",
+   "name": "Documents",
+   "files": 310,
+   "failed": [],
+   "more": 0,
+   "details": "restic: context canceled (exit code 130)",
+   "problem": {
+    "code": "cancelled",
+    "text": "This was stopped before all was there.",
+    "do": "Do not trust the files that are there now: some may be missing, and others have the right size but wrong content. Delete that folder when you do not need it."
+   }
+  }
+ },
+ "nothing": {
+  "state": "ended",
+  "progress": {
+   "phase": "",
+   "done": "",
+   "total": "",
+   "percent": 0,
+   "left": "",
+   "roomUnknown": false
+  },
+  "outcome": {
+   "folder": "",
+   "name": "Documents",
+   "files": 0,
+   "failed": [],
+   "more": 0,
+   "details": "",
+   "problem": {
+    "code": "no-room",
+    "text": "This needs 93.6 GB, and only 20.1 GB is free on that disk. Nothing was restored.",
+    "do": "Choose a place on another disk, or get fewer files back at a time."
+   }
+  }
+ }
+}
