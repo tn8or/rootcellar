@@ -376,7 +376,7 @@ async function start() {
     // The state says that there is no answer.
   }
   element("version").textContent = about?.version ? fill(texts.version, about) : texts.versionUnknown;
-  if (about?.setup) await setup.finish();
+  if (about?.setup) setup.finish();
   await Promise.race([refresh(), new Promise((done) => setTimeout(done, firstPatience))]);
   // The window is shown after this.
   if (about) bridge.call("ready", { version: about.version, guarded: inlineIsRefused() }).catch(() => {});

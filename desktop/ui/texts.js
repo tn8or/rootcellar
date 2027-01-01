@@ -111,7 +111,7 @@ export const texts = {
     startNow: "Start backups now",
 
     restoreTitle: "Get your files back",
-    restoreText: "This window cannot do it yet, so it takes a few commands. The person who made the setup can help you.",
+    restoreText: "This window cannot do it yet, so it takes a few commands. Leave it open meanwhile. The person who made the setup can help you.",
     restoreOpen: "Open {terminal}.",
     restoreSee: "See which backups there are:",
     restoreGet: "Put the newest one in a new folder. Nothing that you have is overwritten:",
@@ -127,6 +127,9 @@ export const texts = {
     installingWindows: "Windows asks for permission. After that, this takes up to a minute.",
     restartsTitle: "Rootcellar opens again…",
     restartsText: "It is now in the Applications folder, and goes on from there.",
+
+    finishTitle: "Almost done",
+    finishing: "Looking how the backups have started…",
 
     accessTitle: "Let Rootcellar read all your files",
     accessText: "Your backups have started. But macOS keeps some files from Rootcellar, such as those of Mail, Messages and Safari, until you allow it.",

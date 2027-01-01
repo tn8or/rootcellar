@@ -48,7 +48,7 @@ int main(int argc, char **argv) {
 // macOS runs the app from a folder that only can be read then.
 func TestServiceAppImport(t *testing.T) {
 	i := newInstallation(t)
-	data, file, password := i.bo(i.program(i.app))
+	data, file, password := i.bo(i.app)
 	downloaded := filepath.Join(i.dir, "Downloads", "Rootcellar.app")
 	if err := os.Mkdir(filepath.Dir(downloaded), 0o700); err != nil {
 		t.Fatal(err)

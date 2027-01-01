@@ -17,7 +17,7 @@ The command `wails3` is not used. The tag `production` must be: without it, Wail
 
 `rootcellar-app --self-test <file>` opens the window, waits until the page has called Go, looks for the tray icon, tries to leave the page, and hides the window. The file must not be there before. It writes `{"window":true,"tray":true,"bridge":true}` and ends with 0. If anything fails, or after 30 seconds, it ends with 1, and `detail` in the file says why. CI runs it on both systems.
 
-The page can also be opened in any browser, without Go: `node desktop/ui/test/server.cjs attention` shows one of the states in `desktop/ui/test/states.json`. `node --test desktop/ui/test/page.test.cjs` tests the page so, with Playwright and its Chromium, and CI does too. With `PICTURES=<folder>`, it saves how each state looks in light and dark. Go checks that `states.json` has the same fields as what the program sends.
+The page can also be opened in any browser, without Go: `node desktop/ui/test/server.cjs attention` shows one of the states in `desktop/ui/test/states.json`. `node --test desktop/ui/test/*.test.cjs` tests the page so, with Playwright and its Chromium, and CI does too. With `PICTURES=<folder>`, it saves how each state looks in light and dark. Go checks that `states.json` and `setup.json` have the same fields as what the program sends. In a browser, `node desktop/ui/test/server.cjs none` goes through the pages for the first start too, with any password.
 
 ## The page and Go
 
@@ -40,7 +40,7 @@ The page can also be opened in any browser, without Go: `node desktop/ui/test/se
 - **How long "starting" has lasted** is counted from look to look, so that time asleep does not count.
 - **Files that are read all the time:** Windows does not let a file be replaced while a program reads it in the usual way, and then the service could not save its state. So what the service writes must be read with `atomicfile.Read`, which opens it in a way that allows it.
 - **The tray icon** has a mark of its own shape for each level but "ok", and is pale when the state is not known. `status.IconFor` draws it from the two files in `assets/icon`.
-- **Notifications** come once for each new cause, also if something else has been wrong for long. A cause that was gone for an hour is new again. There are none about what was there when the app was opened, or about what may go away by itself, such as no network, before it has lasted too long. `alert.Issue.Waits` tells which those are.
+- **Notifications** come once for each new cause, also if something else has been wrong for long. A cause that was gone for an hour is new again. There are none about what was there when the app was opened, about what happens while the person is on the pages for the first start, or about what may go away by itself, such as no network, before it has lasted too long. `alert.Issue.Waits` tells which those are.
 
 ### Codes
 
@@ -60,9 +60,51 @@ The texts from Go are in English. So that the window can have them in another la
 | `before-` followed by the code of a problem | Note: it was so before the backup that runs now |
 | `busy`, `job-unknown`, `started-offline`, `last-mail`, `no-mail`, `cleanup-paused` | Other notes |
 
+The errors of what the person asks for have a code too. Those for the first start:
+
+| Code | What it means for the page |
+|---|---|
+| `wrong-password` | The page stays, with the password marked |
+| `not-a-setup`, `no-file` | Another file is needed, so it goes back to that page |
+| `other-setup`, `running` | This computer has a setup already. Nothing was changed |
+| `not-reachable` | The setup is in place, but the backups could not be opened. The same can be tried again |
+| `cancelled` | The person has cancelled, or said no to Windows |
+| `busy`, `window`, `not-set-up`, `no-program`, `does-not-start`, `other` | The text says it all |
+
+`fix` of a problem names a button: `start` and `restart` do it at once, and `install` and `access` open a page.
+
+## The first start
+
+`desktop/ui/setup.js` has the pages, `desktop/internal/first` what they can ask Go for, and `internal/cli/app_import.go` does the work. It uses the same steps as the commands `import` and `install`: those ask and print, and the steps do not.
+
+- **The file:** the page cannot name a file that Go then opens. Go shows the dialog of the system and keeps what was chosen, and the page gets only its name. A file that is dropped on the window is read by the page, which a browser allows for that file alone, and its content goes to Go. Go opens no path then. The content is encrypted.
+- **The password** goes from the field through the bridge to Go, which opens the file with it. Neither keeps it: the page empties the field, and Go keeps what was in the file, in memory, until it is in place or the person leaves.
+- **Nothing is changed** before "Use this setup". Another setup on this computer is found before that, when the file is opened.
+- **Cancel** works while the setup is put in place and the backups are opened, as the same import again goes on from there. What is being installed cannot be cancelled. To quit the app cancels the first and waits for the second.
+- **Closed halfway:** before the setup is in place, one begins again with the file. After that, the state says that nothing is backed up by itself, and its button goes on. It opens the backups again first, as it must be known whether another computer has backups there. After the install, the file `setup-unfinished` in the app's own folder makes the next start go on with the access and the last page. It is removed when the person has seen that.
+- **Backups of another computer:** the page offers to get files back first. Until the app can do that, it shows the commands.
+
+### Installing on a Mac
+
+- The app installs by itself, as the person has the rights that it needs.
+- An app that is opened where it was downloaded runs from a folder that macOS makes up, `/private/var/folders/…/AppTranslocation/…/d/Rootcellar.app`, and that only can be read. `os.Executable` gives that path, and the bundle there is complete, so `install` copies the right one. The copy lacks the mark of a download, so macOS runs it where it is. A test in CI does this with the function of macOS that makes such a folder.
+- After that, the app ends, and the one in the Applications folder opens and goes on.
+- **Full Disk Access:** only the background job can tell if it has it, and it must be started again to get it. The app starts it again when the person comes back from System Settings, and once by itself when it sees that it can read the protected folders, which it asks every 3 seconds and when it starts. macOS may quit the app and open it again when the access is given, and the last point is for that.
+
+### Installing on Windows
+
+`rootcellar.exe install` needs an administrator. The app starts the one beside itself, by its full path, with `ShellExecuteEx` and the verb `runas`, without a window, and waits for it. `internal/elevate` does that. Before Windows asks the person, the app has checked all that needs no rights.
+
+- Whoever gives the password may be another person, with another home folder. The import has saved the right one. With the flag `--report`, which only the app uses, `install` asks nothing, and ends with an error if it would have to.
+- **How it went:** the exit code is 0, or the program writes why it failed to `%ProgramFiles%\Rootcellar\last-install.json`. Only administrators can write in that folder, so nobody can put a link there that makes the program write somewhere else, or show a text of their own in the window. Everybody can read it. The app gives the program a random number, and reads only a file with that number, as one from before may be there. The path of the file is never on the command line.
+- If the program cannot write it, the app tells the exit code and the command to see why.
+- After a failure, the folder may be there with only that file. The next install or uninstall takes care of it.
+- The app itself waits until the job runs, which needs no rights.
+- What the app starts has no console, and restic is started so that Windows does not show one.
+
 ### Quit
 
-Each way to quit asks `quit.Gate`: the icon, the menu, the Dock, and the system when the person logs out. If Rootcellar is just being stopped and started again, the app waits for that, so that the backups are not left stopped. It waits 4 seconds without a word, then shows a text, and quits by itself when it is done or after a minute. On a Mac, a logout is then called off, and the person must log out again. Windows ends the app after about 5 seconds.
+Each way to quit asks `quit.Gate`: the icon, the menu, the Dock, and the system when the person logs out. If Rootcellar is just being installed, or stopped and started again, the app waits for that, so that the backups are not left stopped. It waits 4 seconds without a word, then shows a text, and quits by itself when it is done or after a minute. On a Mac, a logout is then called off, and the person must log out again. Windows ends the app after about 5 seconds.
 
 ## What the window may do
 

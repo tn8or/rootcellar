@@ -314,13 +314,13 @@ func (l *look) running(s *session, b background) {
 		o.Service, l.notKnown = "unknown", true
 	default:
 		o.Service, l.nothingRuns = "missing", true
-		do, fix := l.installThis(b)
+		do, fix := l.installThis(b, l.installs(l.c))
 		l.service("missing", "Nothing is backed up by itself", do, fix)
 	}
 	if b.orphan() {
-		do, fix := l.installThis(b)
+		do, _ := l.installThis(b, false) // as Install does not stop a copy that the system does not know
 		l.wrong(Problem{Code: "not-installed", Title: "Backups end when this computer restarts",
-			Do: "Rootcellar still runs, but nothing starts it the next time. " + do, Service: true, Fix: fix}, "not-installed")
+			Do: "Rootcellar still runs, but nothing starts it the next time. " + do, Service: true}, "not-installed")
 	}
 	if b.unknown != nil {
 		l.note("job-unknown", "Rootcellar cannot tell whether it runs in the background: "+b.unknown.Error())
@@ -330,10 +330,10 @@ func (l *look) running(s *session, b background) {
 	}
 }
 
-// installThis says how this setup gets the job, which it does not have, and with which fix
-// the window does it.
-func (l *look) installThis(b background) (do, fix string) {
-	if b.other == "" && l.installs(l.c) {
+// installThis says how this setup gets the job, which it does not have. With here, this
+// window does it, and fix is its button.
+func (l *look) installThis(b background, here bool) (do, fix string) {
+	if b.other == "" && here {
 		return "Rootcellar is set up, but not installed to run in the background. Press Start backups.", "install"
 	} else if b.other == "" {
 		return notInstalled + " " + l.installAdvice(l.c), ""

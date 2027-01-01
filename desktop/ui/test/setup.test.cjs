@@ -284,7 +284,11 @@ test("the app opens again in its new place", async (t) => {
   await page.clock.runFor(10000);
   assert.equal(count("access"), before);
 
-  // The one that opens goes on with the last pages.
+  // The one that opens goes on with the last pages. It does not stay empty if that takes long.
+  const slow = await open(t, { overview: states.ok, about: { ...about, setup: true }, access: () => new Promise(() => {}) });
+  await title(slow.page, "Almost done");
+  await slow.page.waitForTimeout(200);
+  assert.equal(slow.count("ready"), 1);
   for (const [granted, next] of [[true, "Your backups have started"], [false, "Let Rootcellar read all your files"]]) {
     const { page } = await open(t, { overview: states.ok, about: { ...about, setup: true }, access: { known: true, granted } });
     await title(page, next);

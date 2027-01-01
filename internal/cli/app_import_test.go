@@ -107,6 +107,9 @@ func TestAppInstallIsNotCutOff(t *testing.T) {
 	if _, err := m.app().Install(ctx); err != nil {
 		t.Error(err)
 	}
+	if m.job.ended != nil {
+		t.Errorf("the install was cut off: %v", m.job.ended)
+	}
 	if !m.job.status.Running {
 		t.Errorf("it is left stopped: %q", m.job.did)
 	}

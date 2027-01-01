@@ -81,12 +81,12 @@ func useFile(dataDir, file, password string) (run appRun) {
 	return run
 }
 
-// bo prepares a file with the setup, with the command of program, and returns it with the
-// data folder of a person who has none yet.
-func (i *installation) bo(program string) (data datadir.Dir, file, password string) {
+// bo prepares a file with the setup, and returns it with the data folder of a person who has
+// none yet. from is as in say.
+func (i *installation) bo(from string) (data datadir.Dir, file, password string) {
 	i.t.Helper()
 	file = filepath.Join(i.dir, "for bo.rootcellar")
-	password = filePassword.FindString(i.say(program, 0, []string{"export", file}))
+	password = filePassword.FindString(i.say(from, 0, []string{"export", file}))
 	if password == "" {
 		i.t.Fatal("no password is shown")
 	}

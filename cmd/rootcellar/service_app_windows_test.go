@@ -57,6 +57,8 @@ func TestServiceAppImport(t *testing.T) {
 // What only an administrator finds out is told in the window.
 func TestServiceAppTellsWhyItFailed(t *testing.T) {
 	i := newInstallationTo(t, "")
+	below := "~/" + filepath.Base(i.dir) // as export refuses a full path in the home folder
+	i.configure("target: '" + below + "/backup'\nfolders: [{path: '" + below + "/My docs'}]\nthreads: 1\n")
 	app, program := i.appIn("My downloads")
 	data, file, password := i.bo(program)
 	i.data = data

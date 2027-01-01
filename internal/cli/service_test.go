@@ -52,6 +52,7 @@ type fakeManager struct {
 	before  string        // the version that Install replaces
 	app     string        // that Install has put in place
 	reports map[string]string
+	ended   error            // of the context that Install got
 	other   string           // another copy of the app, which Install finds
 	noPath  error            // why the command rootcellar is not known
 	fails   map[string]error // by the name of the method, in lower case
@@ -76,7 +77,8 @@ func (m *fakeManager) note(what string) error {
 
 func (m *fakeManager) Check() error { return m.note("check") }
 
-func (m *fakeManager) Install(_ context.Context, j service.Job) (service.Installed, error) {
+func (m *fakeManager) Install(ctx context.Context, j service.Job) (service.Installed, error) {
+	m.ended = ctx.Err()
 	m.job = j
 	err := m.note("install")
 	if err == nil {

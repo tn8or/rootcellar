@@ -355,12 +355,10 @@ export class Setup {
 
   // finish goes on after the install, when the app was closed or has opened again since.
   async finish() {
-    let access = null;
-    try {
-      access = await bridge.call("access", { again: false });
-    } catch {
-      // The last page tells how things are.
-    }
+    // It can take a minute, as the background job may just be started again for the access.
+    this.#page("finish", { title: words.finishTitle });
+    const access = await this.#work(words.finishing, "access", { again: false }, { failed: () => true });
+    if (this.#step !== "finish") return;
     await this.#afterInstall(!!access?.known && !access.granted);
   }
 
