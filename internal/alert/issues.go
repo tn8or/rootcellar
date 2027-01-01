@@ -40,7 +40,7 @@ func (a *Alerter) Issues() []Issue {
 			path != "" || key == engine.TargetProblem || key == engine.LocalDiskProblem || key == engine.RepositoryProblem})
 	}
 	for _, f := range a.Folders {
-		failing := a.State.Folders[f.Path].FailingFiles
+		failing, all := a.State.Folders[f.Path].FailingFiles, a.State.Folders[f.Path].Unreadable
 		if len(failing) == 0 {
 			continue
 		}
@@ -53,8 +53,14 @@ func (a *Alerter) Issues() []Issue {
 		for i, name := range names {
 			files[i] = clean(name)
 		}
-		if more := len(files) - filesListed; more > 0 && !a.AllFiles {
-			files = append(files[:filesListed], fmt.Sprintf(`and %d more. "rootcellar status --files" lists them all`, more))
+		if len(files) > filesListed && !a.AllFiles {
+			which := "them all"
+			if all > len(names) {
+				which = fmt.Sprintf("%d of them", len(names))
+			}
+			files = append(files[:filesListed], fmt.Sprintf(`and %d more. "rootcellar status --files" lists %s`, max(len(names), all)-filesListed, which))
+		} else if all > len(names) {
+			files = append(files, fmt.Sprintf("and %d more, which Rootcellar keeps no list of", all-len(names)))
 		}
 		todo := a.filesTodo(f.Path)
 		if slices.ContainsFunc(names, func(name string) bool { return a.lockedByProgram(f.Path, name) }) {

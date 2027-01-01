@@ -322,7 +322,7 @@ func hostName() string {
 }
 
 func (s *session) alerter() *alert.Alerter {
-	return &alert.Alerter{MacJob: onMac && s.Hosted, ReadsOpenFiles: restic.CanSnapshot(), State: s.state, Cfg: s.cfg.Alert, Folders: s.cfg.Folders, Mail: s.mailer(), Now: time.Now, Host: hostName()}
+	return &alert.Alerter{MacJob: onMac && s.Hosted, ReadsOpenFiles: restic.CanSnapshot(), CloudFiles: s.cfg.CloudFiles, State: s.state, Cfg: s.cfg.Alert, Folders: s.cfg.Folders, Mail: s.mailer(), Now: time.Now, Host: hostName()}
 }
 
 // engine returns an engine that also sends the mails.

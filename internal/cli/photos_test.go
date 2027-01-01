@@ -115,6 +115,36 @@ func TestPhotosProgress(t *testing.T) {
 	}
 }
 
+// Someone who asks for a backup of a folder while it is backed up gets another one.
+func TestBackupWhileItRuns(t *testing.T) {
+	m := newMachine(t)
+	now := time.Now()
+	began := now.Add(-10 * time.Minute)
+	const again = "backed up once more when it has ended"
+	for name, tc := range map[string]struct {
+		folder state.FolderState
+		again  bool
+	}{
+		"runs":      {state.FolderState{LastAttempt: began}, true},
+		"has ended": {state.FolderState{LastAttempt: now, LastSuccess: began, NoSuccessSince: now}, false},
+		"never ran": {state.FolderState{}, false},
+	} {
+		st := &state.State{MachineID: "m", RecoveryConfirmed: true, Folders: map[string]state.FolderState{m.folder: tc.folder}}
+		if err := st.Save(m.dir.State()); err != nil {
+			t.Fatal(err)
+		}
+		m.job.takeLock("run", true)
+		m.want(0, "backup", nil, "has been asked to do it")
+		m.job.release()
+		if got := strings.Contains(m.out.String(), again); got != tc.again {
+			t.Errorf("%s: says %v that there is one more:\n%s", name, got, &m.out)
+		}
+		if tc.again && !strings.Contains(m.out.String(), "A backup of "+m.folder+" is running now. It began "+began.Format(timeFormat)) {
+			t.Errorf("%s:\n%s", name, &m.out)
+		}
+	}
+}
+
 // After a restart, a backup that was stopped is not one that runs.
 func TestOnlyOneRuns(t *testing.T) {
 	m := newMachine(t)

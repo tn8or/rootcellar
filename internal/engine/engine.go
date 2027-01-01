@@ -569,6 +569,7 @@ func (p *pass) backup(ctx context.Context, f config.Folder) bool {
 		// days in the middle, the next backup is due at once.
 		s.LastSuccess, s.NoSuccessSince = started, s.LastAttempt
 		s.FailingFiles = failingFiles(s.FailingFiles, result.Unreadable, s.LastAttempt)
+		s.Unreadable = len(result.Unreadable)
 		s.NoSnapshot, s.Shadowed = result.NoSnapshot, result.Shadowed
 		s.Failures = state.Failures{}
 		p.succeeded(job)

@@ -130,3 +130,49 @@ func TestIssuesListFiles(t *testing.T) {
 		}
 	}
 }
+
+// The state holds only some of the files when very many cannot be read.
+func TestMoreUnreadableFilesThanListed(t *testing.T) {
+	b := newBench(t)
+	files := map[string]time.Time{}
+	for n := range 25 {
+		files[fmt.Sprintf("/data/b/file-%02d", n)] = b.now
+	}
+	b.failingFiles(folderB, files)
+	s := b.State.Folders[folderB]
+	s.Unreadable = 70
+	b.State.Folders[folderB] = s
+	for all, want := range map[bool]string{
+		false: `and 50 more. "rootcellar status --files" lists 25 of them`,
+		true:  "and 45 more, which Rootcellar keeps no list of",
+	} {
+		b.AllFiles = all
+		if message := b.Issues()[0].Message; !strings.Contains(message, want) {
+			t.Errorf("AllFiles %v: no %q in\n%s", all, want, message)
+		}
+	}
+	b.at(3 * day).want(strings.Replace(aFiles, folderA, folderB, 1))
+	if body := b.mails[0].body; !strings.Contains(body, "could not read 70 files. Rootcellar only keeps a list of 25 of them") {
+		t.Errorf("the mail does not tell the real number:\n%s", body)
+	}
+}
+
+// Windows does not fetch files for the background job, so their rights are not the problem.
+func TestAdviceAboutCloudFiles(t *testing.T) {
+	for _, tc := range []struct{ cloud, background, want bool }{
+		{true, true, true}, {true, false, false}, {false, true, false},
+	} {
+		b := newBench(t)
+		b.CloudFiles, b.ReadsOpenFiles = tc.cloud, tc.background
+		b.failingFiles(folderB, map[string]time.Time{"/data/b/online": b.now})
+		b.shadowed(folderB)
+		const advice = "Set cloud_files to false"
+		if todo := b.Issues()[0].Todo; strings.Contains(todo, advice) != tc.want || !strings.Contains(todo, "heck that Rootcellar is allowed") {
+			t.Errorf("%+v: %q", tc, todo)
+		}
+		b.at(3 * day).want(strings.Replace(aFiles, folderA, folderB, 1))
+		if body := b.mails[0].body; strings.Contains(body, advice) != tc.want {
+			t.Errorf("%+v: the mail says\n%s", tc, body)
+		}
+	}
+}
