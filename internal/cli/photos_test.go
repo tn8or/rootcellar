@@ -123,16 +123,21 @@ func TestOnlyOneRuns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m.configure(strings.Replace(string(config), "folders: [", "folders: [{path: '"+other+"'}, ", 1))
+	_, folders, _ := strings.Cut(string(config), "\n")
+	m.configure("target: sftp://u@host.example/backup\n" + strings.Replace(folders, "folders: [", "folders: [{path: '"+other+"'}, ", 1))
 	now := time.Now()
 	st := &state.State{MachineID: "m", RecoveryConfirmed: true, Folders: map[string]state.FolderState{
 		m.folder: {LastAttempt: now.Add(-10 * time.Minute)}, other: {LastAttempt: now.Add(-time.Minute)}}}
 	if err := st.Save(m.dir.State()); err != nil {
 		t.Fatal(err)
 	}
+	b, err := json.Marshal(progress.Traffic{At: now, Connections: 4, Speed: 5e6, SpeedKnown: true})
+	if err := errors.Join(err, os.WriteFile(m.dir.Traffic(), b, 0o600)); err != nil {
+		t.Fatal(err)
+	}
 	m.job.takeLock("run", true)
 	defer m.job.release()
-	m.want(0, "status", nil, other+"\n  Last backup: never\n  A backup is running", m.folder+"\n  Last backup: never\n  Was stopped before")
+	m.want(0, "status", nil, "\n\nNetwork\n  Throughput: 5.0 MB/s\n  Connections: 4\n", other+"\n  Last backup: never\n  A backup is running", m.folder+"\n  Last backup: never\n  Was stopped before")
 	if n := strings.Count(m.out.String(), "A backup is running"); n != 1 {
 		t.Errorf("%d run", n)
 	}

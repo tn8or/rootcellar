@@ -110,6 +110,7 @@ func (c *call) status() error {
 	}
 	issues := alerter.Issues()
 	anyRuns := false
+	network := "" // of the backup that runs
 	for _, f := range s.cfg.Folders {
 		st := s.state.Folders[f.Path]
 		c.say("\n%s\n%s", c.folderName(f.Path), lastBackupText(st, now))
@@ -130,7 +131,7 @@ func (c *call) status() error {
 				c.say("%s", progressText(r))
 			}
 			if t, ok := progress.ReadTraffic(c.dir.Traffic(), st.LastAttempt, now); ok && working && s.cfg.Target.Host != "" {
-				c.say("%s", trafficText(t))
+				network = trafficText(t)
 			}
 			if st.Failures.Count+st.Failures.Offline > 0 {
 				if st.LastSuccess.IsZero() {
@@ -146,6 +147,9 @@ func (c *call) status() error {
 		}
 	}
 
+	if network != "" {
+		c.say("\nNetwork\n%s", network)
+	}
 	if note := s.photosNote(); note != "" {
 		c.say("\n%s", note)
 	}
@@ -284,9 +288,9 @@ func runningText(started, now time.Time) string {
 func trafficText(t progress.Traffic) string {
 	text := ""
 	if t.SpeedKnown {
-		text = fmt.Sprintf("  Network throughput: %s/s\n", size(t.Speed))
+		text = fmt.Sprintf("  Throughput: %s/s\n", size(t.Speed))
 	}
-	return text + fmt.Sprintf("  Network connections: %d", t.Connections)
+	return text + fmt.Sprintf("  Connections: %d", t.Connections)
 }
 
 // duration returns d as people say it.
