@@ -70,6 +70,23 @@ func TestIssuesOverdue(t *testing.T) {
 	b.backup(folderA, "", 0).backup(folderB, "", 0).wantIssues()
 }
 
+// The folder that stands for the Photos library is an inner matter of Rootcellar, so nobody
+// sees its path: neither in what is wrong now, nor in a mail.
+func TestPhotosHaveAName(t *testing.T) {
+	b := newBench(t)
+	b.Photos = folderB
+	b.backup(folderA, "", 0).failingFiles(folderB, map[string]time.Time{folderB + "/a photo": b.now})
+	issues := b.wantIssues(folderB + `|some files in the Photos library cannot be read`)
+	if !strings.Contains(issues[0].Todo, "Photos") || strings.Contains(issues[0].Todo, "configuration") {
+		t.Errorf("to do: %s", issues[0].Todo)
+	}
+	const missing, late = "the Photos library is missing", "the Photos library has not been backed up for too long"
+	b.backup(folderB, engine.FolderProblem+folderB, restic.SourceMissing).want(missing)
+	b.solve(engine.FolderProblem+folderB).backup(folderB, "", 0).want(solved + missing)
+	b.at(2*day).backup(folderA, "", 0).failingFiles(folderB, nil)
+	b.at(3 * day).wantIssues(folderB + "|" + late)
+}
+
 func TestIssuesUpkeepAndFiles(t *testing.T) {
 	b := newBench(t)
 	b.failingFiles(folderB, map[string]time.Time{"/data/b/open": b.now})

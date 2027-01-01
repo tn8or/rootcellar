@@ -67,6 +67,7 @@ type Alerter struct {
 	Host     string // the name of this computer in the mails
 	MacJob   bool   // whether the problems are those of the background job on a Mac
 	AllFiles bool   // whether Issues lists every file that cannot be read
+	Photos   string // the folder that stands for the Photos library, which has a name of its own; or ""
 	// ReadsOpenFiles means that the backups are to be made from shadow copies, which have
 	// the files that programs keep locked. Whether one was, is in the state.
 	ReadsOpenFiles bool
@@ -273,12 +274,12 @@ func (a *Alerter) dueSolved(now time.Time) []notice {
 		var titles []string
 		switch {
 		case isOverdue(key):
-			titles = append(titles, overdueTitle([]string{key}))
+			titles = append(titles, a.overdueTitle([]string{key}))
 		case strings.HasPrefix(key, filesProblem):
-			titles = append(titles, filesTitle(folderOf(key)))
+			titles = append(titles, a.filesTitle(folderOf(key)))
 		default:
 			for _, kind := range p.Mailed {
-				titles = append(titles, explain(key, kind).title)
+				titles = append(titles, a.explain(key, kind).title)
 			}
 		}
 		title := strings.Join(titles, " and ")
@@ -308,13 +309,24 @@ func (a *Alerter) cleanupResumed(p state.Problem, now time.Time) notice {
 	}
 }
 
-func filesTitle(path string) string {
-	return "some files in the folder " + quote(path) + " cannot be read"
+// folder is what a folder is called in a sentence.
+func (a *Alerter) folder(path string) string {
+	if path != "" && path == a.Photos {
+		return "the Photos library"
+	}
+	return "the folder " + quote(path)
+}
+
+func (a *Alerter) filesTitle(path string) string {
+	return "some files in " + a.folder(path) + " cannot be read"
 }
 
 // filesTodo is what to do about files in folder that cannot be read. In a shadow copy, no
 // program keeps them open.
 func (a *Alerter) filesTodo(folder string) string {
+	if folder == a.Photos {
+		return "See if Photos can open them. Rootcellar tries again at each backup of the photos."
+	}
 	todo := "Check that Rootcellar is allowed to read the files."
 	if !a.readsOpenFiles(folder) {
 		todo = "Close the programs that use the files, and check that Rootcellar is allowed to read them."
@@ -343,7 +355,7 @@ func (a *Alerter) dueFiles(now time.Time) []notice {
 	var due []notice
 	for _, f := range a.Folders {
 		key := filesProblem + f.Path
-		title := filesTitle(f.Path)
+		title := a.filesTitle(f.Path)
 		p, mailed := a.State.Problems[key]
 
 		failing := a.State.Folders[f.Path].FailingFiles

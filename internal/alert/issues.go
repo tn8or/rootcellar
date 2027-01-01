@@ -65,7 +65,7 @@ func (a *Alerter) Issues() []Issue {
 		if slices.ContainsFunc(names, func(name string) bool { return a.lockedByProgram(f.Path, name) }) {
 			todo += " Files in AppData belong to programs, which can keep them locked all the time. There is no mail about those."
 		}
-		issues = append(issues, Issue{"files", f.Path, filesTitle(f.Path), since, todo, Indent(strings.Join(files, "\n")), true,
+		issues = append(issues, Issue{"files", f.Path, a.filesTitle(f.Path), since, todo, Indent(strings.Join(files, "\n")), true,
 			filesProblem + f.Path, now.Sub(since) < filesFailFor})
 	}
 	for _, u := range engine.UpkeepOf(a.State) {
@@ -82,7 +82,7 @@ func (a *Alerter) Issues() []Issue {
 			if name, ok := strings.CutPrefix(j.key, overdueProblem); ok {
 				code = name + "-overdue"
 			}
-			issues = append(issues, Issue{code, folderOf(j.key), overdueTitle([]string{j.key}), since,
+			issues = append(issues, Issue{code, folderOf(j.key), a.overdueTitle([]string{j.key}), since,
 				"Leave this computer on, awake and online, with Rootcellar running, until it is done.", "", folderOf(j.key) != "", j.key, false})
 		}
 	}

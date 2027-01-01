@@ -152,7 +152,7 @@ func (a *App) BackUpNow(ctx context.Context, folder string) error {
 		return &AppError{"older", "Rootcellar runs with older settings than those that are saved now.", restartAdvice(holder)}
 	}
 	folders := s.cfg.Folders
-	if folder != "" {
+	if folder = c.fromApp(folder); folder != "" {
 		f, ok := findFolder(folders, folder)
 		if !ok {
 			return &AppError{"no-folder", fmt.Sprintf("%s is not among the folders that are backed up.", folder), ""}

@@ -903,5 +903,7 @@
    },
    "oldName": false
   }
- }
+ },
+  "photos": {"folders": [{"folder": "/Users/anna/Documents", "path": "/Users/anna/Documents", "other": false, "computer": "", "backups": [{"id": "0000000000000000000000000000000000000000000000000000000000000001", "began": 1798800360000, "ended": 1798800600000, "files": 1234}]}, {"folder": "photos", "path": "/Users/anna/Library/Application Support/Rootcellar/photos/library", "other": false, "computer": "", "backups": [{"id": "0000000000000000000000000000000000000000000000000000000000000046", "began": 1798751400000, "ended": 1798751640000, "files": 1234}]}], "partly": false},
+  "photosTop": {"entries": [{"name": "2025", "path": "/Users/anna/Library/Application Support/Rootcellar/photos/library/2025", "kind": "folder", "size": "", "changed": 1797755400000}, {"name": "2026", "path": "/Users/anna/Library/Application Support/Rootcellar/photos/library/2026", "kind": "folder", "size": "", "changed": 1797755400000}, {"name": "photos.json", "path": "/Users/anna/Library/Application Support/Rootcellar/photos/library/photos.json", "kind": "file", "size": "2.1 MB", "changed": 1798731600000}], "total": 3, "found": 3}
 }

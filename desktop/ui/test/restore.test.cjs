@@ -96,6 +96,30 @@ test("only one folder needs no choice, and the way back is right", async (t) => 
   assert.deepEqual(last("backups"), { folder: "" });
 });
 
+test("photos are found by the name of their library, and never as a folder of Rootcellar", async (t) => {
+  const library = restore.photos.folders[1].path;
+  const { page, last } = await start(t, { backups: restore.photos, listBackup: restore.photosTop });
+  await title(page, "Which folder?");
+  const clean = async () => assert.ok(!(await page.locator("#past").textContent()).includes("Application Support"));
+  await clean();
+  await page.getByRole("button", { name: /^The Photos library/ }).click();
+  await title(page, "Which backup?");
+  await clean();
+  await button(page, "Yesterday at 22:10").click();
+  await title(page, "The Photos library");
+  await clean();
+  const text = await body(page);
+  for (const part of ["2026", "photos.json", "not fetched yet are missing", "import them into Photos"]) assert.ok(text.includes(part), part);
+  assert.deepEqual(last("listBackup").path, library);
+  await button(page, "Get back all of it…").click();
+  await title(page, "Where do you want the files?");
+  await clean();
+  await button(page, "Get the files back").click();
+  await title(page, "Getting your files back");
+  await clean();
+  assert.equal(last("restore").path, library);
+});
+
 test("times are said as people say them, the newest first", async (t) => {
   const { page } = await start(t);
   await steps.times(page);

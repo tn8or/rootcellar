@@ -34,7 +34,7 @@ type History struct {
 
 // HistoryFolder is a folder that one computer has backed up.
 type HistoryFolder struct {
-	Folder   string        `json:"folder"`
+	Folder   string        `json:"folder"`   // or "photos" for the Photos library of any Mac
 	Path     string        `json:"path"`     // the same for List and Restore
 	Other    bool          `json:"other"`    // another computer has made them, or this one before it got a new setup
 	Computer string        `json:"computer"` // a name for that one, if there are several others
@@ -129,7 +129,7 @@ func (a *App) Snapshots(ctx context.Context, folder string) (History, error) {
 	if err != nil {
 		return History{}, historyError(ctx, err)
 	}
-	if folder, err = c.expandHome(folder); err != nil {
+	if folder, err = c.expandHome(c.fromApp(folder)); err != nil {
 		return History{}, historyError(ctx, err)
 	}
 	s, repo, done, err := c.reader()
@@ -150,6 +150,9 @@ func (a *App) Snapshots(ctx context.Context, folder string) (History, error) {
 		return History{}, e
 	}
 	h := History{Folders: byFolder(all, repo.Machine, folder, a.now()), Partly: err != nil}
+	for i := range h.Folders {
+		h.Folders[i].Folder = c.backedUpForApp(h.Folders[i].Folder)
+	}
 	if len(h.Folders) == 0 {
 		do := "The first backup must be done before there is something to get back."
 		if folder != "" && len(all) > 0 {

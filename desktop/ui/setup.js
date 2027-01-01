@@ -3,7 +3,7 @@
 // The pages for somebody who was given a setup file: the file, its password, what will be
 // backed up, the start, and the access on a Mac. Each has one main thing to do.
 import { bridge } from "./bridge.js";
-import { showPath } from "./paths.js";
+import { isPhotos, showPath } from "./paths.js";
 import { fill, texts } from "./texts.js";
 
 const words = texts.setup;
@@ -297,7 +297,7 @@ export class Setup {
     list.setAttribute("role", "list");
     for (const folder of p.folders) {
       const row = make("li", "", make("h3", "path copy"));
-      showPath(row.firstChild, folder.path);
+      showPath(row.firstChild, isPhotos(folder.path) ? texts.photos : folder.path);
       if (folder.missing) row.append(paragraph(words.missing, "problem"));
       list.append(row);
     }
@@ -364,7 +364,7 @@ export class Setup {
 
   #showOthers() {
     const o = this.#others;
-    const folder = make("p", "strong copy", this.#path(o.folder));
+    const folder = make("p", "strong copy", this.#path(isPhotos(o.folder) ? texts.photos : o.folder));
     const box = make("div", "box", folder, paragraph(fill(texts.last, { time: o.when }), "quiet"));
     this.#page("others", { title: words.othersTitle, text: words.othersText, body: [box, paragraph(words.othersWhy)],
       main: [words.restoreFirst, () => this.#restore()], other: [words.startNow, () => this.#start()], back: [words.later, () => this.leave()] });

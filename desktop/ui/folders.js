@@ -117,6 +117,8 @@ export class FoldersPage {
     everywhere.append(this.#rulesEditor({ where: words.whereAll, rules: () => this.#rules, set: (rules) => { this.#rules = rules; }, folders: () => this.#there() }));
     const body = [
       make("section", "", make("h2", "", words.folders), list, add),
+      ...(settings.photos ? [make("section", "", make("h2", "", texts.photos), make("p", "", settings.photos === "on" ? words.photosOn : words.photosOff),
+        make("p", "quiet", words.photosHow), pathIn("p", "quiet copy", settings.file))] : []),
       everywhere,
       make("section", "", make("h2", "", words.always), make("p", "quiet", words.alwaysText), pathIn("p", "always copy", settings.ownFiles)),
     ];

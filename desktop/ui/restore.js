@@ -3,7 +3,7 @@
 // The pages for getting files back: which folder, which backup, what of it, where to, how it
 // goes, and how it went. The page never names a place: only Go chooses that.
 import { bridge } from "./bridge.js";
-import { baseName, shortName, showPath } from "./paths.js";
+import { baseName, isPhotos, shortName, showPath } from "./paths.js";
 import { fill, texts } from "./texts.js";
 
 const words = texts.restore;
@@ -265,7 +265,7 @@ export class RestorePages {
       const head = make("span", "line", pathIn("span", "strong", name));
       if (this.#whose(source)) head.append(make("span", "tag", this.#whose(source)));
       const choose = make("button", "row", head);
-      if (name !== source.folder) choose.append(pathIn("span", "quiet where", source.folder, name));
+      if (name !== source.folder && !isPhotos(source.folder)) choose.append(pathIn("span", "quiet where", source.folder, name));
       choose.append(date(make("span"), (at) => { at.textContent = fill(words.newest, { time: within(source.backups[0].began) }); }));
       choose.type = "button";
       choose.onclick = () => { if (!this.#working) this.#times(source); };
@@ -296,7 +296,7 @@ export class RestorePages {
       older.hidden = all.children.length === days.length;
     };
     add();
-    const body = [pathIn("p", "strong copy", source.folder, nameOf(source.folder))];
+    const body = [isPhotos(source.folder) ? paragraph(texts.photos, "strong") : pathIn("p", "strong copy", source.folder, nameOf(source.folder))];
     const made = source.other ? [words.madeBy, words.madeByNamed] : ["", words.madeByComputer];
     if (this.#whose(source)) body.push(paragraph(source.computer ? fill(made[1], { computer: source.computer }) : made[0], "quiet"));
     if (this.#history.partly) body.push(paragraph(words.partly, "note"));
@@ -337,6 +337,7 @@ export class RestorePages {
     this.#trail = trail;
     const { began, ended } = this.#backup;
     const text = () => {
+      if (isPhotos(this.#source.folder)) return fill(words.browsePhotos, { began: within(began) });
       if (!ended) return fill(words.browseUnknown, { began: within(began) });
       const done = sameDay(began, ended) ? fill(words.doneAt, { time: clock(ended) }) : fill(words.doneOn, { time: within(ended) });
       return fill(words.browseText, { began: within(began), done });

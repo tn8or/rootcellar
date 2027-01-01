@@ -33,6 +33,7 @@ type FolderSettings struct {
 	Folders     []FolderSetting `json:"folders"`
 	Rules       []Rule          `json:"rules"`       // for all folders
 	Cloud       string          `json:"cloud"`       // "on" or "off"; "" where restic does not know files in the cloud
+	Photos      string          `json:"photos"`      // whether the Photos library is backed up, "on" or "off"; "" where there is none
 	KeepAllDays int             `json:"keepAllDays"` // these two as in config.Retention
 	KeepMonthly int             `json:"keepMonthly"`
 	OwnFiles    string          `json:"ownFiles"` // the folder that is always left out
@@ -157,6 +158,9 @@ func (a *App) Folders(ctx context.Context) (FolderSettings, error) {
 		KeepAllDays: cfg.Retention.KeepAllDays, KeepMonthly: cfg.Retention.KeepMonthly, OwnFiles: string(c.dir)}
 	if restic.KnowsCloudFiles {
 		out.Cloud = map[bool]string{true: "on", false: "off"}[cfg.CloudFiles]
+	}
+	if c.Photos != nil {
+		out.Photos = map[bool]string{true: "on", false: "off"}[cfg.Photos != nil]
 	}
 	looks := c.lookAt(cfg.Folders)
 	for i, f := range cfg.Folders { // in the same order

@@ -192,6 +192,9 @@ func explain(problem, kind string) explanation {
 // explain is the function explain, for the problems of this Alerter.
 func (a *Alerter) explain(problem, kind string) explanation {
 	e := explain(problem, kind)
+	if path := folderOf(problem); path != "" {
+		e.title = strings.Replace(e.title, "the folder "+quote(path), a.folder(path), 1)
+	}
 	if a.MacJob {
 		e.todo += e.macJob
 	}

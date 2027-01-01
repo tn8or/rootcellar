@@ -37,6 +37,7 @@ The page can also be opened in any browser, without Go: `node desktop/ui/test/se
 - **The lock** has what the running copy found when it started: if it could open the backups and the network shares, and since when it runs. What it found is a problem until a backup has succeeded after that. No network is only a note. A backup that is not finished runs only if it began after that time, as one from before was cut off. So if the clock is set back after the start, a backup that runs is not shown before the clock has passed that time again. The lock is read before the state file.
 - **A copy without a job:** if the background job was removed, or is for another setup, while its copy still runs, backups end at the next restart. That is a problem too.
 - **An old answer is not shown:** the page says that it is looking when its last answer is more than 10 seconds old, as when the window is opened again or the computer has slept. The tray icon is unknown after 90 seconds without an answer, also while one is being waited for. Both go by the clock, as timers stand still while the computer sleeps.
+- **The Photos library** is a folder in the data folder to the configuration and restic, which says nothing to the person. So the program sends `photos` in place of the path, with the same lines about the photos as `status` writes, and the page calls it "The Photos library". A request to back it up now has that name too. In the list of old backups, each one has the folder as `photos`, and the real path only for what Go needs. The pages for folders tell if it is backed up, and that it is turned on and off in the file. They leave that setting as it is.
 - **How long "starting" has lasted** is counted from look to look, so that time asleep does not count.
 - **Files that are read all the time:** Windows does not let a file be replaced while a program reads it in the usual way, and then the service could not save its state. So what the service writes must be read with `atomicfile.Read`, which opens it in a way that allows it.
 - **The tray icon** has a mark of its own shape for each level but "ok", and is pale when the state is not known. `status.IconFor` draws it from the two files in `assets/icon`.
@@ -56,6 +57,7 @@ The texts from Go are in English. So that the window can have them in another la
 | `settings`, `state`, `newer-version`, `refused` | Problem: a file of Rootcellar cannot be used |
 | The names in `kindNames` in `internal/restic/errors.go`, such as `auth-rejected` | Problem with a backup or the target |
 | `files`, `overdue`, `share`, `clock`, `mail`, `mail-password` | Other problems |
+| `photos-incomplete`, `photos-refused` | Problem: not all photos are in the backup yet, or macOS does not let Rootcellar read them |
 | `forget-`, `prune-`, `check-` or `trial-`, followed by a name in `kindNames` or `overdue` | Problem with the upkeep |
 | `before-` followed by the code of a problem | Note: it was so before the backup that runs now |
 | `busy`, `job-unknown`, `started-offline`, `last-mail`, `no-mail`, `cleanup-paused` | Other notes |

@@ -16,6 +16,7 @@
       { "rule": "~/Downloads", "about": "" }
     ],
     "cloud": "off",
+    "photos": "off",
     "keepAllDays": 30,
     "keepMonthly": 12,
     "ownFiles": "/Users/anna/Library/Application Support/Rootcellar"
@@ -29,6 +30,7 @@
     ],
     "rules": [{ "rule": "a_very_long_name_without_a_single_space_in_it_that_cannot_be_broken_anywhere_by_itself_and_is_still_not_at_its_end*", "about": "" }],
     "cloud": "",
+    "photos": "",
     "keepAllDays": 30,
     "keepMonthly": 0,
     "ownFiles": "/Users/anna/Library/Application Support/Rootcellar"

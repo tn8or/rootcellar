@@ -16,6 +16,7 @@ import (
 	"github.com/tn8or/rootcellar/internal/bundle"
 	"github.com/tn8or/rootcellar/internal/cli"
 	"github.com/tn8or/rootcellar/internal/config"
+	"github.com/tn8or/rootcellar/internal/photos"
 	"github.com/tn8or/rootcellar/internal/secrets"
 	"github.com/tn8or/rootcellar/internal/service"
 )
@@ -39,6 +40,8 @@ func newEngine() *cli.App {
 			k.Failed = failed
 			return k.Set
 		},
+		// It opens no library here, but a setup that has one is refused without this.
+		Photos:  photos.Opener(),
 		Service: service.New(),
 	}, "")
 }

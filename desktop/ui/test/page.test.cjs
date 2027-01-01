@@ -101,6 +101,20 @@ test("the progress of a backup", async (t) => {
   assert.equal(await page.getByRole("button", { name: "Back up Documents now" }).count(), 0);
 });
 
+test("the Photos library has a name and how many are backed up, and no path", async (t) => {
+  const { page, calls } = await open(t, { overview: states.photos, backUpNow: null });
+  const row = page.locator("#folders li").nth(1);
+  assert.equal(await row.locator("h3 .unseen").textContent(), "The Photos library");
+  const text = await row.innerText();
+  for (const line of states.photos.folders[1].photos) assert.ok(text.includes(line), line);
+  assert.ok(await row.locator(".where").isHidden());
+  assert.ok(await page.locator("#lead .where").isHidden());
+  assert.ok(await page.locator("#folders li").first().locator(".photos").isHidden());
+  assert.ok(await page.locator("#folders li").first().locator(".where").isVisible());
+  await page.getByRole("button", { name: "Back up The Photos library now" }).click();
+  assert.deepEqual(calls.find((c) => c.name === "backUpNow").args, { folder: "photos" });
+});
+
 test("a backup that still counts has no percent", async (t) => {
   const { page } = await open(t, { overview: states.counting });
   assert.equal(await page.getByRole("progressbar").getAttribute("value"), null);

@@ -231,6 +231,15 @@ test("another computer has backups", async (t) => {
   await page.locator("#headline, #begin-title").filter({ visible: true }).first().waitFor();
 });
 
+test("the Photos library is called by its name", async (t) => {
+  const { page } = await open(t, good({ openSetup: { ...setup.preview, folders: [{ path: "photos", missing: false }] }, useSetup: { others: { ...setup.others.others, folder: "photos" } } }));
+  await until(page, "preview");
+  assert.ok((await page.locator("#setup").textContent()).includes("The Photos library"));
+  await steps.use(page);
+  await title(page, "Does this computer replace another one?");
+  assert.ok((await page.locator("#setup").textContent()).includes("The Photos library"));
+});
+
 test("Windows is not allowed to install, and then is", async (t) => {
   let answer = fail("cancelled", "Windows was not allowed to install Rootcellar. Nothing was changed.", "Press the button again, and answer Yes when Windows asks.");
   let overview = states.none;

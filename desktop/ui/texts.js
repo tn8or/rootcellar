@@ -25,6 +25,7 @@ export const texts = {
   askedDo: "It starts within a minute, or when the backup that runs now is done.",
 
   folders: "Folders",
+  photos: "The Photos library",
   last: "Last backup: {time}",
   next: "Next: {time}",
   waiting: "A backup has been asked for",
@@ -211,6 +212,9 @@ export const texts = {
     whereHere: "Only in {name}",
     whereAll: "In all folders",
     removeHere: "Remove {rule}, only in {name}",
+    photosOn: "Your photos and videos are backed up, also those that are only in iCloud.",
+    photosOff: "It is not backed up as such. If this Mac has “Optimize Mac Storage” turned on, most originals are only in iCloud, and not in the backups of your folders either.",
+    photosHow: "This page cannot change that. It is the setting “photos” in this file:",
     everywhere: "Left out in all folders",
     everywhereText: "Rootcellar suggests to leave out the groups below. Each says what it is. Remove a line to back it up.",
     own: "Other names and patterns",
@@ -294,6 +298,7 @@ export const texts = {
 
     browseText: "This is what the backup has of this folder. The backup began {began} and was done {done}. Files that were changed after it began, left out, only in the cloud, or could not be read may be missing.",
     browseUnknown: "This is what the backup has of this folder. The backup began {began}. Files that were changed after that, left out, only in the cloud, or could not be read may be missing.",
+    browsePhotos: "These are the photos and videos that Rootcellar had fetched when the backup was done, by year and month. Those that it had not fetched yet are missing. The backup began {began}. You get them back as files, and can import them into Photos yourself. Your albums and favourites are in photos.json.",
     doneAt: "at {time}",
     doneOn: "{time}",
     way: "The folders above this one",

@@ -96,6 +96,8 @@ func TestStatesOfThePage(t *testing.T) {
 		Partly      getback.State   `json:"partly"`
 		Stopped     getback.State   `json:"stopped"`
 		Nothing     getback.State   `json:"nothing"`
+		Photos      cli.History     `json:"photos"`
+		PhotosTop   getback.Listing `json:"photosTop"`
 	}))
 }
 

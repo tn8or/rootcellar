@@ -61,7 +61,7 @@ type Note struct {
 
 // Folder is one folder that is backed up.
 type Folder struct {
-	Path       string    `json:"path"`
+	Path       string    `json:"path"`       // or "photos" for the Photos library, which has no folder to show
 	LastBackup string    `json:"lastBackup"` // when it was done, or "never"
 	Began      string    `json:"began"`      // when that began, and how long it took; "" if not known
 	Next       string    `json:"next"`       // when; "" if that is not known, or a backup runs
@@ -69,6 +69,7 @@ type Folder struct {
 	Progress   *Progress `json:"progress"`   // of the backup that runs, or nil
 	Problem    string    `json:"problem"`    // the title of the first one, or ""
 	Unread     int       `json:"unread"`     // how many files could not be read
+	Photos     []string  `json:"photos"`     // how far the Photos library is, in lines; empty for a folder
 }
 
 // Progress is how far a backup is. What is not known is "".
@@ -87,7 +88,7 @@ type Problem struct {
 	Title   string `json:"title"`
 	Do      string `json:"do"`      // what the person can do
 	Since   string `json:"since"`   // or ""
-	Folder  string `json:"folder"`  // the path, if it is about one
+	Folder  string `json:"folder"`  // as Folder.Path, if it is about one
 	Details string `json:"details"` // the technical message, or the files
 	Service bool   `json:"service"` // it is about how Rootcellar runs, and not about the backups
 	Fix     string `json:"fix"`     // what solves it: "start", "restart", "install", "access" or ""
@@ -152,7 +153,7 @@ func (l *look) decide() {
 	case len(l.busy) > 0:
 		set("working", l.busy[0].Code, l.busy[0].Text)
 	case l.first != "":
-		set("working", "first-backup", fmt.Sprintf(`"%s" waits for its first backup`, baseName(l.first)))
+		set("working", "first-backup", fmt.Sprintf(`%s waits for its first backup`, l.nameOf(l.first)))
 	case o.Setup == "done" && o.Service == "running" && !l.oldest.IsZero():
 		// It may have ended since l.now.
 		age := cmp.Or(ago(l.oldest, l.now), ago(l.now, l.now))
@@ -180,6 +181,14 @@ func baseName(path string) string {
 		path = filepath.Base(path)
 	}
 	return alert.Clean(path)
+}
+
+// nameOf is what a folder is called at the start of a headline.
+func (l *look) nameOf(path string) string {
+	if l.c.isPhotos(path) {
+		return photosName
+	}
+	return `"` + baseName(path) + `"`
 }
 
 // wrong adds a problem. cause is as in alert.Issue, or "" if it may go away by itself.
@@ -404,12 +413,15 @@ func (l *look) backups(s *session, setup *loadedSetup, b background) {
 	for _, f := range s.cfg.Folders {
 		st := s.state.Folders[f.Path]
 		done, began := lastBackup(st, l.now)
-		folder := Folder{Path: f.Path, LastBackup: done, Began: began, Unread: len(st.FailingFiles)}
+		folder := Folder{Path: l.c.forApp(f.Path), LastBackup: done, Began: began, Unread: len(st.FailingFiles), Photos: []string{}}
 		runs := b.backsUp(st)
+		if l.c.isPhotos(f.Path) {
+			folder.Photos = l.c.photosFacts(runs)
+		}
 		if runs {
 			anyRuns = true
 			folder.Progress = l.progress(f.Path, st)
-			text := fmt.Sprintf(`Backing up "%s"`, baseName(f.Path))
+			text := "Backing up " + lower(l.nameOf(f.Path))
 			if p := folder.Progress.Percent; p >= 0 {
 				text += fmt.Sprintf(", %d%%", p)
 			}
@@ -435,13 +447,13 @@ func (l *look) backups(s *session, setup *loadedSetup, b background) {
 	l.busy = append(working, l.busy...)
 	if future != "" { // which the next backup of it solves
 		l.wrong(Problem{Code: "clock", Title: "The clock of this computer seems to have been changed",
-			Do: fmt.Sprintf(`The last backup of "%s" has a time that has not come yet, so Rootcellar cannot tell how old it is. Check the date and the time of this computer. If they are right, press Back up now.`, baseName(future))}, "")
+			Do: fmt.Sprintf(`The last backup of %s has a time that has not come yet, so Rootcellar cannot tell how old it is. Check the date and the time of this computer. If they are right, press Back up now.`, lower(l.nameOf(future)))}, "")
 	}
 
 	for _, i := range issues {
 		runs := anyRuns
 		if i.Folder != "" {
-			runs = slices.ContainsFunc(o.Folders, func(f Folder) bool { return f.Path == i.Folder && f.Progress != nil })
+			runs = slices.ContainsFunc(o.Folders, func(f Folder) bool { return f.Path == l.c.forApp(i.Folder) && f.Progress != nil })
 		}
 		if maybeSolved(i, runs) {
 			l.note("before-"+i.Code, "Before the backup that runs now: "+i.Title+".")
@@ -455,7 +467,7 @@ func (l *look) backups(s *session, setup *loadedSetup, b background) {
 		if i.Code == restic.NoFullAccess.String() && b.job.Installed {
 			do, fix = "Files that macOS keeps from Rootcellar are not backed up, such as those of Mail, Messages and Safari, and maybe those in Documents and Desktop. Press Give access to change that.", "access"
 		}
-		l.wrong(Problem{Code: i.Code, Title: sentence(i.Title), Do: do, Fix: fix, Since: i.Since.Local().Format(timeFormat), Folder: i.Folder, Details: i.Message}, cause)
+		l.wrong(Problem{Code: i.Code, Title: sentence(i.Title), Do: do, Fix: fix, Since: i.Since.Local().Format(timeFormat), Folder: l.c.forApp(i.Folder), Details: l.c.withoutPhotosFolder(i.Message)}, cause)
 	}
 	if s.lacksMailPassword(b) { // and so no mail that waits can be sent either
 		l.wrong(Problem{Code: "mail-password", Title: "No mail can be sent, so nobody is told when a backup fails",
@@ -502,6 +514,12 @@ func (l *look) leftOut(s *session, setup *loadedSetup) {
 			add("In %s, %s that could not be read.", f.Path, count(n, "file"))
 		}
 	}
+	if n := len(s.state.Folders[l.c.photosFolder()].FailingFiles); n > 0 && s.cfg.Photos != nil {
+		add("Of the Photos library, %d that could not be fetched from Photos.", n)
+	}
+	if setup.photosNote != "" {
+		add("%s", unwrapped(setup.photosNote))
+	}
 }
 
 func (l *look) progress(path string, st state.FolderState) *Progress {
@@ -545,8 +563,9 @@ type loadedSetup struct {
 	rules   *config.Config // without what leaveOut adds
 	session *session
 	// ownFiles has the folders that hold the data folder.
-	ownFiles map[string]bool
-	err      error
+	ownFiles   map[string]bool
+	photosNote string // as in session
+	err        error
 
 	waited bool
 }
@@ -650,6 +669,7 @@ func (l *loadedSetup) check(c *call) {
 	if l.session, l.err = c.loadConfig(); l.err != nil {
 		return
 	}
+	l.photosNote = l.session.photosNote()
 	l.ownFiles = map[string]bool{}
 	for _, f := range l.rules.Folders {
 		l.ownFiles[f.Path] = c.holdsOwnFiles(f.Path)
@@ -674,5 +694,10 @@ func (l *loadedSetup) unchecked(c *call) (*loadedSetup, error) {
 	for _, f := range cfg.Folders {
 		_, own[f.Path] = paths.Rel(f.Path, string(c.dir))
 	}
-	return &loadedSetup{rules: cfg, ownFiles: own, session: &session{call: c, cfg: cfg, home: l.home, version: cfg.Fingerprint()}}, nil
+	all := *cfg
+	all.Folders = slices.Clone(cfg.Folders)
+	if err := c.addPhotos(&all); err != nil {
+		return nil, err
+	}
+	return &loadedSetup{rules: cfg, ownFiles: own, session: &session{call: c, cfg: &all, home: l.home, version: cfg.Fingerprint()}}, nil
 }

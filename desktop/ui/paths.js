@@ -1,9 +1,15 @@
 // SPDX-License-Identifier: MPL-2.0
 
+import { texts } from "./texts.js";
+
+// isPhotos tells if Go means the Photos library, which has no path to show.
+export const isPhotos = (path) => path === "photos";
+
 const graphemes = new Intl.Segmenter("en", { granularity: "grapheme" });
 
 // baseName gives the last name in a path, or all of it for a disk.
 export function baseName(path, system) {
+  if (isPhotos(path)) return texts.photos;
   const names = path.split(system === "windows" ? /[\\/]/ : "/").filter(Boolean);
   return names.length > 1 || (names.length === 1 && system !== "windows") ? names.at(-1) : path;
 }

@@ -14,7 +14,7 @@
     "asked": false,
     "progress": null,
     "problem": "",
-    "unread": 0
+    "unread": 0, "photos": []
    },
    {
     "path": "/Users/anna/Pictures",
@@ -24,7 +24,7 @@
     "asked": false,
     "progress": null,
     "problem": "",
-    "unread": 0
+    "unread": 0, "photos": []
    },
    {
     "path": "/Users/anna/Library/Mobile Documents/com~apple~CloudDocs/Work/Customers/Example Company/2026/Projects/Website/Final version",
@@ -34,7 +34,7 @@
     "asked": true,
     "progress": null,
     "problem": "",
-    "unread": 0
+    "unread": 0, "photos": []
    }
   ],
   "problems": [],
@@ -68,7 +68,7 @@
      "note": ""
     },
     "problem": "",
-    "unread": 0
+    "unread": 0, "photos": []
    },
    {
     "path": "/Users/anna/Pictures",
@@ -78,7 +78,7 @@
     "asked": false,
     "progress": null,
     "problem": "",
-    "unread": 0
+    "unread": 0, "photos": []
    }
   ],
   "problems": [],
@@ -117,7 +117,7 @@
      "note": "No backup has been completed yet, this session will try to resume previous transfers if possible"
     },
     "problem": "",
-    "unread": 0
+    "unread": 0, "photos": []
    }
   ],
   "problems": [],
@@ -144,7 +144,7 @@
     "asked": false,
     "progress": null,
     "problem": "Some files in the folder \"/Users/anna/Documents\" cannot be read",
-    "unread": 2
+    "unread": 2, "photos": []
    },
    {
     "path": "/Users/anna/Pictures",
@@ -154,7 +154,7 @@
     "asked": false,
     "progress": null,
     "problem": "The folder \"/Users/anna/Pictures\" has not been backed up for too long",
-    "unread": 0
+    "unread": 0, "photos": []
    }
   ],
   "problems": [
@@ -217,7 +217,7 @@
     "asked": false,
     "progress": null,
     "problem": "",
-    "unread": 0
+    "unread": 0, "photos": []
    },
    {
     "path": "/Users/anna/Pictures",
@@ -227,7 +227,7 @@
     "asked": false,
     "progress": null,
     "problem": "",
-    "unread": 0
+    "unread": 0, "photos": []
    }
   ],
   "problems": [
@@ -270,7 +270,7 @@
     "asked": false,
     "progress": null,
     "problem": "",
-    "unread": 0
+    "unread": 0, "photos": []
    },
    {
     "path": "/Users/anna/Pictures",
@@ -280,7 +280,7 @@
     "asked": false,
     "progress": null,
     "problem": "",
-    "unread": 0
+    "unread": 0, "photos": []
    }
   ],
   "problems": [
@@ -323,7 +323,7 @@
     "asked": false,
     "progress": null,
     "problem": "",
-    "unread": 0
+    "unread": 0, "photos": []
    },
    {
     "path": "/Users/anna/Pictures",
@@ -333,7 +333,7 @@
     "asked": false,
     "progress": null,
     "problem": "The folder \"/Users/anna/Pictures\" has not been backed up for too long",
-    "unread": 0
+    "unread": 0, "photos": []
    }
   ],
   "problems": [
@@ -376,7 +376,7 @@
     "asked": false,
     "progress": null,
     "problem": "",
-    "unread": 0
+    "unread": 0, "photos": []
    },
    {
     "path": "/Users/anna/Pictures",
@@ -386,7 +386,7 @@
     "asked": false,
     "progress": null,
     "problem": "",
-    "unread": 0
+    "unread": 0, "photos": []
    }
   ],
   "problems": [
@@ -424,7 +424,7 @@
     "asked": false,
     "progress": null,
     "problem": "",
-    "unread": 0
+    "unread": 0, "photos": []
    },
    {
     "path": "/Users/anna/Pictures",
@@ -434,7 +434,7 @@
     "asked": false,
     "progress": null,
     "problem": "",
-    "unread": 0
+    "unread": 0, "photos": []
    }
   ],
   "problems": [
@@ -472,7 +472,7 @@
     "asked": false,
     "progress": null,
     "problem": "",
-    "unread": 0
+    "unread": 0, "photos": []
    }
   ],
   "problems": [
@@ -510,7 +510,7 @@
     "asked": false,
     "progress": null,
     "problem": "",
-    "unread": 0
+    "unread": 0, "photos": []
    }
   ],
   "problems": [
@@ -548,7 +548,7 @@
     "asked": false,
     "progress": null,
     "problem": "",
-    "unread": 0
+    "unread": 0, "photos": []
    }
   ],
   "problems": [
@@ -586,7 +586,7 @@
     "asked": false,
     "progress": null,
     "problem": "",
-    "unread": 0
+    "unread": 0, "photos": []
    }
   ],
   "problems": [],
@@ -613,7 +613,7 @@
     "asked": false,
     "progress": null,
     "problem": "",
-    "unread": 0
+    "unread": 0, "photos": []
    }
   ],
   "problems": [],
@@ -645,7 +645,7 @@
     "asked": false,
     "progress": null,
     "problem": "",
-    "unread": 0
+    "unread": 0, "photos": []
    }
   ],
   "problems": [],
@@ -724,7 +724,7 @@
     "asked": false,
     "progress": null,
     "problem": "The folder \"/Users/anna/<img src=x onerror=\"document.title='ran'\">\" is missing",
-    "unread": 0
+    "unread": 0, "photos": []
    },
    {
     "path": "/Users/anna/\"quotes\" & 'more' </li><script>document.title='ran'</script>",
@@ -734,7 +734,7 @@
     "asked": false,
     "progress": null,
     "problem": "The folder \"/Users/anna/\"quotes\" & 'more' </li><script>document.title='ran'</script>\" is missing",
-    "unread": 0
+    "unread": 0, "photos": []
    },
    {
     "path": "/Users/anna/👩‍👩‍👧‍👦 family 🥕",
@@ -744,7 +744,7 @@
     "asked": false,
     "progress": null,
     "problem": "The folder \"/Users/anna/👩‍👩‍👧‍👦 family 🥕\" is missing",
-    "unread": 0
+    "unread": 0, "photos": []
    },
    {
     "path": "/Users/anna/a-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-name/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
@@ -754,7 +754,7 @@
     "asked": false,
     "progress": null,
     "problem": "The folder \"/Users/anna/a-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-name/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" is missing",
-    "unread": 0
+    "unread": 0, "photos": []
    },
    {
     "path": "/Users/anna/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep",
@@ -764,7 +764,7 @@
     "asked": false,
     "progress": null,
     "problem": "The folder \"/Users/anna/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep\" is missing",
-    "unread": 0
+    "unread": 0, "photos": []
    },
    {
     "path": "/Users/anna/{time} $& ‮gnp.exe",
@@ -774,7 +774,7 @@
     "asked": false,
     "progress": null,
     "problem": "The folder \"/Users/anna/{time} $& ‮gnp.exe\" is missing",
-    "unread": 0
+    "unread": 0, "photos": []
    }
   ],
   "problems": [
@@ -874,5 +874,60 @@
    }
   ],
   "command": "/Applications/Rootcellar.app/Contents/MacOS/rootcellar"
- }
+ },
+  "photos": {
+    "setup": "done",
+    "level": "attention",
+    "headline": "Not all photos are in the backup yet",
+    "headlineCode": "photos-incomplete",
+    "service": "running",
+    "folders": [
+      {
+        "path": "/Users/anna/Documents",
+        "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
+        "began": "It began 1 January 2027 at 11:59, and took 5 minutes",
+        "next": "today at 16:04",
+        "asked": false,
+        "progress": null,
+        "problem": "",
+        "unread": 0,
+        "photos": []
+      },
+      {
+        "path": "photos",
+        "lastBackup": "1 January 2027 at 11:20 (1 hour ago)",
+        "began": "It began 1 January 2027 at 10:20, and took 1 hour",
+        "next": "today at 13:20",
+        "asked": false,
+        "progress": null,
+        "problem": "Not all photos are in the backup yet",
+        "unread": 2,
+        "photos": [
+          "In the backup: 8200 of 24100 photos and videos (61.3 GB)",
+          "Could not be fetched: 2",
+          "Waits for more than 20.0 GB to be free before it fetches more. It looks about once an hour"
+        ]
+      }
+    ],
+    "problems": [
+      {
+        "code": "photos-incomplete",
+        "title": "Not all photos are in the backup yet",
+        "do": "The technical message below tells what is in the way. If it is the space, free some on this Mac, or set a lower keep_free for photos in the configuration. If it is iCloud, check that this Mac is online and signed in to iCloud. Rootcellar keeps trying.",
+        "since": "1 January 2027 at 11:20",
+        "folder": "photos",
+        "details": "  8200 of 24100 photos and videos are in the backup. To fetch the rest from iCloud, more than 20.0 GB must be free on this computer, as keep_free says, and 19.2 GB is",
+        "service": false,
+        "fix": ""
+      }
+    ],
+    "leftOut": [
+      "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, set cloud_files to true in the configuration. Then they are fetched, and take up space on this computer.",
+      "In all folders, what matches these rules: *.tmp, node_modules, .DS_Store",
+      "In /Users/anna, the folder /Users/anna/Library/Application Support/Rootcellar, which holds the keys of Rootcellar.",
+      "Of the Photos library, 2 that could not be fetched from Photos."
+    ],
+    "notes": [],
+    "command": "/Applications/Rootcellar.app/Contents/MacOS/rootcellar"
+  }
 }

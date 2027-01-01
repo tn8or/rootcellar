@@ -18,8 +18,12 @@ import (
 	"github.com/tn8or/rootcellar/internal/restic"
 )
 
-// photosWord is what a person writes for the Photos library instead of a folder.
-const photosWord = "photos"
+const (
+	// photosWord is what a person writes for the Photos library instead of a folder. App uses
+	// it in place of the path too, as all other folders have a full one.
+	photosWord = "photos"
+	photosName = "The Photos library"
+)
 
 func (c *call) photosFolder() string { return photos.Folder(c.dir.Photos()) }
 
@@ -28,9 +32,45 @@ func (c *call) isPhotos(folder string) bool { return folder == c.photosFolder() 
 // folderName is what a folder from the configuration is called.
 func (c *call) folderName(folder string) string {
 	if c.isPhotos(folder) {
-		return "The Photos library"
+		return photosName
 	}
 	return folder
+}
+
+// forApp is the path of a folder as the window gets it. The one that stands for the Photos
+// library is an inner matter, so it becomes photosWord.
+func (c *call) forApp(folder string) string {
+	if c.isPhotos(folder) {
+		return photosWord
+	}
+	return folder
+}
+
+// fromApp is the other way round.
+func (c *call) fromApp(folder string) string {
+	if folder == photosWord {
+		return c.photosFolder()
+	}
+	return folder
+}
+
+// photosElsewhere is how the folder for the Photos library ends on any Mac, if its data
+// folder is the usual one.
+const photosElsewhere = "/Library/Application Support/Rootcellar/photos/library"
+
+// backedUpForApp is forApp for a folder from a snapshot, which another computer may have made.
+func (c *call) backedUpForApp(folder string) string {
+	own, ok := itemIn(folder, c.photosFolder())
+	if ok && own == itemPath(folder) || strings.HasSuffix(folder, photosElsewhere) {
+		return photosWord
+	}
+	return folder
+}
+
+// withoutPhotosFolder is a technical text without the path of the folder for the Photos library.
+func (c *call) withoutPhotosFolder(text string) string {
+	folder := c.photosFolder()
+	return strings.ReplaceAll(strings.ReplaceAll(text, folder+string(filepath.Separator), ""), folder, photosName)
 }
 
 // addPhotos adds the folder for the Photos library to those in cfg, so that it gets its
@@ -126,13 +166,13 @@ func (c *call) sayPhotos(runs bool, now time.Time) {
 		return
 	}
 	if r.Total > 0 {
-		c.say("  In the backup: %d of %d photos and videos (%s)", r.Saved, r.Total, size(r.Bytes))
+		c.say("  %s", photosSaved(r))
 	}
 	if r.Failed > 0 {
 		c.say("  Could not be fetched: %d. \"rootcellar status --files\" lists them", r.Failed)
 	}
 	if r.Gone > 0 {
-		c.say("  No longer in Photos: %d. New backups leave them out 30 days after they disappeared", r.Gone)
+		c.say("  %s", photosGone(r))
 	}
 	if runs && !r.Ended {
 		c.say("  Now: %s", r.Doing)
@@ -144,8 +184,45 @@ func (c *call) sayPhotos(runs bool, now time.Time) {
 		c.say("  Free on this Mac %s: %s, or %s with what macOS says it can remove by itself", lastTime(r.At, now), size(r.Space.Free), size(r.Space.Usable))
 	}
 	if !runs && r.Waits == "space" {
-		c.say("  Waits for more than %s to be free before it fetches more. It looks about once an hour", size(r.KeepFree))
+		c.say("  %s", photosWait(r))
 	}
+}
+
+// What both status and the window tell about the photos.
+func photosSaved(r photos.Report) string {
+	return fmt.Sprintf("In the backup: %d of %d photos and videos (%s)", r.Saved, r.Total, size(r.Bytes))
+}
+
+func photosGone(r photos.Report) string {
+	return fmt.Sprintf("No longer in Photos: %d. New backups leave them out 30 days after they disappeared", r.Gone)
+}
+
+func photosWait(r photos.Report) string {
+	return fmt.Sprintf("Waits for more than %s to be free before it fetches more. It looks about once an hour", size(r.KeepFree))
+}
+
+// photosFacts is sayPhotos for the window, which has the files that failed in another place.
+func (c *call) photosFacts(runs bool) []string {
+	facts := []string{}
+	r, ok := photos.ReadReport(c.dir.Photos())
+	if !ok {
+		return facts
+	}
+	if r.Total > 0 {
+		facts = append(facts, photosSaved(r))
+	}
+	if r.Failed > 0 {
+		facts = append(facts, fmt.Sprintf("Could not be fetched: %d", r.Failed))
+	}
+	if r.Gone > 0 {
+		facts = append(facts, photosGone(r))
+	}
+	if runs && !r.Ended {
+		facts = append(facts, "Now: "+r.Doing)
+	} else if !runs && r.Waits == "space" {
+		facts = append(facts, photosWait(r))
+	}
+	return facts
 }
 
 // photosNote tells that the Photos library is not backed up, or is "" if that is not so, or

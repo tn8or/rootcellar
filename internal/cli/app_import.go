@@ -276,6 +276,9 @@ func (c *call) preview(b transfer.Bundle) (Preview, error) {
 			p.LeftOut = append(p.LeftOut, "Rootcellar's own files, as they hold the keys to the backups")
 		}
 	}
+	if cfg.Photos != nil {
+		p.Folders = append(p.Folders, PreviewFolder{Path: photosWord}) // which is always there
+	}
 	if restic.KnowsCloudFiles && !cfg.CloudFiles {
 		p.LeftOut = append(p.LeftOut, "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them")
 	}
@@ -359,7 +362,7 @@ func (a *App) UseSetup(ctx context.Context) (Imported, error) {
 	if err != nil {
 		return Imported{}, importError(ctx, err)
 	}
-	return imported(others), nil
+	return c.imported(others), nil
 }
 
 // ResumeSetup is for when the app was closed after UseSetup and before Install. It shows
@@ -390,14 +393,14 @@ func (a *App) ResumeSetup(ctx context.Context) (Imported, error) {
 	case err != nil:
 		return Imported{}, importError(ctx, unprovenError{err})
 	}
-	return imported(others), nil
+	return c.imported(others), nil
 }
 
-func imported(others *restic.Snapshot) Imported {
+func (c *call) imported(others *restic.Snapshot) Imported {
 	if others == nil {
 		return Imported{}
 	}
-	return Imported{&OtherBackups{Folder: others.Paths[0], When: others.Time.Local().Format(timeFormat)}}
+	return Imported{&OtherBackups{Folder: c.backedUpForApp(others.Paths[0]), When: others.Time.Local().Format(timeFormat)}}
 }
 
 // Install makes the setup on this computer run in the background, and waits until it does.

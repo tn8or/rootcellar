@@ -2,7 +2,7 @@
 
 import { bridge } from "./bridge.js";
 import { FoldersPage } from "./folders.js";
-import { baseName, shortName, showPath } from "./paths.js";
+import { baseName, isPhotos, shortName, showPath } from "./paths.js";
 import { RestorePages } from "./restore.js";
 import { Setup } from "./setup.js";
 import { fill, texts } from "./texts.js";
@@ -80,7 +80,7 @@ function makeFolder() {
   const button = make("button", "one");
   button.type = "button";
   button.textContent = texts.backUp;
-  const words = make("div", "words", make("h3", "name path"), make("p", "where path quiet copy"), make("p", "times"),
+  const words = make("div", "words", make("h3", "name path"), make("p", "where path quiet copy"), make("p", "photos quiet lines"), make("p", "times"),
     make("p", "problem"), make("p", "unread quiet"));
   const progress = make("div", "progress", make("progress"), make("p", "done quiet"), make("p", "note quiet"));
   return make("li", "folder", words, button, progress);
@@ -89,7 +89,9 @@ function makeFolder() {
 function updateFolder(row, folder) {
   const name = baseName(folder.path, system);
   showPath(part(row, "name"), name);
+  part(row, "where").hidden = isPhotos(folder.path);
   showPath(part(row, "where"), folder.path, name);
+  say(part(row, "photos"), folder.photos.join("\n"));
   const times = [fill(texts.last, { time: folder.lastBackup })];
   if (folder.asked) times.push(texts.waiting);
   else if (folder.next) times.push(fill(texts.next, { time: folder.next }));
@@ -135,7 +137,7 @@ function makeProblem(element) {
 function updateProblem(row, problem, headline = "") {
   say(part(row, "title"), problem.code === headline ? "" : shortTitle(problem));
   const where = part(row, "where");
-  where.hidden = !problem.folder;
+  where.hidden = !problem.folder || isPhotos(problem.folder);
   if (problem.folder) showPath(where, problem.folder, baseName(problem.folder, system));
   say(part(row, "since"), problem.since && fill(texts.since, { time: problem.since }));
   say(part(row, "todo"), problem.do);

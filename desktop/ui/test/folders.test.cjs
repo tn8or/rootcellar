@@ -47,6 +47,18 @@ test("shows what is backed up and all rules", async (t) => {
   assert.equal(await page.locator("section", { has: page.locator(".always") }).getByRole("button").count(), 0);
 });
 
+test("the Photos library is told, and is nothing to change here", async (t) => {
+  for (const [photos, text] of [["on", "Your photos and videos are backed up"], ["off", "It is not backed up as such."], ["", ""]]) {
+    const { page } = await start(t, { folders: { ...folders.settings, photos } });
+    const part = page.locator("#edit-body section", { has: page.getByRole("heading", { name: "The Photos library" }) });
+    assert.equal(await part.count(), text ? 1 : 0);
+    if (!text) continue;
+    const told = await part.textContent();
+    assert.ok(told.includes(text) && told.includes(folders.settings.file), told);
+    assert.equal(await part.locator("button, input, select").count(), 0);
+  }
+});
+
 test("without changes, nothing is saved or asked", async (t) => {
   for (const name of ["Save", "Cancel"]) {
     const { page, count } = await start(t);
