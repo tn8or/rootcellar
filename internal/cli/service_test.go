@@ -34,23 +34,22 @@ import (
 // fakeManager is a background job that notes what is done with it. A started job takes
 // the lock as "run" does, unless it is broken.
 type fakeManager struct {
-	t            *testing.T
-	dir          datadir.Dir
-	status       service.Status
-	broken       bool
-	found        string           // what a started job says about the backups; "" for opened
-	noShare      bool             // a started job says that it cannot open a share
-	silent       bool             // a started job tells nothing about the backups or its access
-	refused      int              // how many of the next jobs say that macOS refuses them access
-	onNote       func(string)     // called for each thing that is done
-	before       string           // the version that Install replaces
-	other        string           // another copy of the app, which Install finds
-	noPath       error            // why the command rootcellar is not known
-	onlyLoggedIn error            // why it does not run when the person is not logged in
-	fails        map[string]error // by the name of the method, in lower case
-	did          []string
-	job          service.Job
-	running      *datadir.Lock
+	t       *testing.T
+	dir     datadir.Dir
+	status  service.Status
+	broken  bool
+	found   string           // what a started job says about the backups; "" for opened
+	noShare bool             // a started job says that it cannot open a share
+	silent  bool             // a started job tells nothing about the backups or its access
+	refused int              // how many of the next jobs say that macOS refuses them access
+	onNote  func(string)     // called for each thing that is done
+	before  string           // the version that Install replaces
+	other   string           // another copy of the app, which Install finds
+	noPath  error            // why the command rootcellar is not known
+	fails   map[string]error // by the name of the method, in lower case
+	did     []string
+	job     service.Job
+	running *datadir.Lock
 }
 
 func (m *fakeManager) note(what string) error {
@@ -72,7 +71,7 @@ func (m *fakeManager) Install(_ context.Context, j service.Job) (service.Install
 	m.job = j
 	err := m.note("install")
 	m.status.Installed = m.status.Installed || err == nil
-	return service.Installed{Program: "/opt/rootcellar/rootcellar", Version: "0.1.42", Before: m.before, Other: m.other, NoPath: m.noPath, OnlyLoggedIn: m.onlyLoggedIn}, err
+	return service.Installed{Program: "/opt/rootcellar/rootcellar", Version: "0.1.42", Before: m.before, Other: m.other, NoPath: m.noPath}, err
 }
 
 func (m *fakeManager) Uninstall(context.Context) error {

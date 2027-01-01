@@ -3,6 +3,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"testing"
@@ -10,12 +11,24 @@ import (
 	"github.com/tn8or/rootcellar/internal/service"
 )
 
+// noLinger is a systemd that runs the job only while the person is logged in.
+type noLinger struct {
+	service.Manager
+	why error
+}
+
+func (n noLinger) Install(ctx context.Context, j service.Job) (service.Installed, error) {
+	installed, err := n.Manager.Install(ctx, j)
+	installed.OnlyLoggedIn = n.why
+	return installed, err
+}
+
 func TestInstallOnlyWhileLoggedIn(t *testing.T) {
 	setOnWindows(t, false)
 	m := newMachine(t)
-	m.job.onlyLoggedIn = errors.New("access denied")
+	m.program.Service = noLinger{m.job, errors.New("access denied")}
 	m.want(0, "install", installedAnew, "only while you are logged in", "access denied", "sudo loginctl enable-linger")
-	m.job.onlyLoggedIn = nil
+	m.program.Service = m.job
 	m.want(0, "install", replacedWhileRunning)
 	if strings.Contains(m.out.String(), "logged in") {
 		t.Errorf("said:\n%s", &m.out)

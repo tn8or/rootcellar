@@ -73,51 +73,6 @@ jobs:
           go build -trimpath -o "$RUNNER_TEMP/rootcellar.exe" ./cmd/rootcellar
           ROOTCELLAR_APP=$(cygpath -w "$RUNNER_TEMP/rootcellar.exe") go test -count=1 -v -timeout 20m -run '^TestService' ./cmd/rootcellar
 
-  # Makes the package, and installs it and the job, which only this may do. The package for
-  # publish is the first one, and the second is to see what an update does.
-  linux-service:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-latest
-            arch: amd64
-          - os: ubuntu-24.04-arm
-            arch: arm64
-    runs-on: ${{ matrix.os }}
-    env:
-      ROOTCELLAR_SERVICE_TEST: 1
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
-        with:
-          go-version-file: go.mod
-      - name: Build
-        run: |
-          packaging/linux/build.sh "0.1.$GITHUB_RUN_NUMBER" ${{ matrix.arch }} "$RUNNER_TEMP/deb"
-          packaging/linux/build.sh "0.2.$GITHUB_RUN_NUMBER" ${{ matrix.arch }} "$RUNNER_TEMP/newer"
-          go build -trimpath -o "$RUNNER_TEMP/rootcellar" ./cmd/rootcellar
-          go test -c -o "$RUNNER_TEMP/service.test" ./cmd/rootcellar
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          path: ${{ runner.temp }}/deb/rootcellar-linux-${{ matrix.arch }}.deb
-          archive: false
-          if-no-files-found: error
-      - name: A downloaded program, as a user
-        run: ROOTCELLAR_APP=$RUNNER_TEMP/rootcellar "$RUNNER_TEMP/service.test" -test.v -test.timeout 15m -test.run '^TestService'
-      - name: A downloaded program, as root
-        run: sudo ROOTCELLAR_SERVICE_TEST=1 ROOTCELLAR_APP="$RUNNER_TEMP/rootcellar" "$RUNNER_TEMP/service.test" -test.v -test.timeout 15m -test.run '^TestServiceInstall$'
-      - name: The package, and that it knows its commit
-        run: |
-          sudo apt-get install -y "$RUNNER_TEMP/deb/rootcellar-linux-${{ matrix.arch }}.deb"
-          version=$(rootcellar version)
-          echo "$version"
-          [[ $version == *"$(git rev-parse --short=12 HEAD)"* && $version != *dirty* ]]
-      - name: The package, as a user, with an update during a backup
-        run: ROOTCELLAR_APP=/usr/bin/rootcellar ROOTCELLAR_DEB="$RUNNER_TEMP/newer/rootcellar-linux-${{ matrix.arch }}.deb" "$RUNNER_TEMP/service.test" -test.v -test.timeout 15m -test.run '^TestService(Install|PackageUpdate)$'
-
   # Program files to download from every run. They are not signed.
   build:
     strategy:
@@ -213,6 +168,51 @@ jobs:
           ROOTCELLAR_SERVICE_TEST: 1
           ROOTCELLAR_APP: ${{ runner.temp }}/app/Rootcellar.app
         run: go test -count=1 -v -timeout 20m -run '^TestService' ./cmd/rootcellar
+
+  # Makes the package, and installs it and the job, which only this may do. The package for
+  # publish is the first one, and the second is to see what an update does.
+  linux-service:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            arch: amd64
+          - os: ubuntu-24.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.os }}
+    env:
+      ROOTCELLAR_SERVICE_TEST: 1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+      - name: Build
+        run: |
+          packaging/linux/build.sh "0.1.$GITHUB_RUN_NUMBER" ${{ matrix.arch }} "$RUNNER_TEMP/deb"
+          packaging/linux/build.sh "0.2.$GITHUB_RUN_NUMBER" ${{ matrix.arch }} "$RUNNER_TEMP/newer"
+          go build -trimpath -o "$RUNNER_TEMP/rootcellar" ./cmd/rootcellar
+          go test -c -o "$RUNNER_TEMP/service.test" ./cmd/rootcellar
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          path: ${{ runner.temp }}/deb/rootcellar-linux-${{ matrix.arch }}.deb
+          archive: false
+          if-no-files-found: error
+      - name: A downloaded program, as a user
+        run: ROOTCELLAR_APP=$RUNNER_TEMP/rootcellar "$RUNNER_TEMP/service.test" -test.v -test.timeout 15m -test.run '^TestService'
+      - name: A downloaded program, as root
+        run: sudo ROOTCELLAR_SERVICE_TEST=1 ROOTCELLAR_APP="$RUNNER_TEMP/rootcellar" "$RUNNER_TEMP/service.test" -test.v -test.timeout 15m -test.run '^TestServiceInstall$'
+      - name: The package, and that it knows its commit
+        run: |
+          sudo apt-get install -y "$RUNNER_TEMP/deb/rootcellar-linux-${{ matrix.arch }}.deb"
+          version=$(rootcellar version)
+          echo "$version"
+          [[ $version == *"$(git rev-parse --short=12 HEAD)"* && $version != *dirty* ]]
+      - name: The package, as a user, with an update during a backup
+        run: ROOTCELLAR_APP=/usr/bin/rootcellar ROOTCELLAR_DEB="$RUNNER_TEMP/newer/rootcellar-linux-${{ matrix.arch }}.deb" "$RUNNER_TEMP/service.test" -test.v -test.timeout 15m -test.run '^TestService(Install|PackageUpdate)$'
 
   # Puts the newest tested version of main on the pre-release "dev", where the
   # links stay the same.
