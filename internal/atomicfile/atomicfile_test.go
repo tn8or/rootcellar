@@ -63,6 +63,7 @@ func wantOnlyFile(t *testing.T, path string) {
 // Windows refuses to replace a file that somebody reads at that moment. The app reads the
 // files of the service all the time, and must not keep it from saving.
 func TestReadWhileItIsWritten(t *testing.T) {
+	logTries(t)
 	path := filepath.Join(t.TempDir(), "file")
 	if err := Write(path, []byte("content"), nil); err != nil {
 		t.Fatal(err)

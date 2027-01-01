@@ -54,14 +54,15 @@ for (const [name, state] of Object.entries(states)) {
     assert.equal(await page.getAttribute("#symbol", "href"), `#${state.level}`);
     assert.equal(await page.textContent("#announce"), `${levels[state.level]}. ${state.headline}`);
     assert.equal(await page.locator("#folders li").count(), state.folders.length);
-    assert.equal(await page.locator("#problems li").count(), state.problems.filter((p) => !p.service).length);
+    assert.equal(await page.locator("#problems li").count(), Math.max(0, state.problems.length - 1));
+    assert.equal(await page.locator("#lead .trouble").count(), Math.min(1, state.problems.length));
     const text = await page.innerText("main");
     for (const folder of state.folders) {
       assert.ok(text.includes(`Last backup: ${folder.lastBackup}`));
       if (folder.progress) assert.ok(text.includes(folder.progress.done));
     }
     for (const problem of state.problems) assert.ok(text.includes(problem.do), problem.do);
-    for (const note of state.notes) assert.ok(text.includes(note));
+    for (const note of state.notes) assert.ok(text.includes(note.text));
     if (state.leftOut.length > 0) {
       await page.click("#left-out summary");
       assert.ok((await page.innerText("#left-out")).includes(state.leftOut[0]));
@@ -72,6 +73,59 @@ for (const [name, state] of Object.entries(states)) {
     assert.ok(calls.findIndex((c) => c.name === "ready") > calls.findIndex((c) => c.name === "overview"));
   });
 }
+
+test("the first thing to do is right under the headline, and a fault is told once", async (t) => {
+  for (const [name, title, todo] of [
+    ["rejected", "", "Check that the account on the server"],
+    ["overdue", "", "Leave this computer on"],
+    ["attention", "The backup storage rejects the login", "Check that the account on the server"],
+    ["stopped", "", "Press Start"],
+    ["broken", "", "The message tells what to correct"],
+  ]) {
+    const { page } = await open(t, { overview: states[name] });
+    const lead = (await page.innerText("#lead")).split("\n").filter(Boolean);
+    assert.ok(lead[title ? 1 : 0].includes(todo), `${name}: ${lead}`);
+    if (title) assert.equal(lead[0], title);
+    const [headline, next] = await page.locator("#headline, #lead").evaluateAll((all) => all.map((e) => e.getBoundingClientRect()));
+    assert.ok(next.top - headline.bottom < 20 && next.left === headline.left, name);
+    const text = (await page.locator("main").innerText()).replaceAll(/\/Users\/anna\//g, "");
+    for (const problem of states[name].problems) {
+      const told = problem.title.replace("/Users/anna/", "");
+      assert.equal(text.split(told).length - 1, 1, `${name}: ${told}`);
+    }
+  }
+});
+
+test("where nothing can be backed up, no button offers it", async (t) => {
+  for (const name of ["stopped", "broken"]) {
+    const { page } = await open(t, { overview: states[name] });
+    assert.equal(await page.getByRole("button", { name: /Back up/ }).count(), 0);
+  }
+});
+
+test("the button of a folder is quiet until the folder is pointed at", async (t) => {
+  const { page } = await open(t, { overview: states.ok });
+  const row = page.locator("#folders li").first();
+  const edge = () => row.locator("button").evaluate((e) => getComputedStyle(e).borderTopColor);
+  const none = "rgba(0, 0, 0, 0)";
+  assert.equal(await edge(), none);
+  await row.hover();
+  assert.notEqual(await edge(), none);
+  await page.mouse.move(0, 0);
+  assert.equal(await edge(), none);
+  await row.locator("button").focus();
+  assert.notEqual(await edge(), none);
+});
+
+test("lists and the page itself are known to a screen reader", async (t) => {
+  const { page } = await open(t, { overview: states.attention });
+  await page.click("#left-out summary");
+  // WebKit forgets that it is a list when it has no marks.
+  assert.deepEqual(await page.locator("main ul:visible").evaluateAll((all) => all.map((e) => e.getAttribute("role"))), ["list", "list", "list", "list"]);
+  const main = page.getByRole("main", { name: "How your backups are" });
+  await main.focus();
+  assert.equal(await main.evaluate((e) => e === document.activeElement), true);
+});
 
 test("the progress of a backup", async (t) => {
   const { page } = await open(t, { overview: states.working });
@@ -90,7 +144,7 @@ test("a backup that still counts has no percent", async (t) => {
 
 test("what is wrong with the settings is shown at once", async (t) => {
   const { page } = await open(t, { overview: states.broken });
-  assert.ok((await page.innerText("#problems")).includes('unknown setting "folder"'));
+  assert.ok((await page.innerText("#lead")).includes('unknown setting "folder"'));
 });
 
 test("before anything is set up", async (t) => {
@@ -106,7 +160,7 @@ test("before anything is set up", async (t) => {
 test("names are text, and never run", async (t) => {
   const { page } = await open(t, { overview: states.odd });
   await page.click("#left-out summary");
-  for (const details of await page.locator("#problems summary").all()) await details.click();
+  for (const details of await page.locator("#lead summary, #problems summary").all()) await details.click();
   assert.equal(await page.title(), "Rootcellar");
   assert.equal(await page.locator("main img:visible, #status script").count(), 0);
   const names = await page.locator("#folders .where").evaluateAll((all) => all.map((e) => [e.title, e.querySelector(".unseen").textContent, e.querySelector(".seen").textContent]));
@@ -190,7 +244,7 @@ test("with the keyboard only", async (t) => {
     reached.push(at);
   }
   // Chromium stops at a list that scrolls too, which these do not.
-  assert.deepEqual(reached, ["Back up all now", "Back up Documents now", "Back up Pictures now", "Details", "Details", "What is not backed up"]);
+  assert.deepEqual(reached, ["Details", "Back up all now", "Back up Documents now", "Back up Pictures now", "Details", "What is not backed up"]);
   await page.locator("#problems summary").first().focus();
   await page.keyboard.press("Enter");
   assert.ok(await page.locator("#problems pre").first().isVisible());
@@ -205,7 +259,8 @@ test("an update leaves alone what the person does", async (t) => {
   let state = states.attention;
   const { page, count } = await open(t, { overview: () => state }, { clock: true });
   await page.locator("#problems summary").first().click();
-  await page.locator("#problems .todo").first().evaluate((e) => getSelection().selectAllChildren(e));
+  await page.locator("#lead summary").click();
+  await page.locator("#lead .todo").evaluate((e) => getSelection().selectAllChildren(e));
   const selected = await page.evaluate(() => String(getSelection()));
   state = structuredClone(states.attention);
   state.folders[0].lastBackup = "just now";
@@ -215,16 +270,60 @@ test("an update leaves alone what the person does", async (t) => {
   await page.getByText("Last backup: just now").waitFor();
   assert.ok(count("overview") > before);
   assert.ok(await page.locator("#problems pre").first().isVisible());
+  assert.ok(await page.locator("#lead pre").isVisible());
   assert.equal(await page.evaluate(() => String(getSelection())), selected);
   assert.ok(selected.length > 10);
 });
 
+// seen shows or hides the window, as the page is told it.
+const seen = (page, state) => page.evaluate((state) => {
+  Object.defineProperty(document, "visibilityState", { value: state, configurable: true });
+  document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
+}, state);
+
+test("an old answer is not shown when the window is opened again", async (t) => {
+  let answer = () => states.ok;
+  const { page } = await open(t, { overview: () => answer() }, { clock: true });
+  const level = () => page.textContent("#level");
+  await seen(page, "hidden");
+  await page.clock.runFor(5000);
+  answer = () => new Promise(() => {});
+  await seen(page, "visible");
+  assert.equal(await level(), "All is well"); // which is new enough
+  await seen(page, "hidden");
+  await page.clock.setSystemTime(await page.evaluate(() => Date.now() + 8 * 3600 * 1000));
+  const heard = await page.textContent("#announce");
+  await seen(page, "visible");
+  assert.equal(await level(), "Not known");
+  assert.equal(await page.textContent("#headline"), "Looking at your backups…");
+  assert.equal(await page.locator("#folders").isVisible(), false);
+  assert.equal(await page.getByRole("button", { name: /Back up/ }).count(), 0);
+  assert.equal(await page.textContent("#announce"), heard); // it lasts for a moment
+});
+
+test("an old answer is not shown after the computer has slept", async (t) => {
+  let answer = () => states.ok;
+  const { page } = await open(t, { overview: () => answer() }, { clock: true });
+  let old;
+  answer = () => new Promise((done) => { old = () => done(states.ok); });
+  await page.clock.runFor(2100);
+  await page.waitForTimeout(200);
+  assert.equal(await page.textContent("#level"), "All is well");
+  // Timers stand still meanwhile, and the clock does not.
+  await page.clock.setSystemTime(await page.evaluate(() => Date.now() + 8 * 3600 * 1000));
+  await page.clock.runFor(1100);
+  assert.equal(await page.textContent("#level"), "Not known");
+  answer = () => states.stopped;
+  old?.(); // what was asked before the sleep
+  await page.waitForTimeout(200);
+  assert.notEqual(await page.textContent("#level"), "All is well");
+  await page.clock.runFor(2100);
+  await page.getByRole("heading", { name: "Backups are stopped" }).waitFor();
+});
+
 test("it asks only while it can be seen", async (t) => {
   const { page, count } = await open(t, { overview: states.ok }, { clock: true });
-  const see = (state) => page.evaluate((state) => {
-    Object.defineProperty(document, "visibilityState", { value: state, configurable: true });
-    document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
-  }, state);
+  const see = (state) => seen(page, state);
   const settle = () => page.waitForTimeout(200);
   await settle();
   await see("hidden");
@@ -248,6 +347,28 @@ test("a screen reader hears a new state, and not each percent", async (t) => {
   await page.clock.runFor(2100);
   await page.getByRole("heading", { name: "Backups are stopped" }).waitFor();
   assert.equal(await page.textContent("#announce"), "Not backing up. Backups are stopped");
+});
+
+test("a screen reader hears a new problem, and the welcome page", async (t) => {
+  let state = states.rejected;
+  const { page } = await open(t, { overview: () => state }, { clock: true });
+  const heard = async (next) => {
+    state = next;
+    await page.clock.runFor(2100);
+    await page.waitForTimeout(200);
+    return page.textContent("#announce");
+  };
+  assert.equal(await heard(states.attention), "Needs attention. 3 problems need attention. " +
+    'Some files in the folder "Documents" cannot be read. The folder "Pictures" has not been backed up for too long');
+  const other = structuredClone(states.attention);
+  other.problems[0] = { ...other.problems[0], code: "target-full", title: "The backup storage is full" };
+  assert.equal(await heard(other), "Needs attention. 3 problems need attention. The backup storage is full");
+  other.problems[0].since = "another time";
+  await page.evaluate(() => { document.querySelector("#announce").textContent = "nothing new"; });
+  assert.equal(await heard(other), "nothing new");
+  assert.equal(await heard(states.none), "Welcome to Rootcellar");
+  assert.equal(await heard(states.unfinished), "The setup is not finished");
+  assert.equal(await heard(states.ok), `All is well. ${states.ok.headline}`);
 });
 
 test("no old state is shown when there is no answer", async (t) => {
@@ -275,7 +396,7 @@ test("a level that the page does not know is not ok", async (t) => {
 });
 
 test("a backup while nothing runs offers Start", async (t) => {
-  let state = states.stopped;
+  let state = states.ok; // as it was a moment ago
   const { page, calls } = await open(t, {
     overview: () => state,
     backUpNow: () => { throw { code: "not-running", text: "Nothing was backed up, as Rootcellar does not run.", do: "Press Start." }; },

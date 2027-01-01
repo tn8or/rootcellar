@@ -5,11 +5,14 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/tn8or/rootcellar/internal/alert"
+	"github.com/tn8or/rootcellar/internal/config"
 	"github.com/tn8or/rootcellar/internal/datadir"
+	"github.com/tn8or/rootcellar/internal/engine"
 	"github.com/tn8or/rootcellar/internal/paths"
 	"github.com/tn8or/rootcellar/internal/progress"
 	"github.com/tn8or/rootcellar/internal/restic"
@@ -45,13 +48,14 @@ func (c *call) status() error {
 		}
 		return notedError{err, "No backups are made until this is solved, and there is no mail about it."}
 	}
+	// Before the state, so that a backup in that is never from after the lock.
+	holder, held := c.dir.Holder()
+	b := backgroundOf(holder, held, c.job)
 	s, err := c.loadSetUp()
 	if err != nil {
 		return err
 	}
 	now := time.Now()
-	holder, held := c.dir.Holder()
-	b := backgroundOf(holder, held, c.job)
 	const stopped = `Rootcellar is installed, but stopped, so nothing is backed up by itself. Start it with "rootcellar start".`
 	const soon = `Rootcellar has not started yet. It starts by itself a few minutes after the computer does. To start it now, run "rootcellar start".`
 	const starting = "Rootcellar has started in the background, but does not back up yet. If this does not change within a minute, the log tells why:\n\n  %s"
@@ -134,6 +138,9 @@ func (c *call) status() error {
 		}
 	}
 	c.sayIssues(issues, "", anyRuns)
+	if note := s.startedOffline(b, issues); note != "" {
+		c.say("  %s", note)
+	}
 	if e, failed := s.mailError(); failed {
 		what, trying := "PROBLEM: a mail could not be sent on %s, so you may not have been told\nabout a problem.", " While Rootcellar runs, it keeps trying."
 		if e.NoneWaiting {
@@ -144,6 +151,8 @@ func (c *call) status() error {
 	}
 	if warning := s.noMail(); warning != "" {
 		c.say("\n%s", warning)
+	} else if s.lacksMailPassword(b) {
+		c.say("\nRootcellar runs without the password for the mail server, so no mail can be sent and nobody\nwill be told when a backup fails. To store it again, run: %s", c.command("setup --mail-password"))
 	}
 	return nil
 }
@@ -231,9 +240,16 @@ func (b background) idle() phase {
 	return jobMissing
 }
 
-// backsUp tells whether a backup of the folder runs now.
+// orphan tells whether the system has started the copy that runs, but has no job for it any
+// more, so that it is not started again.
+func (b background) orphan() bool {
+	return b.running && b.holder.Hosted && b.unknown == nil && !b.job.Installed
+}
+
+// backsUp tells whether a backup of the folder runs now. One that began before the copy that
+// has the lock was cut off, as when the power went.
 func (b background) backsUp(f state.FolderState) bool {
-	return (b.running || b.held && b.holder.Command == "backup") && unfinished(f)
+	return (b.running || b.held && b.holder.Command == "backup") && unfinished(f) && !f.LastAttempt.Before(b.holder.Since)
 }
 
 // issues returns what is wrong now.
@@ -247,7 +263,54 @@ func (s *session) issues(b background) []alert.Issue {
 			delete(s.state.Problems, problem) // which is not saved
 		}
 	}
-	return alerter.Issues()
+	issues := alerter.Issues()
+	for _, found := range s.found(alerter, b) {
+		// A backup may have failed for the same reason since.
+		if !slices.ContainsFunc(issues, func(i alert.Issue) bool { return i.Cause == found.Cause }) {
+			issues = append(issues, found)
+		}
+	}
+	return issues
+}
+
+// found returns what was wrong when the copy that runs looked at the backups, which was
+// when it started. The next backup that succeeds shows that it is solved.
+func (s *session) found(alerter *alert.Alerter, b background) []alert.Issue {
+	if !b.running || b.holder.Since.IsZero() || s.succeededSince(b.holder.Since) {
+		return nil
+	}
+	var found []alert.Issue
+	const why = "The log tells more: "
+	switch kind := b.holder.Repository; kind {
+	case "", datadir.RepositoryOpened, restic.CannotStart.String(), restic.Offline.String(): // see openInTime and startedOffline
+	default:
+		found = append(found, alerter.Issue(engine.ProblemNamed(kind), state.Problem{Since: b.holder.Since, Kind: kind, Text: why + s.dir.Log()}))
+	}
+	if b.holder.NoShare {
+		found = append(found, alert.Issue{Code: "share", Title: "a network share cannot be opened", Since: b.holder.Since,
+			Todo: strings.TrimPrefix(shareAdvice, "What to do: "), Message: alert.Indent(why + s.dir.Log()), Cause: "share"})
+	}
+	return found
+}
+
+// startedOffline is a note, and no problem, as a network often comes a little later. What
+// stays away becomes one of issues.
+func (s *session) startedOffline(b background, issues []alert.Issue) string {
+	offline := restic.Offline.String()
+	if !b.running || b.holder.Repository != offline || b.holder.Since.IsZero() || s.succeededSince(b.holder.Since) ||
+		slices.ContainsFunc(issues, func(i alert.Issue) bool { return i.Code == offline }) {
+		return ""
+	}
+	return "The backup storage could not be reached when Rootcellar started. It keeps trying."
+}
+
+func (s *session) succeededSince(t time.Time) bool {
+	return slices.ContainsFunc(s.cfg.Folders, func(f config.Folder) bool { return s.state.Folders[f.Path].LastSuccess.After(t) })
+}
+
+// lacksMailPassword tells whether the copy that runs has said so.
+func (s *session) lacksMailPassword(b background) bool {
+	return b.running && b.holder.NoMail && s.cfg.Alert.MailTo != "" && s.cfg.Alert.SMTPUser != ""
 }
 
 // mailError is why the last mail was not sent, if that still matters.

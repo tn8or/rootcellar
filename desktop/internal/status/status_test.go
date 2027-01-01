@@ -81,35 +81,40 @@ func TestWatch(t *testing.T) {
 	// two causes for attention, A is both, and p is one that goes away by itself.
 	states := map[rune]Status{
 		'u': {}, 'o': {Level: OK}, 'w': {Level: Working}, 'p': {Level: Attention},
-		'a': {Level: Attention, Causes: []string{"a"}}, 'b': {Level: Attention, Causes: []string{"b"}},
-		'A': {Level: Attention, Causes: []string{"a", "b"}},
-		's': {Level: Stopped, Causes: []string{"s"}}, 'S': {Level: Stopped, Causes: []string{"a", "s"}},
+		'a': {Level: Attention, Causes: causes("a")}, 'b': {Level: Attention, Causes: causes("b")},
+		'A': {Level: Attention, Causes: causes("a", "b")},
+		's': {Level: Stopped, Causes: causes("s")}, 'S': {Level: Stopped, Causes: causes("a", "s")},
 	}
 	for _, test := range []struct {
 		seen string
-		want string // ! where the person is told
+		want string // the cause that the person is told, or ! for more than one
 	}{
 		{"u", "."},
 		{"uo", ".."},
 		{"ua", ".."}, // the window tells it, and so does a mail
-		{"oa", ".!"},
-		{"oaaa", ".!.."},
+		{"oa", ".a"},
+		{"oaaa", ".a.."},
 		{"owo", "..."},
-		{"wa", ".!"},
-		{"os", ".!"},
-		{"oaS", ".!!"},
-		{"osa", ".!."},
-		{"oaoa", ".!.."}, // once for each cause
-		{"oaob", ".!.!"},
-		{"oaA", ".!."}, // it is not worse
+		{"wa", ".a"},
+		{"os", ".s"},
+		{"oS", ".!"},
+		{"oaS", ".as"},
+		{"osa", ".sa"},
+		{"oaoa", ".a.."}, // once for each cause
+		{"oaob", ".a.b"},
+		{"oaA", ".ab"}, // what lasts does not silence what is new
+		{"aA", ".b"},
+		{"aAbaA", ".b..."},
+		{"oab", ".ab"},
+		{"opa", "..a"}, // now it has lasted too long
+		{"apb", "..b"},
 		{"aoa", "..."},
-		{"oao  a", ".!.  !"}, // but it is news again after a while
-		{"oaaaa  ao a", ".!...  .. !"},
+		{"oao  a", ".a.  a"}, // but it is news again after a while
+		{"oaaaa  ao a", ".a...  .. a"},
 		{"ou", ".."},
-		{"oua", "..!"}, // also if it was not known for a while
+		{"oua", "..a"}, // also if it was not known for a while
 		{"aua", "..."},
 		{"op", ".."},
-		{"opa", "..!"}, // now it has lasted too long
 	} {
 		got := ""
 		var w Watch
@@ -123,14 +128,25 @@ func TestWatch(t *testing.T) {
 			at = at.Add(time.Minute)
 			now := states[l]
 			now.Headline = "x"
-			if w.Worse(now, at) {
-				got += "!"
-			} else {
+			switch text := w.News(now, at); text {
+			case "":
 				got += "."
+			case now.Headline:
+				got += "!"
+			default:
+				got += text
 			}
 		}
 		if got != test.want {
 			t.Errorf("%s: %s, want %s", test.seen, got, test.want)
 		}
 	}
+}
+
+func causes(names ...string) []Cause {
+	var all []Cause
+	for _, name := range names {
+		all = append(all, Cause{Name: name, Title: name})
+	}
+	return all
 }

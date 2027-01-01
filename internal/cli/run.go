@@ -19,6 +19,7 @@ import (
 	"github.com/tn8or/rootcellar/internal/logfile"
 	"github.com/tn8or/rootcellar/internal/paths"
 	"github.com/tn8or/rootcellar/internal/restic"
+	"github.com/tn8or/rootcellar/internal/secrets"
 	"github.com/tn8or/rootcellar/internal/state"
 )
 
@@ -113,9 +114,15 @@ func (c *call) runAllTheTime() error {
 		}
 		log.Printf("%s was backed up: %s", f.Path, summary(result))
 	}
+	noPassword := s.tellAboutMail(lock)
 	e.AfterTick = func(ctx context.Context) {
 		if ctx.Err() == nil {
-			s.doRequests(e)
+			mailWorks := s.doRequests(e)
+			// It can be stored while this runs. One that the system refuses is not asked for
+			// again, as the system may ask the person each time.
+			if noPassword != nil && (mailWorks || errors.Is(noPassword, secrets.ErrNotFound)) {
+				noPassword = s.tellAboutMail(lock)
+			}
 		}
 		afterTick(ctx)
 	}
@@ -133,6 +140,16 @@ func (c *call) runAllTheTime() error {
 	}
 	log.Print("stopped")
 	return nil
+}
+
+// tellAboutMail tells others through the lock if there is no password for the mail server, as
+// the window does not read it.
+func (s *session) tellAboutMail(lock *datadir.Lock) (missing error) {
+	missing = s.checkMailPassword()
+	if err := lock.ReportMail(missing != nil); err != nil {
+		log.Printf("the lock cannot tell about the mail: %v", err)
+	}
+	return missing
 }
 
 const openAgain = time.Minute
@@ -160,6 +177,7 @@ func (s *session) openInTime(lock *datadir.Lock) (*restic.Repo, error) {
 				if warning := s.noMail(); warning != "" {
 					log.Print(warning)
 				}
+				s.tellAboutMail(lock)
 			}
 		}
 		s.sendMail(s.ctx, alerter)
@@ -217,8 +235,9 @@ func (s *session) openBackups(lock *datadir.Lock, repo *restic.Repo) error {
 	return lock.ReportRepository(result, s.refused())
 }
 
-// doRequests does what other copies of the program have asked this one for.
-func (s *session) doRequests(e *engine.Engine) {
+// doRequests does what other copies of the program have asked this one for. mailWorks is
+// whether one of them has sent a mail.
+func (s *session) doRequests(e *engine.Engine) (mailWorks bool) {
 	asked := s.dir.TakeRequests(folderPaths(s.cfg.Folders))
 	for _, path := range asked.Backups {
 		log.Printf("asked to back up %s", path)
@@ -236,6 +255,7 @@ func (s *session) doRequests(e *engine.Engine) {
 			log.Print(err)
 		}
 	}
+	return asked.MailWorks
 }
 
 func folderPaths(folders []config.Folder) []string {

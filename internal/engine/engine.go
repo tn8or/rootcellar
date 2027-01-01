@@ -773,6 +773,31 @@ func (p *pass) hasBackup() bool {
 	return false
 }
 
+// ProblemOf returns the problem that a failure of this kind is, whatever failed, or "".
+func ProblemOf(kind restic.Kind) string {
+	switch kind {
+	case restic.Offline, restic.AuthRejected, restic.HostKeyChanged, restic.TargetRefused, restic.CannotStart, restic.TargetFull:
+		return TargetProblem
+	case restic.LocalDiskFull:
+		return LocalDiskProblem
+	case restic.Damaged:
+		return DamageProblem
+	case restic.WrongPassword, restic.NoRepository:
+		return RepositoryProblem
+	}
+	return ""
+}
+
+// ProblemNamed is ProblemOf for the name of a kind. What no problem is for is TargetProblem.
+func ProblemNamed(kind string) string {
+	for k := restic.Unknown; k <= restic.TargetRefused; k++ {
+		if problem := ProblemOf(k); problem != "" && k.String() == kind {
+			return problem
+		}
+	}
+	return TargetProblem
+}
+
 // failed records a failure of job, which is the problem of a folder or the name of
 // upkeep, and reports it if it has a problem.
 func (p *pass) failed(f *state.Failures, job string, err error) {
@@ -787,22 +812,17 @@ func (p *pass) failed(f *state.Failures, job string, err error) {
 		p.repositoryOpened()
 		f.Problems = without(f.Problems, RepositoryProblem) // f may be a copy
 	}
-	problem := ""
+	problem := ProblemOf(kind)
 	switch kind {
 	case restic.Offline, restic.AuthRejected, restic.HostKeyChanged, restic.TargetRefused, restic.CannotStart:
-		problem = TargetProblem
 		p.State.TargetDown = true
 	case restic.TargetFull:
-		problem = TargetProblem
 		p.State.TargetFull = with(p.State.TargetFull, job)
 	case restic.LocalDiskFull:
-		problem = LocalDiskProblem
 		p.State.LocalDiskFull = true
 	case restic.Damaged:
-		problem = DamageProblem
 		p.State.CleanupPaused, p.State.CheckedAll = true, time.Time{}
 	case restic.WrongPassword, restic.NoRepository:
-		problem = RepositoryProblem
 		f.Problems = with(f.Problems, problem)
 	default:
 		if folderOf(job) != "" {

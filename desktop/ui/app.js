@@ -6,6 +6,7 @@ import { fill, texts } from "./texts.js";
 
 const askEvery = 2000; // while the window can be seen
 const patience = 15000; // before no answer is told as that
+const oldAfter = 10000; // when an answer is no longer shown as how it is now
 const firstPatience = 1500; // before the window is shown without the state
 
 const root = document.documentElement;
@@ -90,8 +91,9 @@ function updateFolder(row, folder) {
   if (folder.asked) times.push(texts.waiting);
   else if (folder.next) times.push(fill(texts.next, { time: folder.next }));
   say(part(row, "times"), times.join(" · "));
-  say(part(row, "problem"), folder.problem && shortTitle({ title: folder.problem, folder: folder.path }));
-  say(part(row, "unread"), folder.unread ? (folder.unread === 1 ? texts.unread.one : fill(texts.unread.more, { count: folder.unread })) : "");
+  // What is wrong is told once, above or below.
+  say(part(row, "problem"), folder.problem && texts.folderProblem);
+  say(part(row, "unread"), folder.unread && !folder.problem ? (folder.unread === 1 ? texts.unread.one : fill(texts.unread.more, { count: folder.unread })) : "");
 
   const button = part(row, "one");
   button.ariaLabel = fill(texts.backUpOne, { name });
@@ -99,7 +101,7 @@ function updateFolder(row, folder) {
 
   const now = folder.progress;
   const box = part(row, "progress");
-  button.hidden = !!now || row.dataset.only === "true"; // the button for all is enough then
+  button.hidden = !!now || row.dataset.quiet === "true";
   box.hidden = !now;
   if (!now) return;
   const bar = box.querySelector("progress");
@@ -119,13 +121,14 @@ function updateFolder(row, folder) {
 // shortTitle has only the name of a folder. Its path is shown below.
 const shortTitle = ({ title, folder }) => (folder ? title.replace(`"${folder}"`, () => `"${shortName(baseName(folder, system))}"`) : title);
 
-function makeProblem() {
-  return make("li", "trouble", make("h3", "title"), make("p", "where path quiet copy"), make("p", "since quiet"), make("p", "todo copy"),
+function makeProblem(element) {
+  return make(element, "trouble", make("h3", "title"), make("p", "todo copy"), make("p", "where path quiet copy"), make("p", "since quiet"),
     make("details", "", make("summary", "", texts.details), make("pre", "message copy")));
 }
 
-function updateProblem(row, problem) {
-  say(part(row, "title"), shortTitle(problem));
+// updateProblem fills it in. headline is the code of what the headline tells already.
+function updateProblem(row, problem, headline = "") {
+  say(part(row, "title"), problem.code === headline ? "" : shortTitle(problem));
   const where = part(row, "where");
   where.hidden = !problem.folder;
   if (problem.folder) showPath(where, problem.folder, baseName(problem.folder, system));
@@ -144,38 +147,59 @@ function showOverview(overview) {
   }
   element("begin").hidden = true;
   element("status").hidden = false;
-  // How Rootcellar runs belongs to the state, and the rest to the list.
-  const service = overview.problems.find((p) => p.service);
-  const others = overview.problems.filter((p) => p !== service);
-  const title = service && service.title !== overview.headline ? `${service.title}. ` : "";
-  showState(overview.level, overview.headline, service ? title + service.do : "");
-
-  const fix = element("fix");
-  say(fix, service?.fix ? texts.fix[service.fix] : "");
-  fix.onclick = () => act(fix, service.fix);
-  say(element("all"), ["", texts.backUp][overview.folders.length] ?? texts.backUpAll);
-
-  element("folders").hidden = overview.folders.length === 0;
-  list(element("folders").querySelector("ul"), overview.folders, (f) => f.path, makeFolder, (row, folder) => {
-    row.dataset.only = overview.folders.length === 1;
-    updateFolder(row, folder);
-  });
-  element("problems").hidden = others.length === 0;
-  list(element("problems").querySelector("ul"), others, (p) => p.title, () => {
-    const row = makeProblem();
+  // The first thing to do stands under the headline, and the rest below the folders.
+  const { problems, headlineCode } = overview;
+  const lead = problems.find((p) => p.code === headlineCode) ?? problems.find((p) => p.service) ?? problems[0];
+  const others = problems.filter((p) => p !== lead);
+  showState(overview.level, overview.headline, "", problems);
+  const keyOf = (p) => `${p.code} ${p.folder}`;
+  const makeRow = (element) => () => {
+    const row = makeProblem(element);
     // Without working settings, the message is all there is to go by.
     row.querySelector("details").open = overview.setup === "broken";
     return row;
-  }, updateProblem);
+  };
+  list(element("lead"), lead ? [lead] : [], keyOf, makeRow("div"), (row, p) => updateProblem(row, p, headlineCode));
+
+  const fixable = problems.find((p) => p.fix);
+  const fix = element("fix");
+  say(fix, fixable ? texts.fix[fixable.fix] : "");
+  fix.onclick = () => act(fix, fixable.fix);
+  if (fixable?.fix === "start") element("answer-start").hidden = true; // one is enough
+  // Where nothing runs, it could only fail.
+  const stopped = overview.level === "stopped";
+  say(element("all"), stopped ? "" : ["", texts.backUp][overview.folders.length] ?? texts.backUpAll);
+
+  element("folders").hidden = overview.folders.length === 0;
+  list(element("folders").querySelector("ul"), overview.folders, (f) => f.path, makeFolder, (row, folder) => {
+    row.dataset.quiet = stopped || overview.folders.length === 1; // the button for all is enough then
+    updateFolder(row, folder);
+  });
+  element("problems").hidden = others.length === 0;
+  list(element("problems").querySelector("ul"), others, keyOf, makeRow("li"), (row, p) => updateProblem(row, p));
   element("notes").hidden = overview.notes.length === 0;
-  list(element("notes").querySelector("ul"), overview.notes, (n) => n, makeLine, say);
+  list(element("notes").querySelector("ul"), overview.notes, (n) => `${n.code} ${n.text}`, makeLine, (row, n) => say(row, n.text));
   element("left-out").hidden = overview.leftOut.length === 0;
   list(element("left-out").querySelector("ul"), overview.leftOut, (l) => l, makeLine, say);
 }
 
-let told = "";
+// What a screen reader has heard: the state, and each problem by its code and folder.
+let heard = { state: "", problems: [] };
 
-function showState(level, headline, what) {
+// announce tells a screen reader when the state changes or a problem is new, and not each
+// percent.
+function announce(state, text, problems = []) {
+  const all = problems.map((p) => `${p.code} ${p.folder}`);
+  const fresh = problems.filter((p, i) => !heard.problems.includes(all[i]) && shortTitle(p) !== text);
+  const changed = state !== heard.state || all.length !== heard.problems.length || all.some((p) => !heard.problems.includes(p));
+  const first = heard.state === "";
+  heard = { state, problems: all };
+  if (!changed) return;
+  const what = Object.hasOwn(texts.level, state) ? `${texts.level[state]}. ${text}` : text;
+  element("announce").textContent = [what, ...(first ? [] : fresh.map(shortTitle))].join(". ");
+}
+
+function showState(level, headline, what, problems) {
   const known = Object.hasOwn(texts.level, level) ? level : "unknown";
   element("state").dataset.level = known;
   const symbol = element("symbol");
@@ -184,9 +208,7 @@ function showState(level, headline, what) {
   say(element("headline"), headline);
   element("headline").title = headline;
   say(element("do"), what);
-  // A screen reader hears when the state changes, and not each percent.
-  if (told !== known) element("announce").textContent = `${texts.level[known]}. ${headline}`;
-  told = known;
+  if (problems) announce(known, headline, problems);
 }
 
 // showBegin is for a computer that is not set up yet.
@@ -194,7 +216,9 @@ function showBegin(overview) {
   const none = overview.setup === "none";
   element("status").hidden = true;
   element("begin").hidden = false;
-  say(element("begin-title"), none ? texts.none : texts.unfinished);
+  const title = none ? texts.none : texts.unfinished;
+  say(element("begin-title"), title);
+  announce(overview.setup, title);
   const terminal = own(texts.terminal);
   say(element("begin-text"), none ? `${texts.noneText} ${fill(texts.inTerminal, { terminal })}` : texts.unfinishedText);
   const ways = none ? ["import", "setup"] : ["finish"];
@@ -205,16 +229,34 @@ function showBegin(overview) {
     const [what, command] = texts.ways[way];
     return [make("dt", "", fill(what, { terminal })), make("dd", "", make("code", "copy", fill(command, { command: overview.command })))];
   }));
-  told = "";
 }
 
-// showNoAnswer leaves nothing that may no longer be true.
-function showNoAnswer(error) {
-  const fromGo = error.code !== "no-answer" && error.code !== "cancelled";
+// showNothing leaves nothing that may no longer be true.
+function showNothing(headline, what, problems) {
   element("begin").hidden = true;
   element("status").hidden = false;
-  showState("unknown", fromGo ? error.message : texts.noAnswer, fromGo ? error.do : fill(texts.noAnswerDo, { place: own(texts.place) }));
+  showState("unknown", headline, what, problems);
+  element("lead").replaceChildren();
   for (const id of ["folders", "problems", "notes", "left-out", "fix", "all"]) element(id).hidden = true;
+}
+
+function showNoAnswer(error) {
+  if (error.code === "no-answer" || error.code === "cancelled") {
+    showNothing(texts.noAnswer, fill(texts.noAnswerDo, { place: own(texts.place) }), []);
+  } else {
+    showNothing(error.message, error.do, []);
+  }
+}
+
+// What is shown was true at this time; 0 if nothing is.
+let shownAt = 0;
+
+// forgetOld is for when the window was hidden or the computer slept. The clock goes on then,
+// and timers do not. A new answer comes soon, so a screen reader is not told.
+function forgetOld() {
+  if (shownAt === 0 || Math.abs(Date.now() - shownAt) <= oldAfter) return;
+  shownAt = 0;
+  showNothing(texts.looking, "");
 }
 
 function answer(text, what = "", start = false, good = false) {
@@ -269,13 +311,17 @@ function refresh() {
 }
 
 async function ask() {
+  const began = Date.now();
   const stop = new AbortController();
   const limit = setTimeout(() => stop.abort(), patience);
   try {
     const overview = await bridge.call("overview", {}, { signal: stop.signal });
+    const old = Math.abs(Date.now() - began) > oldAfter; // it was asked for before the computer slept
     // What is being started has a button that says so.
-    if (!acting) showOverview(overview);
+    if (!old && !acting) showOverview(overview);
+    if (!old) shownAt = began;
   } catch (error) {
+    shownAt = 0;
     showNoAnswer(error);
   } finally {
     clearTimeout(limit);
@@ -293,13 +339,23 @@ function inlineIsRefused() {
 
 async function start() {
   document.title = texts.name;
-  for (const [id, text] of Object.entries({ "folders-title": texts.folders, "problems-title": texts.problems, "notes-title": texts.notes, "answer-start": texts.fix.start })) {
+  for (const [id, text] of Object.entries({ "folders-title": texts.folders, "problems-title": texts.otherProblems, "notes-title": texts.notes, "answer-start": texts.fix.start })) {
     element(id).textContent = text;
   }
+  element("main").ariaLabel = texts.main;
+  element("main").focus(); // so that the keys scroll it at once
   element("left-out").querySelector("summary").textContent = texts.leftOut;
   element("all").onclick = () => act(element("all"), "backUpNow", { folder: "" });
   element("answer-start").onclick = () => act(element("answer-start"), "start");
-  addEventListener("visibilitychange", () => (document.visibilityState === "visible" ? refresh() : clearTimeout(timer)));
+  addEventListener("visibilitychange", () => {
+    if (document.visibilityState !== "visible") {
+      clearTimeout(timer);
+      return;
+    }
+    forgetOld();
+    refresh();
+  });
+  setInterval(() => { if (document.visibilityState === "visible") forgetOld(); }, 1000);
 
   let about = null;
   try {

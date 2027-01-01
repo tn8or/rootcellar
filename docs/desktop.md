@@ -32,11 +32,37 @@ The page can also be opened in any browser, without Go: `node desktop/ui/test/se
 
 - **Order:** `look.decide` in `app_status.go` decides what comes first: stopped, attention, unknown, working, ok. What is wrong comes before what goes on, and "ok" needs the background job, no problem, and a backup of every folder that is new enough. That is `no_success_for`, or for a folder with a longer interval that interval plus `no_success_for`, as for the mails.
 - **A problem that the backup that runs now may solve** is a note and not a problem until that has ended, as in `status`.
-- **Cheap:** the page asks every 2 seconds while it can be seen, and the tray icon every 30 seconds otherwise. Each time reads a few files in the data folder. The system is asked about the background job at most every 10 seconds, or when the lock has changed, as that starts `launchctl` on a Mac. The disks with the folders and the target are only looked at once for each version of the configuration, and nobody waits more than a second for them, as they may be on a network.
-- **No secrets are read.** So the window does not tell that the password for mail is missing before a mail has failed, which `status` does.
+- **Cheap:** the page asks every 2 seconds while it can be seen, and the tray icon every 30 seconds otherwise. Each time reads a few files in the data folder. The system is asked about the background job at most every 10 seconds, or when the lock has changed, as that starts `launchctl` on a Mac. The disks with the folders and the target are only looked at when the configuration has changed, and again every 5 minutes, or 30 seconds after an error. Nobody waits more than a second for them, as they may be on a network, and the last result counts until there is a new one.
+- **No secrets are read.** Whether the password for mail is missing is what the running copy has written in the lock.
+- **The lock** has what the running copy found when it started: if it could open the backups and the network shares, and since when it runs. What it found is a problem until a backup has succeeded after that. No network is only a note. A backup that is not finished runs only if it began after that time, as one from before was cut off. So if the clock is set back after the start, a backup that runs is not shown before the clock has passed that time again. The lock is read before the state file.
+- **A copy without a job:** if the background job was removed, or is for another setup, while its copy still runs, backups end at the next restart. That is a problem too.
+- **An old answer is not shown:** the page says that it is looking when its last answer is more than 10 seconds old, as when the window is opened again or the computer has slept. The tray icon is unknown after 90 seconds without an answer, also while one is being waited for. Both go by the clock, as timers stand still while the computer sleeps.
+- **How long "starting" has lasted** is counted from look to look, so that time asleep does not count.
 - **Files that are read all the time:** Windows does not let a file be replaced while a program reads it in the usual way, and then the service could not save its state. So what the service writes must be read with `atomicfile.Read`, which opens it in a way that allows it.
 - **The tray icon** has a mark of its own shape for each level but "ok", and is pale when the state is not known. `status.IconFor` draws it from the two files in `assets/icon`.
-- **Notifications** come when it gets worse, once for each cause, unless that was gone for an hour. There are none about what was there when the app was opened, or about what may go away by itself, such as no network, before it has lasted too long. `alert.Issue.Waits` tells which those are.
+- **Notifications** come once for each new cause, also if something else has been wrong for long. A cause that was gone for an hour is new again. There are none about what was there when the app was opened, or about what may go away by itself, such as no network, before it has lasted too long. `alert.Issue.Waits` tells which those are.
+
+### Codes
+
+The texts from Go are in English. So that the window can have them in another language later, `headlineCode` and the `code` of each problem and note say in a word or two what the text does. They must never change their meaning. A language that lacks one shows the English text.
+
+| Code | Where |
+|---|---|
+| `last-backup`, `all-backed-up` | Headline of "ok" |
+| `backing-up`, `starting`, `soon`, `first-backup` | Headline of "working" |
+| `problems` | Headline, when there is more than one. With one, it has the code of that |
+| `unknown`, `none`, `unfinished` | Headline: the state is not known, nothing is set up, the setup is not finished |
+| `stopped`, `missing`, `does-not-start`, `older`, `window`, `not-installed` | Problem with how Rootcellar runs |
+| `settings`, `state`, `newer-version`, `refused` | Problem: a file of Rootcellar cannot be used |
+| The names in `kindNames` in `internal/restic/errors.go`, such as `auth-rejected` | Problem with a backup or the target |
+| `files`, `overdue`, `share`, `clock`, `mail`, `mail-password` | Other problems |
+| `forget-`, `prune-`, `check-` or `trial-`, followed by a name in `kindNames` or `overdue` | Problem with the upkeep |
+| `before-` followed by the code of a problem | Note: it was so before the backup that runs now |
+| `busy`, `job-unknown`, `started-offline`, `last-mail`, `no-mail`, `cleanup-paused` | Other notes |
+
+### Quit
+
+Each way to quit asks `quit.Gate`: the icon, the menu, the Dock, and the system when the person logs out. If Rootcellar is just being stopped and started again, the app waits for that, so that the backups are not left stopped. It waits 4 seconds without a word, then shows a text, and quits by itself when it is done or after a minute. On a Mac, a logout is then called off, and the person must log out again. Windows ends the app after about 5 seconds.
 
 ## What the window may do
 

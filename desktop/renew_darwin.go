@@ -59,6 +59,7 @@ func (s *shell) restartHidden(bundle string) bool {
 		s.quitting.Unlock()
 		return false
 	}
+	s.gate.Open() // as acting is held here
 	s.app.Quit()
 	return true
 }

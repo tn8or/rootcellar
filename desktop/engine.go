@@ -19,10 +19,6 @@ import (
 	"github.com/tn8or/rootcellar/internal/service"
 )
 
-// lookEvery is how often the tray icon looks at the backups by itself. While the window can
-// be seen, its page asks far more often, and the tray icon shows that too.
-const lookEvery = 30 * time.Second
-
 // newEngine returns what does the work, with the same parts as the command rootcellar.
 func newEngine() *cli.App {
 	return cli.NewApp(cli.Program{
@@ -43,6 +39,7 @@ func newEngine() *cli.App {
 
 func (s *shell) overview(ctx context.Context, _ struct{}) (cli.Overview, error) {
 	s.asked.Add(1)
+	began := time.Now() // what it says is not newer
 	o, err := s.engine.Overview(ctx)
 	if err != nil {
 		if ctx.Err() == nil { // or only the page went away
@@ -50,25 +47,25 @@ func (s *shell) overview(ctx context.Context, _ struct{}) (cli.Overview, error) 
 		}
 		return o, shown(err)
 	}
-	s.looked.Store(time.Now().UnixNano())
-	s.setStatus(status.Status{Level: status.Level(o.Level), Headline: o.Headline, Causes: o.Causes})
+	s.looker.Looked(began)
+	var causes []status.Cause
+	for _, c := range o.Causes {
+		causes = append(causes, status.Cause(c))
+	}
+	s.setStatus(status.Status{Level: status.Level(o.Level), Headline: o.Headline, Causes: causes})
 	return o, nil
 }
 
-// look keeps the tray icon right while nobody has the window open.
+// look keeps the tray icon right while nobody has the window open. While it can be seen, its
+// page asks far more often, and the tray icon shows that too.
 func (s *shell) look() {
-	for {
-		if time.Since(time.Unix(0, s.looked.Load())) >= lookEvery-time.Second {
-			if _, err := s.overview(context.Background(), struct{}{}); err != nil {
-				slog.Warn("the state of the backups is not known", "error", err)
-			}
-		}
-		time.Sleep(lookEvery)
+	if _, err := s.overview(context.Background(), struct{}{}); err != nil {
+		slog.Warn("the state of the backups is not known", "error", err)
 	}
 }
 
 // act does one thing at a time for the person. It is finished also if the page goes away, as
-// what was stopped must be started again.
+// what was stopped must be started again. The app does not end before that; see shell.gate.
 func (s *shell) act(ctx context.Context, do func(context.Context) error) (any, error) {
 	s.acting.Lock()
 	defer s.acting.Unlock()

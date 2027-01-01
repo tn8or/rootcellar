@@ -109,6 +109,11 @@ body {
   outline-offset: 2px;
 }
 
+/* It only scrolls, and has no button to mark. */
+main:focus-visible {
+  outline: none;
+}
+
 h1,
 h2,
 h3,
@@ -260,7 +265,7 @@ main {
   display: flex;
   flex-wrap: wrap;
   gap: 0.6rem;
-  align-self: center;
+  margin-top: 0.45rem;
 }
 
 button {
@@ -294,6 +299,12 @@ button.main:hover {
 
 button[aria-disabled="true"] {
   opacity: 0.6;
+}
+
+/* One in each row is too much to look at all the time. */
+.folder:not(:hover, :focus-within) .one {
+  border-color: transparent;
+  background: none;
 }
 
 .answer {
@@ -417,6 +428,10 @@ progress {
   max-width: 100%;
 }
 
+#lead .trouble {
+  margin-top: 0.5rem;
+}
+
 .trouble .title {
   overflow-wrap: anywhere;
 }
@@ -426,6 +441,11 @@ progress {
   max-width: 48rem;
   overflow-wrap: anywhere;
   white-space: pre-line;
+}
+
+.trouble .todo + .where,
+.trouble .where[hidden] + .since {
+  margin-top: 0.4rem;
 }
 
 .trouble details {

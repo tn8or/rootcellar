@@ -7,6 +7,7 @@ export const texts = {
   name: "Rootcellar",
   version: "Version {version}",
   versionUnknown: "Version unknown",
+  main: "How your backups are",
 
   level: {
     ok: "All is well",
@@ -34,7 +35,8 @@ export const texts = {
   left: "Time left: {time}",
   speed: "Reading {speed}",
 
-  problems: "What is wrong",
+  folderProblem: "Needs attention",
+  otherProblems: "Also wrong",
   since: "Since {time}",
   details: "Details",
   notes: "Good to know",
@@ -53,6 +55,7 @@ export const texts = {
   inTerminal: "Open {terminal} and type the command.",
   terminal: { darwin: "Terminal", windows: "PowerShell", other: "a terminal" },
 
+  looking: "Looking at your backups…",
   noAnswer: "The window gets no answer from Rootcellar",
   noAnswerDo: "If this does not change soon, quit Rootcellar from its icon {place}, and open it again. Backups that run in the background go on.",
   place: { darwin: "in the menu bar", windows: "on the taskbar", other: "in the panel" },

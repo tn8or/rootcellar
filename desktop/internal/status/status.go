@@ -6,6 +6,7 @@ package status
 
 import (
 	"maps"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf16"
@@ -22,19 +23,23 @@ const (
 	Stopped   Level = "stopped"   // there are no backups now
 )
 
-// badness orders the levels that say something.
-var badness = map[Level]int{OK: 0, Working: 0, Attention: 1, Stopped: 2}
+// levels are those that say something.
+var levels = []Level{OK, Working, Attention, Stopped}
 
 // Status is a level with one line about it. The zero value is not known.
 type Status struct {
 	Level    Level
 	Headline string
-	Causes   []string // a name for each thing that is wrong and does not go away by itself
+	Causes   []Cause // what is wrong and does not go away by itself
+}
+
+// Cause is one thing that is wrong. Name is the same for as long as it is.
+type Cause struct {
+	Name, Title string
 }
 
 func (s Status) known() bool {
-	_, ok := badness[s.Level]
-	return ok && s.Headline != ""
+	return slices.Contains(levels, s.Level) && s.Headline != ""
 }
 
 // Line is the first line of the menu of the tray icon.
@@ -68,36 +73,42 @@ const forgetAfter = time.Hour
 // Watch finds out when the person must be told.
 type Watch struct {
 	began bool
-	last  int                  // how bad it was, by badness
-	seen  map[string]time.Time // each cause that the person knows of, and when it was last there
+	// seen has each cause that the person knows of, and when it was first seen to be gone:
+	// zero while it is there, however long the computer sleeps in between.
+	seen map[string]time.Time
 }
 
-// Worse tells whether the person must be told about now, at the time at: when it has got
-// worse, and for a cause that was not there before. What is there at first is not news, as it
-// may have been so for long. Nor is what goes away by itself, such as no network on a
-// journey, which has no cause. Until it has lasted too long, that is, which has one.
-func (w *Watch) Worse(now Status, at time.Time) bool {
+// News returns what the person must be told about now, at the time at, or "": what is wrong
+// that was not there before, also if something else has been wrong for long. What is there at
+// first is not news, as it may have been so for long. Nor is what goes away by itself, such as
+// no network on a journey, which has no cause. Until it has lasted too long, that is, which
+// has one.
+func (w *Watch) News(now Status, at time.Time) string {
 	if !now.known() {
-		return false
-	}
-	bad := 0
-	if len(now.Causes) > 0 {
-		bad = badness[now.Level]
+		return ""
 	}
 	if w.seen == nil {
 		w.seen = map[string]time.Time{}
 	}
-	maps.DeleteFunc(w.seen, func(_ string, last time.Time) bool { return at.Sub(last) > forgetAfter })
-	isNew := false
-	for _, cause := range now.Causes {
-		if _, known := w.seen[cause]; !known {
-			isNew = true
+	maps.DeleteFunc(w.seen, func(_ string, gone time.Time) bool { return !gone.IsZero() && at.Sub(gone) > forgetAfter })
+	var news []string
+	for _, c := range now.Causes {
+		if _, known := w.seen[c.Name]; !known && w.began {
+			news = append(news, c.Title)
+		}
+		w.seen[c.Name] = time.Time{}
+	}
+	for name, gone := range w.seen {
+		if gone.IsZero() && !slices.ContainsFunc(now.Causes, func(c Cause) bool { return c.Name == name }) {
+			w.seen[name] = at
 		}
 	}
-	tell := w.began && bad > w.last && isNew
-	for _, cause := range now.Causes {
-		w.seen[cause] = at
+	w.began = true
+	switch len(news) {
+	case 0:
+		return ""
+	case 1:
+		return strings.Join(strings.Fields(news[0]), " ")
 	}
-	w.began, w.last = true, bad
-	return tell
+	return now.Line()
 }

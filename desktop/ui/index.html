@@ -19,7 +19,7 @@
       <symbol id="unknown" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9.3 9.4a2.8 2.8 0 1 1 4.3 2.4c-1 .6-1.6 1.1-1.6 2.2m0 3v.1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     </svg>
     <div id="announce" class="unseen" role="status"></div>
-    <main>
+    <main id="main" tabindex="-1">
       <div id="begin" class="empty" hidden>
         <img src="/icon.svg" alt="" width="96" height="96" draggable="false">
         <h1 id="begin-title"></h1>
@@ -33,6 +33,7 @@
             <p id="level"></p>
             <h1 id="headline"></h1>
             <p id="do" class="copy"></p>
+            <div id="lead"></div>
           </div>
           <div class="buttons">
             <button id="fix" class="main" type="button"></button>
@@ -45,19 +46,19 @@
         </div>
         <section id="folders" aria-labelledby="folders-title">
           <h2 id="folders-title"></h2>
-          <ul class="card"></ul>
+          <ul class="card" role="list"></ul>
         </section>
         <section id="problems" aria-labelledby="problems-title">
           <h2 id="problems-title"></h2>
-          <ul class="card"></ul>
+          <ul class="card" role="list"></ul>
         </section>
         <section id="notes" aria-labelledby="notes-title">
           <h2 id="notes-title"></h2>
-          <ul class="plain copy"></ul>
+          <ul class="plain copy" role="list"></ul>
         </section>
         <details id="left-out">
           <summary></summary>
-          <ul class="plain copy"></ul>
+          <ul class="plain copy" role="list"></ul>
         </details>
       </div>
       <footer id="version" class="quiet copy"></footer>

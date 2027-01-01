@@ -16,7 +16,9 @@ import (
 	"time"
 
 	"github.com/tn8or/rootcellar/internal/alert"
+	"github.com/tn8or/rootcellar/internal/atomicfile"
 	"github.com/tn8or/rootcellar/internal/config"
+	"github.com/tn8or/rootcellar/internal/datadir"
 	"github.com/tn8or/rootcellar/internal/engine"
 	"github.com/tn8or/rootcellar/internal/paths"
 	"github.com/tn8or/rootcellar/internal/progress"
@@ -27,19 +29,34 @@ import (
 
 // Overview is how the backups are, as status tells it. Its texts are for the person.
 type Overview struct {
-	Setup    string    `json:"setup"`    // "none", "unfinished", "done", "broken"
-	Level    string    `json:"level"`    // "ok", "working", "attention", "stopped", "unknown"
-	Headline string    `json:"headline"` // one line
-	Service  string    `json:"service"`  // "running", "starting", "stopped", "missing", "window", "unknown"
-	Folders  []Folder  `json:"folders"`
-	Problems []Problem `json:"problems"`
-	LeftOut  []string  `json:"leftOut"` // what is not backed up
-	Notes    []string  `json:"notes"`   // what is good to know, but not wrong
-	Command  string    `json:"command"` // what to type in a terminal in place of rootcellar
+	Setup    string `json:"setup"`    // "none", "unfinished", "done", "broken"
+	Level    string `json:"level"`    // "ok", "working", "attention", "stopped", "unknown"
+	Headline string `json:"headline"` // one line
+	// HeadlineCode says in a word or two what Headline does, so that the window can have it in
+	// another language. Problem and Note have one too. docs/desktop.md lists them.
+	HeadlineCode string    `json:"headlineCode"`
+	Service      string    `json:"service"` // "running", "starting", "stopped", "missing", "window", "unknown"
+	Folders      []Folder  `json:"folders"`
+	Problems     []Problem `json:"problems"`
+	LeftOut      []string  `json:"leftOut"` // what is not backed up
+	Notes        []Note    `json:"notes"`   // what is good to know, but not wrong
+	Command      string    `json:"command"` // what to type in a terminal in place of rootcellar
 
 	// Causes has a name for each thing that is wrong and does not go away by itself. It is
 	// the same for as long as that is wrong.
-	Causes []string `json:"-"`
+	Causes []Cause `json:"-"`
+}
+
+// Cause is one thing that is wrong.
+type Cause struct {
+	Name  string
+	Title string // of its problem
+}
+
+// Note is something that is good to know.
+type Note struct {
+	Code string `json:"code"`
+	Text string `json:"text"`
 }
 
 // Folder is one folder that is backed up.
@@ -65,6 +82,7 @@ type Progress struct {
 
 // Problem is something that is wrong now.
 type Problem struct {
+	Code    string `json:"code"`
 	Title   string `json:"title"`
 	Do      string `json:"do"`      // what the person can do
 	Since   string `json:"since"`   // or ""
@@ -101,12 +119,12 @@ type look struct {
 	out Overview
 
 	// What decide needs to know.
-	nothingRuns  bool     // no backups are made by itself
-	notKnown     bool     // something that matters could not be found out
-	busy         []string // what goes on, most important first
+	nothingRuns  bool   // no backups are made by itself
+	notKnown     bool   // something that matters could not be found out
+	busy         []Note // what goes on, most important first
 	oldest       time.Time
 	first        string // a folder that has no backup yet
-	serviceTitle string // what is wrong with how Rootcellar runs
+	serviceTitle Note   // what is wrong with how Rootcellar runs
 }
 
 // decide sets Level and Headline. Several things can be true at once, and this is their
@@ -120,26 +138,30 @@ type look struct {
 //  5. ok: the background job runs, and every folder has a backup that is new enough.
 func (l *look) decide() {
 	o := &l.out
+	set := func(level, code, headline string) { o.Level, o.HeadlineCode, o.Headline = level, code, headline }
 	switch {
 	case l.nothingRuns:
-		o.Level, o.Headline = "stopped", cmp.Or(l.serviceTitle, "No backups are made")
+		set("stopped", l.serviceTitle.Code, l.serviceTitle.Text)
 	case len(o.Problems) == 1:
-		o.Level, o.Headline = "attention", shortTitle(o.Problems[0])
+		set("attention", o.Problems[0].Code, shortTitle(o.Problems[0]))
 	case len(o.Problems) > 1:
-		o.Level, o.Headline = "attention", fmt.Sprintf("%d problems need attention", len(o.Problems))
+		set("attention", "problems", fmt.Sprintf("%d problems need attention", len(o.Problems)))
 	case l.notKnown:
-		o.Level, o.Headline = "unknown", "Rootcellar cannot tell how your backups are"
+		set("unknown", "unknown", "Rootcellar cannot tell how your backups are")
 	case len(l.busy) > 0:
-		o.Level, o.Headline = "working", l.busy[0]
+		set("working", l.busy[0].Code, l.busy[0].Text)
 	case l.first != "":
-		o.Level, o.Headline = "working", fmt.Sprintf(`"%s" waits for its first backup`, baseName(l.first))
-	case o.Setup == "done" && o.Service == "running" && len(o.Folders) > 0 && ago(l.oldest, l.now) != "":
-		o.Level, o.Headline = "ok", "Last backup "+ago(l.oldest, l.now)
-		if len(o.Folders) > 1 {
-			o.Headline = "All folders are backed up, the oldest backup " + ago(l.oldest, l.now)
+		set("working", "first-backup", fmt.Sprintf(`"%s" waits for its first backup`, baseName(l.first)))
+	case o.Setup == "done" && o.Service == "running" && !l.oldest.IsZero():
+		// It may have ended since l.now.
+		age := cmp.Or(ago(l.oldest, l.now), ago(l.now, l.now))
+		if len(o.Folders) == 1 {
+			set("ok", "last-backup", "Last backup "+age)
+		} else {
+			set("ok", "all-backed-up", "All folders are backed up, the oldest backup "+age)
 		}
 	default: // which should not be possible
-		o.Level, o.Headline = "unknown", "Rootcellar cannot tell how your backups are"
+		set("unknown", "unknown", "Rootcellar cannot tell how your backups are")
 	}
 }
 
@@ -163,19 +185,21 @@ func baseName(path string) string {
 func (l *look) wrong(p Problem, cause string) {
 	l.out.Problems = append(l.out.Problems, p)
 	if cause != "" {
-		l.out.Causes = append(l.out.Causes, cause)
+		l.out.Causes = append(l.out.Causes, Cause{cause, shortTitle(p)})
 	}
 }
 
 // service adds what is wrong with how Rootcellar runs.
-func (l *look) service(cause, title, do, fix string) {
-	l.serviceTitle = title
-	l.wrong(Problem{Title: title, Do: do, Service: true, Fix: fix}, cause)
+func (l *look) service(code, title, do, fix string) {
+	l.serviceTitle = Note{code, title}
+	l.wrong(Problem{Code: code, Title: title, Do: do, Service: true, Fix: fix}, code)
 }
+
+func (l *look) note(code, text string) { l.out.Notes = append(l.out.Notes, Note{code, text}) }
 
 func (l *look) look() {
 	// Lists, and not null, for the page.
-	l.out = Overview{Setup: "done", Service: "unknown", Folders: []Folder{}, Problems: []Problem{}, LeftOut: []string{}, Notes: []string{}, Command: l.commandName()}
+	l.out = Overview{Setup: "done", Service: "unknown", Folders: []Folder{}, Problems: []Problem{}, LeftOut: []string{}, Notes: []Note{}, Command: l.commandName()}
 	setup, err := l.load(l.c, l.now)
 	if errors.Is(err, errNotSetUp) {
 		l.notSetUp("none", "Rootcellar is not set up yet")
@@ -183,7 +207,7 @@ func (l *look) look() {
 	}
 	b := l.background(l.c)
 	if err != nil {
-		l.cannotRead(b, err, "The settings cannot be used", "The message tells what to correct.")
+		l.cannotRead(b, err, "settings", "The settings cannot be used", "The message tells what to correct.")
 		return
 	}
 	s := *setup.session
@@ -191,10 +215,10 @@ func (l *look) look() {
 	s.state, err = state.Load(l.c.dir.State())
 	switch {
 	case errors.Is(err, state.ErrNewer):
-		l.cannotRead(b, err, "Another version of Rootcellar was used here", "Install the newest version. Your backups are not affected.")
+		l.cannotRead(b, err, "newer-version", "Another version of Rootcellar was used here", "Install the newest version. Your backups are not affected.")
 		return
 	case err != nil:
-		l.cannotRead(b, err, "Rootcellar cannot read what it knows about your backups",
+		l.cannotRead(b, err, "state", "Rootcellar cannot read what it knows about your backups",
 			"Your backups are not affected. This command sets it right, and asks for your recovery code: "+l.command(l.c, "setup --join"))
 		return
 	case !s.state.RecoveryConfirmed:
@@ -207,17 +231,17 @@ func (l *look) look() {
 
 func (l *look) notSetUp(setup, headline string) {
 	l.out.Setup, l.out.Service = setup, "missing"
-	l.nothingRuns, l.serviceTitle = true, headline
-	l.out.Causes = []string{"setup " + setup}
+	l.nothingRuns, l.serviceTitle = true, Note{setup, headline}
+	l.out.Causes = []Cause{{"setup " + setup, headline}}
 }
 
 // cannotRead is for when the files do not tell how the backups are.
-func (l *look) cannotRead(b background, err error, title, do string) {
+func (l *look) cannotRead(b background, err error, code, title, do string) {
 	l.out.Setup = "broken"
 	refused := (*fs.PathError)(nil)
 	isRefused := errors.As(err, &refused) // which says nothing about the backups
 	if isRefused {
-		title, do = "Rootcellar cannot read its own files", "Check that you are logged in as the person who made the setup, and that the files can be read."
+		code, title, do = "refused", "Rootcellar cannot read its own files", "Check that you are logged in as the person who made the setup, and that the files can be read."
 	}
 	idle := map[phase]string{jobStarting: "starting", jobSoon: "starting", jobStopped: "stopped", jobMissing: "missing"}
 	switch {
@@ -234,8 +258,8 @@ func (l *look) cannotRead(b background, err error, title, do string) {
 		do += " No backups are made until this is solved."
 		l.nothingRuns = true
 	}
-	l.wrong(Problem{Title: title, Do: do, Details: alert.Indent(err.Error())}, "broken "+title)
-	l.serviceTitle = title
+	l.wrong(Problem{Code: code, Title: title, Do: do, Details: alert.Indent(err.Error())}, "broken "+code)
+	l.serviceTitle = Note{code, title}
 }
 
 // running tells how Rootcellar runs.
@@ -247,11 +271,10 @@ func (l *look) running(s *session, b background) {
 		job = b.idle()
 	}
 	// Another command that has the lock keeps the job waiting, which is no fault of it.
-	starting := now == jobStarting || now == runsHosted && b.holder.Config == ""
-	if !starting {
-		l.App.starting = time.Time{}
-	} else if l.App.starting.IsZero() || l.App.starting.After(l.now) {
-		l.App.starting = l.now
+	if now == jobStarting || now == runsHosted && b.holder.Config == "" {
+		l.App.starting.look(l.now)
+	} else {
+		l.App.starting = awake{}
 	}
 	switch job {
 	case runsHosted:
@@ -261,10 +284,14 @@ func (l *look) running(s *session, b background) {
 		}
 	case runsWaiting: // the reason is among the issues
 		o.Service = "running"
-		l.nothingRuns, l.serviceTitle = true, "Rootcellar cannot start the backups"
+		l.nothingRuns, l.serviceTitle = true, Note{restic.CannotStart.String(), "Rootcellar cannot start the backups"}
 	case runsOlder:
 		fix := ""
 		o.Service = "window"
+		if b.orphan() { // installing it again solves both
+			o.Service = "running"
+			break
+		}
 		if b.holder.Hosted {
 			o.Service, fix = "running", "restart"
 		}
@@ -279,7 +306,7 @@ func (l *look) running(s *session, b background) {
 		l.isStarting()
 	case jobSoon:
 		o.Service = "starting"
-		l.busy = append(l.busy, "Rootcellar starts in a few minutes")
+		l.busy = append(l.busy, Note{"soon", "Rootcellar starts in a few minutes"})
 	case jobStopped:
 		o.Service, l.nothingRuns = "stopped", true
 		l.service("stopped", "Backups are stopped", "Rootcellar does not run, so nothing is backed up by itself. Press Start.", "start")
@@ -287,18 +314,27 @@ func (l *look) running(s *session, b background) {
 		o.Service, l.notKnown = "unknown", true
 	default:
 		o.Service, l.nothingRuns = "missing", true
-		do := notInstalled + " " + l.installAdvice(l.c)
-		if b.other != "" {
-			do = fmt.Sprintf(otherSetup, b.other) + " To use this one instead, which ends the backups of the other one, run: " + l.command(l.c, "uninstall") + "\nAfter that: " + l.installAdvice(l.c)
-		}
-		l.service("missing", "Nothing is backed up by itself", do, "")
+		l.service("missing", "Nothing is backed up by itself", l.installThis(b), "")
+	}
+	if b.orphan() {
+		l.wrong(Problem{Code: "not-installed", Title: "Backups end when this computer restarts",
+			Do: "Rootcellar still runs, but nothing starts it the next time. " + l.installThis(b), Service: true}, "not-installed")
 	}
 	if b.unknown != nil {
-		o.Notes = append(o.Notes, "Rootcellar cannot tell whether it runs in the background: "+b.unknown.Error())
+		l.note("job-unknown", "Rootcellar cannot tell whether it runs in the background: "+b.unknown.Error())
 	}
 	if now == busy {
-		o.Notes = append(o.Notes, fmt.Sprintf(`Rootcellar is busy with another command ("%s").`, b.holder.Command))
+		l.note("busy", fmt.Sprintf(`Rootcellar is busy with another command ("%s").`, b.holder.Command))
 	}
+}
+
+// installThis says how this setup gets the job, which it does not have.
+func (l *look) installThis(b background) string {
+	if b.other == "" {
+		return notInstalled + " " + l.installAdvice(l.c)
+	}
+	return fmt.Sprintf(otherSetup, b.other) + " To use this one instead, which ends the backups of the other one, run: " +
+		l.command(l.c, "uninstall") + "\nAfter that: " + l.installAdvice(l.c)
 }
 
 // inWindow is for a copy that a person has started.
@@ -313,20 +349,40 @@ func (l *look) inWindow(b background) {
 // isStarting is for a job that the system has started. It is not trusted for long.
 func (l *look) isStarting() {
 	l.out.Service = "starting"
-	if l.now.Sub(l.App.starting) < startTimeout || l.App.starting.IsZero() {
-		l.busy = append(l.busy, "Rootcellar is starting")
+	if l.App.starting.time < startTimeout {
+		l.busy = append(l.busy, Note{"starting", "Rootcellar is starting"})
 		return
 	}
 	l.nothingRuns = true
-	l.service("does not start", "Rootcellar does not start", "No backups are made until this is solved. This file tells why: "+l.c.logOf(l.App.job.status), "")
+	l.service("does-not-start", "Rootcellar does not start", "No backups are made until this is solved. This file tells why: "+l.c.logOf(l.App.job.status), "")
 }
+
+// awake is for how long something has been so, without the time that the computer slept. No
+// clock leaves that out on all systems, so it counts from look to look.
+type awake struct {
+	time time.Duration
+	last time.Time
+}
+
+// lookedWithin is more than the time between two looks: the tray icon has the longest.
+const lookedWithin = 45 * time.Second
+
+func (a *awake) look(now time.Time) {
+	if d := now.Sub(a.last); d > 0 && d <= lookedWithin {
+		a.time += d
+	}
+	a.last = now
+}
+
+// clockLeeway is how far into the future a backup may be. It can end while Overview looks.
+const clockLeeway = time.Minute
 
 // backups tells about the folders, and what status shows with them.
 func (l *look) backups(s *session, setup *loadedSetup, b background) {
 	o := &l.out
 	issues := s.issues(b)
-	anyRuns := false
-	var working []string
+	anyRuns, future := false, ""
+	var working []Note
 	for _, f := range s.cfg.Folders {
 		st := s.state.Folders[f.Path]
 		folder := Folder{Path: f.Path, LastBackup: lastTime(st.LastSuccess, l.now), Unread: len(st.FailingFiles)}
@@ -338,7 +394,7 @@ func (l *look) backups(s *session, setup *loadedSetup, b background) {
 			if p := folder.Progress.Percent; p >= 0 {
 				text += fmt.Sprintf(", %d%%", p)
 			}
-			working = append(working, text)
+			working = append(working, Note{"backing-up", text})
 		} else if b.running {
 			folder.Next = nextTime(engine.NextBackup(f, st, l.now), l.now)
 		}
@@ -348,14 +404,20 @@ func (l *look) backups(s *session, setup *loadedSetup, b background) {
 				folder.Problem = sentence(i.Title)
 			}
 		}
-		if ago(st.LastSuccess, l.now) == "" || st.LastSuccess.IsZero() {
+		if st.LastSuccess.IsZero() {
 			l.first = cmp.Or(l.first, f.Path)
+		} else if st.LastSuccess.After(l.now.Add(clockLeeway)) {
+			future = cmp.Or(future, f.Path)
 		} else if l.oldest.IsZero() || st.LastSuccess.Before(l.oldest) {
 			l.oldest = st.LastSuccess
 		}
 		o.Folders = append(o.Folders, folder)
 	}
 	l.busy = append(working, l.busy...)
+	if future != "" { // which the next backup of it solves
+		l.wrong(Problem{Code: "clock", Title: "The clock of this computer seems to have been changed",
+			Do: fmt.Sprintf(`The last backup of "%s" has a time that has not come yet, so Rootcellar cannot tell how old it is. Check the date and the time of this computer. If they are right, press Back up now.`, baseName(future))}, "")
+	}
 
 	for _, i := range issues {
 		runs := anyRuns
@@ -363,27 +425,33 @@ func (l *look) backups(s *session, setup *loadedSetup, b background) {
 			runs = slices.ContainsFunc(o.Folders, func(f Folder) bool { return f.Path == i.Folder && f.Progress != nil })
 		}
 		if maybeSolved(i, runs) {
-			o.Notes = append(o.Notes, "Before the backup that runs now: "+i.Title+".")
+			l.note("before-"+i.Code, "Before the backup that runs now: "+i.Title+".")
 			continue
 		}
 		cause := i.Cause
 		if i.Waits {
 			cause = ""
 		}
-		l.wrong(Problem{Title: sentence(i.Title), Do: i.Todo, Since: i.Since.Local().Format(timeFormat), Folder: i.Folder, Details: i.Message}, cause)
+		l.wrong(Problem{Code: i.Code, Title: sentence(i.Title), Do: i.Todo, Since: i.Since.Local().Format(timeFormat), Folder: i.Folder, Details: i.Message}, cause)
 	}
-	if e, failed := s.mailError(); failed && e.NoneWaiting {
-		o.Notes = append(o.Notes, fmt.Sprintf("The last mail, on %s, could not be sent. No mail is waiting now, but the next one may fail too.", e.At.Local().Format(timeFormat)))
+	if s.lacksMailPassword(b) { // and so no mail that waits can be sent either
+		l.wrong(Problem{Code: "mail-password", Title: "No mail can be sent, so nobody is told when a backup fails",
+			Do: "Rootcellar runs without the password for the mail server. To store it again, run: " + l.command(l.c, "setup --mail-password")}, "mail-password")
+	} else if e, failed := s.mailError(); failed && e.NoneWaiting {
+		l.note("last-mail", fmt.Sprintf("The last mail, on %s, could not be sent. No mail is waiting now, but the next one may fail too.", e.At.Local().Format(timeFormat)))
 	} else if failed {
-		l.wrong(Problem{Title: "A mail could not be sent, so you may not have been told about a problem",
+		l.wrong(Problem{Code: "mail", Title: "A mail could not be sent, so you may not have been told about a problem",
 			Do:    fmt.Sprintf("Check the settings for mail in %s. While Rootcellar runs, it keeps trying.", l.c.dir.Config()),
 			Since: e.At.Local().Format(timeFormat), Details: alert.Indent(e.Text)}, "mail")
 	}
+	if note := s.startedOffline(b, issues); note != "" && !anyRuns {
+		l.note("started-offline", note)
+	}
 	if note := s.noMailSetUp(); note != "" {
-		o.Notes = append(o.Notes, note)
+		l.note("no-mail", note)
 	}
 	if s.state.CleanupPaused {
-		o.Notes = append(o.Notes, "Cleanup is paused, so no old backups are deleted.")
+		l.note("cleanup-paused", "Cleanup is paused, so no old backups are deleted.")
 	}
 	l.leftOut(s, setup)
 }
@@ -443,8 +511,8 @@ func nextTime(t, now time.Time) string {
 func sentence(s string) string { return strings.ToUpper(s[:1]) + s[1:] }
 
 // loadedSetup is the configuration as it was read. To check it looks at the folders and at
-// the target, which may be on a network that does not answer. So it is done once for each
-// configuration, and nobody waits long for it.
+// the target, which may be on a network that does not answer. So it is only done now and
+// then, and nobody waits long for it.
 type loadedSetup struct {
 	text []byte
 	home string
@@ -463,31 +531,33 @@ type loadedSetup struct {
 const (
 	checkPatience = time.Second
 	checkAgain    = 30 * time.Second // after an error, which may be solved without a change in the file
+	// checkGoodAgain is for what was right, as a link or a disk may lead to somewhere else now.
+	checkGoodAgain = 5 * time.Minute
 )
 
 // load returns the configuration. The error is errNotSetUp if there is none.
 func (a *App) load(c *call, now time.Time) (*loadedSetup, error) {
-	text, err := os.ReadFile(c.dir.Config())
+	text, err := atomicfile.Read(c.dir.Config())
 	if errors.Is(err, fs.ErrNotExist) {
-		a.setup = nil
+		a.setup, a.checking = nil, nil
 		return nil, errNotSetUp
 	} else if err != nil {
 		return nil, err
 	}
-	home, err := c.dir.Home()
+	home, err := a.homeOf(c.dir)
 	if err != nil {
 		return nil, err
 	}
-	known := a.setup
-	if known != nil && known.done() && known.err != nil && (now.Sub(known.at) >= checkAgain || now.Before(known.at)) {
-		known = nil
+	if a.setup == nil || a.setup.home != home || !bytes.Equal(a.setup.text, text) {
+		a.setup, a.checking = startCheck(c, text, home, now), nil
 	}
-	if known == nil || known.home != home || !bytes.Equal(known.text, text) {
-		known = &loadedSetup{text: text, home: home, at: now, checked: make(chan struct{})}
-		a.setup = known
-		own := *c
-		own.ctx = context.WithoutCancel(c.ctx)
-		go known.check(&own)
+	known := a.setup
+	if a.checking == nil && known.outdated(now) {
+		a.checking = startCheck(c, text, home, now)
+	}
+	if a.checking != nil && a.checking.done() { // until then, the last result counts
+		known = a.checking
+		a.setup, a.checking = known, nil
 	}
 	if !known.waited {
 		known.waited = true
@@ -500,6 +570,43 @@ func (a *App) load(c *call, now time.Time) (*loadedSetup, error) {
 		return known, known.err
 	}
 	return known.unchecked(c)
+}
+
+// homeOf is dir.Home. Where no file tells it, Windows needs long to find it out, and so what
+// it said is kept.
+func (a *App) homeOf(dir datadir.Dir) (string, error) {
+	if _, err := os.Lstat(dir.HomeFile()); !errors.Is(err, fs.ErrNotExist) {
+		a.home = ""
+		return dir.Home()
+	}
+	if a.home != "" {
+		return a.home, nil
+	}
+	home, err := dir.Home()
+	if err == nil {
+		a.home = home
+	}
+	return home, err
+}
+
+func startCheck(c *call, text []byte, home string, now time.Time) *loadedSetup {
+	l := &loadedSetup{text: text, home: home, at: now, checked: make(chan struct{})}
+	own := *c
+	own.ctx = context.WithoutCancel(c.ctx)
+	go l.check(&own)
+	return l
+}
+
+// outdated tells whether it is time to check the same again.
+func (l *loadedSetup) outdated(now time.Time) bool {
+	if !l.done() {
+		return false
+	}
+	limit := checkGoodAgain
+	if l.err != nil {
+		limit = checkAgain
+	}
+	return now.Sub(l.at) >= limit || now.Before(l.at)
 }
 
 func (l *loadedSetup) done() bool {

@@ -29,8 +29,10 @@ type App struct {
 
 	mu       sync.Mutex // for what Overview remembers
 	setup    *loadedSetup
+	checking *loadedSetup // the same again, until its result is known
+	home     string       // what Dir.Home said while no file tells it
 	job      askedJob
-	starting time.Time // since when the job has started, but does nothing yet
+	starting awake // since the job has started, but does nothing yet
 }
 
 // AppError is an error for the person.
@@ -144,7 +146,13 @@ func (a *App) BackUpNow(ctx context.Context, folder string) error {
 		}
 		folders = []config.Folder{f}
 	}
-	return c.requestBackups(folders)
+	if err := c.requestBackups(folders); err != nil {
+		return err
+	}
+	if waitsToStart(holder) {
+		return &AppError{"waits", "Rootcellar runs, but cannot start the backups yet.", "It makes this backup when that is solved."}
+	}
+	return nil
 }
 
 // restartAdvice is restart for someone who has the window.
@@ -213,7 +221,7 @@ const askJobEvery = 10 * time.Second
 func (a *App) forgetJob() {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.job, a.starting = askedJob{}, time.Time{}
+	a.job, a.starting = askedJob{}, awake{}
 }
 
 // background is how the job is, as it was told within askJobEvery.

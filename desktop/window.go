@@ -19,6 +19,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/services/dock"
 
 	"github.com/tn8or/rootcellar/desktop/internal/bridge"
+	"github.com/tn8or/rootcellar/desktop/internal/quit"
 	"github.com/tn8or/rootcellar/desktop/internal/status"
 	"github.com/tn8or/rootcellar/desktop/ui"
 	"github.com/tn8or/rootcellar/internal/cli"
@@ -58,7 +59,8 @@ type shell struct {
 	acting     sync.Mutex   // while it does something for the person
 	restarting atomic.Bool  // the background job
 	asked      atomic.Int64 // how often the page or the tray icon has asked how the backups are
-	looked     atomic.Int64 // when the backups were last looked at, in nanoseconds
+	looker     status.Looker
+	gate       quit.Gate // which each way to quit goes through
 }
 
 // newShell makes the app. With hidden, the window is not shown before the person asks for it.
@@ -72,6 +74,8 @@ func newShell(test *selfTest, hidden bool) *shell {
 		"start":     bridge.Call(s.start),
 		"restart":   bridge.Call(s.restart),
 	}))
+	s.looker = status.Looker{Look: s.look, Unknown: func() { s.setStatus(status.Status{}) }}
+	s.gate = quit.Gate{Work: &s.acting, Soon: quitSoon, Limit: quitLimit, Tell: func() { s.tell("Quit Rootcellar", waitText, func() {}) }, Quit: func() { s.app.Quit() }}
 	options := application.Options{
 		Name:        "Rootcellar",
 		Description: "Encrypted backups of your folders",
@@ -83,6 +87,7 @@ func newShell(test *selfTest, hidden bool) *shell {
 			Middleware: func(http.Handler) http.Handler { return s.page },
 		},
 		ErrorHandler: s.failed,
+		ShouldQuit:   s.gate.May, // also when it is the system that wants it
 		Mac:          application.MacOptions{ActivationPolicy: application.ActivationPolicyAccessory},
 		Windows: application.WindowsOptions{
 			WndClass:                      "Rootcellar",
@@ -134,7 +139,7 @@ func newShell(test *selfTest, hidden bool) *shell {
 		if !hidden {
 			time.AfterFunc(showAnyway, s.openFirst)
 		}
-		go s.look()
+		go s.looker.Run(context.Background(), time.Tick(status.Tick))
 		go s.renew()
 	})
 	s.makeTray()

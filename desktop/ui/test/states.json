@@ -3,6 +3,7 @@
   "setup": "done",
   "level": "ok",
   "headline": "All folders are backed up, the oldest backup 3 hours ago",
+  "headlineCode": "all-backed-up",
   "service": "running",
   "folders": [
    {
@@ -46,6 +47,7 @@
   "setup": "done",
   "level": "working",
   "headline": "Backing up \"Documents\", 25%",
+  "headlineCode": "backing-up",
   "service": "running",
   "folders": [
    {
@@ -81,7 +83,10 @@
    "In /Users/anna, the folder /Users/anna/Library/Application Support/Rootcellar, which holds the keys of Rootcellar."
   ],
   "notes": [
-   "Before the backup that runs now: the backup storage cannot be reached."
+   {
+    "code": "before-offline",
+    "text": "Before the backup that runs now: the backup storage cannot be reached."
+   }
   ],
   "command": "/Applications/Rootcellar.app/Contents/MacOS/rootcellar"
  },
@@ -89,6 +94,7 @@
   "setup": "done",
   "level": "working",
   "headline": "Backing up \"Documents\"",
+  "headlineCode": "backing-up",
   "service": "running",
   "folders": [
    {
@@ -121,6 +127,7 @@
   "setup": "done",
   "level": "attention",
   "headline": "3 problems need attention",
+  "headlineCode": "problems",
   "service": "running",
   "folders": [
    {
@@ -144,6 +151,7 @@
   ],
   "problems": [
    {
+    "code": "auth-rejected",
     "title": "The backup storage rejects the login",
     "do": "Check that the account on the server still exists and is open, and that this computer's SSH key is still on its list of allowed keys.",
     "since": "31 December 2026 at 09:10",
@@ -153,6 +161,7 @@
     "fix": ""
    },
    {
+    "code": "files",
     "title": "Some files in the folder \"/Users/anna/Documents\" cannot be read",
     "do": "Close the programs that use the files, and check that Rootcellar is allowed to read them. If you do not need them in the backup, exclude them in the configuration.",
     "since": "30 December 2026 at 18:00",
@@ -162,6 +171,7 @@
     "fix": ""
    },
    {
+    "code": "overdue",
     "title": "The folder \"/Users/anna/Pictures\" has not been backed up for too long",
     "do": "Leave this computer on, awake and online, with Rootcellar running, until it is done.",
     "since": "27 December 2026 at 09:10",
@@ -177,7 +187,112 @@
    "In /Users/anna, the folder /Users/anna/Library/Application Support/Rootcellar, which holds the keys of Rootcellar."
   ],
   "notes": [
-   "No mail is set up, so nobody will be told when a backup fails. For that, add alert.mail_to and alert.smtp_host to /Users/anna/Library/Application Support/Rootcellar/config.yaml."
+   {
+    "code": "no-mail",
+    "text": "No mail is set up, so nobody will be told when a backup fails. For that, add alert.mail_to and alert.smtp_host to /Users/anna/Library/Application Support/Rootcellar/config.yaml."
+   }
+  ],
+  "command": "/Applications/Rootcellar.app/Contents/MacOS/rootcellar"
+ },
+ "rejected": {
+  "setup": "done",
+  "level": "attention",
+  "headline": "The backup storage rejects the login",
+  "headlineCode": "auth-rejected",
+  "service": "running",
+  "folders": [
+   {
+    "path": "/Users/anna/Documents",
+    "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
+    "next": "today at 16:04",
+    "asked": false,
+    "progress": null,
+    "problem": "",
+    "unread": 0
+   },
+   {
+    "path": "/Users/anna/Pictures",
+    "lastBackup": "27 December 2026 at 09:10 (5 days ago)",
+    "next": "soon",
+    "asked": false,
+    "progress": null,
+    "problem": "",
+    "unread": 0
+   }
+  ],
+  "problems": [
+   {
+    "code": "auth-rejected",
+    "title": "The backup storage rejects the login",
+    "do": "Check that the account on the server still exists and is open, and that this computer's SSH key is still on its list of allowed keys.",
+    "since": "31 December 2026 at 09:10",
+    "folder": "",
+    "details": "  ssh: handshake failed: unable to authenticate",
+    "service": false,
+    "fix": ""
+   }
+  ],
+  "leftOut": [
+   "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, set cloud_files to true in the configuration. Then they are fetched, and take up space on this computer.",
+   "In all folders, what matches these rules: *.tmp, node_modules, .DS_Store",
+   "In /Users/anna, the folder /Users/anna/Library/Application Support/Rootcellar, which holds the keys of Rootcellar."
+  ],
+  "notes": [
+   {
+    "code": "no-mail",
+    "text": "No mail is set up, so nobody will be told when a backup fails. For that, add alert.mail_to and alert.smtp_host to /Users/anna/Library/Application Support/Rootcellar/config.yaml."
+   }
+  ],
+  "command": "/Applications/Rootcellar.app/Contents/MacOS/rootcellar"
+ },
+ "overdue": {
+  "setup": "done",
+  "level": "attention",
+  "headline": "The folder \"Pictures\" has not been backed up for too long",
+  "headlineCode": "overdue",
+  "service": "running",
+  "folders": [
+   {
+    "path": "/Users/anna/Documents",
+    "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
+    "next": "today at 16:04",
+    "asked": false,
+    "progress": null,
+    "problem": "",
+    "unread": 0
+   },
+   {
+    "path": "/Users/anna/Pictures",
+    "lastBackup": "27 December 2026 at 09:10 (5 days ago)",
+    "next": "soon",
+    "asked": false,
+    "progress": null,
+    "problem": "The folder \"/Users/anna/Pictures\" has not been backed up for too long",
+    "unread": 0
+   }
+  ],
+  "problems": [
+   {
+    "code": "overdue",
+    "title": "The folder \"/Users/anna/Pictures\" has not been backed up for too long",
+    "do": "Leave this computer on, awake and online, with Rootcellar running, until it is done.",
+    "since": "27 December 2026 at 09:10",
+    "folder": "/Users/anna/Pictures",
+    "details": "",
+    "service": false,
+    "fix": ""
+   }
+  ],
+  "leftOut": [
+   "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, set cloud_files to true in the configuration. Then they are fetched, and take up space on this computer.",
+   "In all folders, what matches these rules: *.tmp, node_modules, .DS_Store",
+   "In /Users/anna, the folder /Users/anna/Library/Application Support/Rootcellar, which holds the keys of Rootcellar."
+  ],
+  "notes": [
+   {
+    "code": "no-mail",
+    "text": "No mail is set up, so nobody will be told when a backup fails. For that, add alert.mail_to and alert.smtp_host to /Users/anna/Library/Application Support/Rootcellar/config.yaml."
+   }
   ],
   "command": "/Applications/Rootcellar.app/Contents/MacOS/rootcellar"
  },
@@ -185,6 +300,7 @@
   "setup": "done",
   "level": "stopped",
   "headline": "Backups are stopped",
+  "headlineCode": "stopped",
   "service": "stopped",
   "folders": [
    {
@@ -208,6 +324,7 @@
   ],
   "problems": [
    {
+    "code": "stopped",
     "title": "Backups are stopped",
     "do": "Rootcellar does not run, so nothing is backed up by itself. Press Start.",
     "since": "",
@@ -229,6 +346,7 @@
   "setup": "done",
   "level": "attention",
   "headline": "Your changes are not used yet",
+  "headlineCode": "older",
   "service": "running",
   "folders": [
    {
@@ -243,6 +361,7 @@
   ],
   "problems": [
    {
+    "code": "older",
     "title": "Your changes are not used yet",
     "do": "Rootcellar runs with older settings. Press Start again. Until then, the changes are not used.",
     "since": "",
@@ -260,10 +379,48 @@
   "notes": [],
   "command": "/Applications/Rootcellar.app/Contents/MacOS/rootcellar"
  },
+ "restart": {
+  "setup": "done",
+  "level": "attention",
+  "headline": "Backups end when this computer restarts",
+  "headlineCode": "not-installed",
+  "service": "running",
+  "folders": [
+   {
+    "path": "/Users/anna/Documents",
+    "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
+    "next": "today at 16:04",
+    "asked": false,
+    "progress": null,
+    "problem": "",
+    "unread": 0
+   }
+  ],
+  "problems": [
+   {
+    "code": "not-installed",
+    "title": "Backups end when this computer restarts",
+    "do": "Rootcellar still runs, but nothing starts it the next time. Rootcellar is not installed to run in the background. Open Terminal and run: /Applications/Rootcellar.app/Contents/MacOS/rootcellar install",
+    "since": "",
+    "folder": "",
+    "details": "",
+    "service": true,
+    "fix": ""
+   }
+  ],
+  "leftOut": [
+   "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, set cloud_files to true in the configuration. Then they are fetched, and take up space on this computer.",
+   "In all folders, what matches these rules: *.tmp, node_modules, .DS_Store",
+   "In /Users/anna, the folder /Users/anna/Library/Application Support/Rootcellar, which holds the keys of Rootcellar."
+  ],
+  "notes": [],
+  "command": "/Applications/Rootcellar.app/Contents/MacOS/rootcellar"
+ },
  "window": {
   "setup": "done",
   "level": "attention",
   "headline": "Backups end when a window is closed",
+  "headlineCode": "window",
   "service": "window",
   "folders": [
    {
@@ -278,6 +435,7 @@
   ],
   "problems": [
    {
+    "code": "window",
     "title": "Backups end when a window is closed",
     "do": "Somebody has started \"rootcellar run\" in a window, and backups are only made until that ends. To let it run in the background: Open Terminal and run: /Applications/Rootcellar.app/Contents/MacOS/rootcellar install",
     "since": "",
@@ -299,6 +457,7 @@
   "setup": "done",
   "level": "working",
   "headline": "Rootcellar is starting",
+  "headlineCode": "starting",
   "service": "starting",
   "folders": [
    {
@@ -324,6 +483,7 @@
   "setup": "done",
   "level": "unknown",
   "headline": "Rootcellar cannot tell how your backups are",
+  "headlineCode": "unknown",
   "service": "unknown",
   "folders": [
    {
@@ -343,7 +503,10 @@
    "In /Users/anna, the folder /Users/anna/Library/Application Support/Rootcellar, which holds the keys of Rootcellar."
   ],
   "notes": [
-   "Rootcellar cannot tell whether it runs in the background: no answer"
+   {
+    "code": "job-unknown",
+    "text": "Rootcellar cannot tell whether it runs in the background: no answer"
+   }
   ],
   "command": "/Applications/Rootcellar.app/Contents/MacOS/rootcellar"
  },
@@ -351,10 +514,12 @@
   "setup": "broken",
   "level": "stopped",
   "headline": "The settings cannot be used",
+  "headlineCode": "settings",
   "service": "stopped",
   "folders": [],
   "problems": [
    {
+    "code": "settings",
     "title": "The settings cannot be used",
     "do": "The message tells what to correct. No backups are made until this is solved.",
     "since": "",
@@ -372,6 +537,7 @@
   "setup": "none",
   "level": "stopped",
   "headline": "Rootcellar is not set up yet",
+  "headlineCode": "none",
   "service": "missing",
   "folders": [],
   "problems": [],
@@ -383,6 +549,7 @@
   "setup": "unfinished",
   "level": "stopped",
   "headline": "The setup is not finished",
+  "headlineCode": "unfinished",
   "service": "missing",
   "folders": [],
   "problems": [],
@@ -394,6 +561,7 @@
   "setup": "done",
   "level": "attention",
   "headline": "6 problems need attention",
+  "headlineCode": "problems",
   "service": "running",
   "folders": [
    {
@@ -453,6 +621,7 @@
   ],
   "problems": [
    {
+    "code": "source-missing",
     "title": "The folder \"/Users/anna/<img src=x onerror=\"document.title='ran'\">\" is missing",
     "do": "If it was moved, change its path. /Users/anna/<img src=x onerror=\"document.title='ran'\">",
     "since": "now",
@@ -462,6 +631,7 @@
     "fix": ""
    },
    {
+    "code": "source-missing",
     "title": "The folder \"/Users/anna/\"quotes\" & 'more' </li><script>document.title='ran'</script>\" is missing",
     "do": "If it was moved, change its path. /Users/anna/\"quotes\" & 'more' </li><script>document.title='ran'</script>",
     "since": "now",
@@ -471,6 +641,7 @@
     "fix": ""
    },
    {
+    "code": "source-missing",
     "title": "The folder \"/Users/anna/👩‍👩‍👧‍👦 family 🥕\" is missing",
     "do": "If it was moved, change its path. /Users/anna/👩‍👩‍👧‍👦 family 🥕",
     "since": "now",
@@ -480,6 +651,7 @@
     "fix": ""
    },
    {
+    "code": "source-missing",
     "title": "The folder \"/Users/anna/a-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-name/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" is missing",
     "do": "If it was moved, change its path. /Users/anna/a-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-name/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
     "since": "now",
@@ -489,6 +661,7 @@
     "fix": ""
    },
    {
+    "code": "source-missing",
     "title": "The folder \"/Users/anna/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep\" is missing",
     "do": "If it was moved, change its path. /Users/anna/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep",
     "since": "now",
@@ -498,6 +671,7 @@
     "fix": ""
    },
    {
+    "code": "source-missing",
     "title": "The folder \"/Users/anna/{time} $& ‮gnp.exe\" is missing",
     "do": "If it was moved, change its path. /Users/anna/{time} $& ‮gnp.exe",
     "since": "now",
@@ -516,12 +690,30 @@
    "/Users/anna/{time} $& ‮gnp.exe"
   ],
   "notes": [
-   "/Users/anna/<img src=x onerror=\"document.title='ran'\">",
-   "/Users/anna/\"quotes\" & 'more' </li><script>document.title='ran'</script>",
-   "/Users/anna/👩‍👩‍👧‍👦 family 🥕",
-   "/Users/anna/a-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-name/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
-   "/Users/anna/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep",
-   "/Users/anna/{time} $& ‮gnp.exe"
+   {
+    "code": "odd",
+    "text": "/Users/anna/<img src=x onerror=\"document.title='ran'\">"
+   },
+   {
+    "code": "odd",
+    "text": "/Users/anna/\"quotes\" & 'more' </li><script>document.title='ran'</script>"
+   },
+   {
+    "code": "odd",
+    "text": "/Users/anna/👩‍👩‍👧‍👦 family 🥕"
+   },
+   {
+    "code": "odd",
+    "text": "/Users/anna/a-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-name/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+   },
+   {
+    "code": "odd",
+    "text": "/Users/anna/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep"
+   },
+   {
+    "code": "odd",
+    "text": "/Users/anna/{time} $& ‮gnp.exe"
+   }
   ],
   "command": "/Applications/Rootcellar.app/Contents/MacOS/rootcellar"
  }

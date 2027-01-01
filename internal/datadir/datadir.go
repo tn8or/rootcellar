@@ -79,7 +79,7 @@ func (d Dir) Create() error {
 // saved one, as in a setup from before it was saved, it is that of Person, or of the current
 // user if that is not known.
 func (d Dir) Home() (string, error) {
-	b, err := os.ReadFile(d.HomeFile())
+	b, err := atomicfile.Read(d.HomeFile())
 	if errors.Is(err, fs.ErrNotExist) {
 		if p, err := d.Person(); err == nil {
 			return p.Home, nil
@@ -125,6 +125,11 @@ type HeldError struct {
 	// NoShare is from Lock.ReportNoShare: the copy cannot open a network share with a
 	// folder that it is to back up.
 	NoShare bool
+	// NoMail is from Lock.ReportMail: the copy has no password for the mail server, so it
+	// can tell nobody what goes wrong.
+	NoMail bool
+	// Since is when it took the lock; zero if it is too old to tell.
+	Since time.Time
 }
 
 func (e *HeldError) Error() string {
@@ -150,6 +155,8 @@ type Lock struct {
 	repository string
 	noAccess   bool
 	noShare    bool
+	noMail     bool
+	since      time.Time
 }
 
 // Dir returns the folder that the lock is in. On Windows, it is without links, and nobody
@@ -177,6 +184,7 @@ func (d Dir) Lock(command string) (*Lock, error) {
 
 // takeLock locks f, which openLock has returned.
 func takeLock(f *os.File, command string) (*Lock, error) {
+	l := &Lock{f: f, command: command}
 	var err error
 	// Holder has the lock for a moment, which must not stop anybody.
 	for range 10 {
@@ -186,8 +194,9 @@ func takeLock(f *os.File, command string) (*Lock, error) {
 		time.Sleep(50 * time.Millisecond)
 	}
 	if err == nil {
+		l.since = time.Now()
 		if err = f.Truncate(0); err == nil {
-			_, err = f.WriteAt([]byte(command), 0)
+			err = l.write()
 		}
 	} else if errors.Is(err, errLocked) {
 		held := readHolder(f)
@@ -197,7 +206,7 @@ func takeLock(f *os.File, command string) (*Lock, error) {
 		f.Close()
 		return nil, err
 	}
-	return &Lock{f: f, command: command}, nil
+	return l, nil
 }
 
 // openLock opens the file for the lock in the folder root, or makes it. On Windows, SYSTEM
@@ -248,6 +257,8 @@ const RepositoryOpened = "opened"
 const (
 	noFullAccess = "no-full-access"
 	noShare      = "no-share"
+	noMail       = "no-mail"
+	since        = "since " // followed by the time
 )
 
 // ReportNoShare is for HeldError.NoShare. It is told by the next ReportRepository.
@@ -261,17 +272,24 @@ func (l *Lock) ReportRepository(result string, refused bool) error {
 	return l.write()
 }
 
-// write replaces what others are told, one line for each.
+// ReportMail tells others whether this copy lacks the password for the mail server.
+func (l *Lock) ReportMail(missing bool) error {
+	l.noMail = missing
+	return l.write()
+}
+
+// write replaces what others are told, one line for each. An older program leaves out the
+// notes that it does not know.
 func (l *Lock) write() error {
-	text := l.command + "\n" + l.config
-	if l.repository != "" {
-		text += "\n" + l.repository
-		if l.noAccess {
-			text += "\n" + noFullAccess
-		}
-		if l.noShare {
-			text += "\n" + noShare
-		}
+	text := l.command + "\n" + l.config + "\n" + l.repository + "\n" + since + l.since.UTC().Format(time.RFC3339Nano)
+	if l.repository != "" && l.noAccess {
+		text += "\n" + noFullAccess
+	}
+	if l.repository != "" && l.noShare {
+		text += "\n" + noShare
+	}
+	if l.noMail {
+		text += "\n" + noMail
 	}
 	if _, err := l.f.WriteAt([]byte(text), 0); err != nil {
 		return err
@@ -297,13 +315,19 @@ func (d Dir) Holder() (holder HeldError, held bool) {
 }
 
 func readHolder(f *os.File) HeldError {
-	b := make([]byte, 200)
+	b := make([]byte, 400)
 	n, _ := f.ReadAt(b, 0) // io.EOF, as it is shorter
 	command, rest, _ := strings.Cut(string(b[:n]), "\n")
 	command, hosted := strings.CutSuffix(command, Hosted)
 	config, rest, _ := strings.Cut(rest, "\n")
 	repository, rest, _ := strings.Cut(rest, "\n")
 	notes := strings.Split(rest, "\n")
-	return HeldError{Command: command, Hosted: hosted, Config: config, Repository: repository,
-		NoFullAccess: slices.Contains(notes, noFullAccess), NoShare: slices.Contains(notes, noShare)}
+	h := HeldError{Command: command, Hosted: hosted, Config: config, Repository: repository,
+		NoFullAccess: slices.Contains(notes, noFullAccess), NoShare: slices.Contains(notes, noShare), NoMail: slices.Contains(notes, noMail)}
+	for _, note := range notes {
+		if text, ok := strings.CutPrefix(note, since); ok {
+			h.Since, _ = time.Parse(time.RFC3339Nano, text) // zero if it is damaged
+		}
+	}
+	return h
 }

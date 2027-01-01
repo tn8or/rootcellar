@@ -111,13 +111,17 @@ func TestOverviewLevel(t *testing.T) {
 		holder  string // the command that has the lock
 		old     bool   // its configuration
 		found   string
-		failing bool // the system does not tell about the job
+		failing bool          // the system does not tell about the job
+		age     time.Duration // of the lock; 0 for long
+		noShare bool
+		noMail  bool
 		state   func(*state.State)
 		prepare func(*machine)
 
 		setup, level, service string
 		headline              string // a part of it
 		causes                int
+		note                  string // a part of one
 	}{
 		"well": {job: on, holder: hosted, level: "ok", service: "running", headline: "Last backup 12 minutes ago"},
 		"well, and only the lock says that it runs": {holder: hosted, failing: true, level: "ok", service: "running"},
@@ -162,7 +166,10 @@ func TestOverviewLevel(t *testing.T) {
 		}, level: "attention", service: "running", causes: 1},
 		"a backup from the future": {job: on, holder: hosted, state: func(s *state.State) {
 			s.Folders = folders(s, state.FolderState{LastSuccess: now.Add(day), NoSuccessSince: now.Add(day)})
-		}, level: "working", service: "running"},
+		}, level: "attention", service: "running", headline: "clock of this computer seems to have been changed"},
+		"a backup that ended just now": {job: on, holder: hosted, state: func(s *state.State) {
+			s.Folders = folders(s, state.FolderState{LastSuccess: now.Add(20 * time.Second), NoSuccessSince: now.Add(20 * time.Second)})
+		}, level: "ok", service: "running", headline: "Last backup just now"},
 		"rejected": {job: on, holder: hosted, state: func(s *state.State) { s.Problems = rejected },
 			level: "attention", service: "running", headline: "The backup storage rejects the login", causes: 1},
 		"rejected, and tried again now": {job: on, holder: hosted, state: func(s *state.State) {
@@ -174,6 +181,43 @@ func TestOverviewLevel(t *testing.T) {
 		"two problems": {job: on, holder: hosted, state: func(s *state.State) {
 			s.Problems, s.Folders = rejected, folders(s, overdue)
 		}, level: "attention", service: "running", headline: "2 problems need attention", causes: 2},
+
+		// What the job found when it started, before it has tried a backup.
+		"found a closed door": {job: on, holder: hosted, found: restic.AuthRejected.String(), age: time.Minute,
+			level: "attention", service: "running", headline: "The backup storage rejects the login", causes: 1},
+		"found a wrong password": {job: on, holder: hosted, found: restic.WrongPassword.String(), age: time.Minute,
+			level: "attention", service: "running", headline: "This computer can no longer open the backups", causes: 1},
+		"found something unknown": {job: on, holder: hosted, found: restic.Unknown.String(), age: time.Minute,
+			level: "attention", service: "running", headline: "The backup fails"},
+		"found no network": {job: on, holder: hosted, found: restic.Offline.String(), age: time.Minute,
+			level: "ok", service: "running", note: "could not be reached when Rootcellar started"},
+		"found no share": {job: on, holder: hosted, noShare: true, age: time.Minute,
+			level: "attention", service: "running", headline: "A network share cannot be opened", causes: 1},
+		"found a closed door, and then got in": {job: on, holder: hosted, found: restic.AuthRejected.String(), noShare: true, age: time.Hour,
+			level: "ok", service: "running"},
+		"found a closed door, as the last backup did": {job: on, holder: hosted, found: restic.AuthRejected.String(), age: time.Minute,
+			state: func(s *state.State) { s.Problems = rejected }, level: "attention", service: "running", causes: 1},
+		"found a closed door, and tries": {job: on, holder: hosted, found: restic.AuthRejected.String(), age: 2 * time.Minute,
+			state: func(s *state.State) { s.Folders = folders(s, running) }, level: "working", service: "running"},
+
+		// A backup that the power cut off has neither succeeded nor failed.
+		"cut off": {job: on, holder: hosted, age: 30 * time.Second, state: func(s *state.State) { s.Folders = folders(s, running) },
+			level: "ok", service: "running"},
+		"cut off, and rejected": {job: on, holder: hosted, age: 30 * time.Second, state: func(s *state.State) {
+			s.Problems, s.Folders = rejected, folders(s, running)
+		}, level: "attention", service: "running", headline: "The backup storage rejects the login", causes: 1},
+
+		// The copy runs now, but nothing starts it the next time.
+		"runs, but not installed": {holder: hosted, level: "attention", service: "running", headline: "end when this computer restarts", causes: 1},
+		"runs, but another setup is installed": {job: service.Status{Installed: true, Running: true, DataDir: filepath.Join(t.TempDir(), "other")}, holder: hosted,
+			level: "attention", service: "running", headline: "end when this computer restarts", causes: 1},
+		"runs with older settings, but not installed": {holder: hosted, old: true, level: "attention", service: "running", headline: "end when this computer restarts", causes: 1},
+
+		"no password for mail": {job: on, holder: hosted, noMail: true, prepare: withMail,
+			level: "attention", service: "running", headline: "No mail can be sent", causes: 1},
+		"no password for mail, and one waits": {job: on, holder: hosted, noMail: true, prepare: withMail,
+			state: func(s *state.State) { s.MailError = state.MailError{At: ago(time.Hour), Text: "no password"} },
+			level: "attention", service: "running", headline: "No mail can be sent", causes: 1},
 
 		"not set up": {prepare: func(m *machine) { os.Remove(m.dir.Config()) },
 			setup: "none", level: "stopped", service: "missing", headline: "not set up yet", causes: 1},
@@ -208,13 +252,17 @@ func TestOverviewLevel(t *testing.T) {
 			m := newMachine(t)
 			m.save(tc.state)
 			m.job.status, m.job.found = tc.job, tc.found
+			m.job.age, m.job.noShare, m.job.noMail = tc.age, tc.noShare, tc.noMail
 			if tc.failing {
 				m.job.fails = map[string]error{"query": errors.New("no answer")}
+			}
+			if tc.noMail {
+				tc.prepare(m) // and the job knows that there is mail
 			}
 			if tc.holder != "" {
 				m.job.takeLock(tc.holder, !tc.old)
 			}
-			if tc.prepare != nil {
+			if tc.prepare != nil && !tc.noMail {
 				tc.prepare(m)
 			}
 			o := m.overview(m.app())
@@ -224,15 +272,26 @@ func TestOverviewLevel(t *testing.T) {
 				t.Errorf("want %q, %q and %d causes, got %q\n%s", want, tc.headline, tc.causes, o.Causes, text)
 			}
 			for _, p := range o.Problems {
-				if p.Title == "" || p.Do == "" {
-					t.Errorf("a problem without what to do: %+v", p)
+				if p.Title == "" || p.Do == "" || p.Code == "" {
+					t.Errorf("a problem without what to do, or a code: %+v", p)
 				}
+			}
+			if o.HeadlineCode == "" || slices.ContainsFunc(o.Notes, func(n Note) bool { return n.Code == "" || n.Text == "" }) {
+				t.Errorf("no code: %q, %+v", o.HeadlineCode, o.Notes)
+			}
+			if tc.note != "" && !slices.ContainsFunc(o.Notes, func(n Note) bool { return strings.Contains(n.Text, tc.note) }) {
+				t.Errorf("no note %q: %+v", tc.note, o.Notes)
 			}
 			if o.Level == "ok" && len(o.Problems) > 0 {
 				t.Errorf("ok with problems: %+v", o.Problems)
 			}
 		})
 	}
+}
+
+func withMail(m *machine) {
+	m.configure("target: '" + filepath.Join(filepath.Dir(m.folder), "backup") + "'\nfolders: [{path: '" + m.folder + "'}]\n" +
+		"alert: {mail_to: me@example.com, smtp_host: mail.example.com, smtp_user: me}\n")
 }
 
 func firstOf(a, b string) string {
@@ -272,7 +331,7 @@ func TestOverviewIsOnlyOKWhenAllIsWell(t *testing.T) {
 				}
 				o := m.overview(m.app())
 				what := jobName + ", " + holder + ", " + stateName
-				if want := holder == "run"+datadir.Hosted && stateName == "new"; (o.Level == "ok") != want {
+				if want := holder == "run"+datadir.Hosted && stateName == "new" && jobName != "none"; (o.Level == "ok") != want {
 					t.Errorf("%s: %s, %q", what, o.Level, o.Headline)
 				}
 				m.run(t.Context(), "status")
@@ -319,18 +378,85 @@ func TestOverviewOfAJobThatDoesNotStart(t *testing.T) {
 			t.Errorf("%s, %s: %s", o.Level, o.Service, o.Headline)
 		}
 	}
+	// pass lets the time go, while the window or the tray icon asks.
+	pass := func(d time.Duration) {
+		for ; d > 0; d -= 10 * time.Second {
+			m.overview(a)
+			now = now.Add(min(d, 10*time.Second))
+		}
+	}
 	check("working", "is starting")
-	now = now.Add(startTimeout - time.Second)
+	pass(startTimeout - time.Second)
 	check("working", "is starting")
-	now = now.Add(time.Second)
+	now = now.Add(8 * time.Hour) // the computer slept, and so did the job
+	check("working", "is starting")
+	now = now.Add(-8*time.Hour - 5*time.Minute) // the clock was set back
+	check("working", "is starting")
+	pass(time.Second)
 	check("stopped", "does not start")
 	// Another command keeps it waiting, which starts the time over.
 	m.job.takeLock("check", true)
 	check("working", "is starting")
 	m.job.release()
 	check("working", "is starting")
-	now = now.Add(startTimeout)
+	pass(startTimeout)
 	check("stopped", "does not start")
+}
+
+// status tells the same as the window about what the job found when it started.
+func TestStatusTellsWhatTheJobFound(t *testing.T) {
+	for name, tc := range map[string]struct {
+		found           string
+		noShare, noMail bool
+		age             time.Duration
+		want            string // "" for nothing
+	}{
+		"rejected":             {found: restic.AuthRejected.String(), age: time.Minute, want: "PROBLEM since ___: the backup storage rejects the login\n  What to do: Check that the account"},
+		"rejected, and solved": {found: restic.AuthRejected.String(), age: time.Hour},
+		"offline":              {found: restic.Offline.String(), age: time.Minute, want: "  The backup storage could not be reached when Rootcellar started. It keeps trying."},
+		"share":                {noShare: true, age: time.Minute, want: "PROBLEM since ___: a network share cannot be opened\n  What to do: "},
+		"opened":               {age: time.Minute},
+		"mail":                 {noMail: true, want: "Rootcellar runs without the password for the mail server"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := newMachine(t)
+			if tc.noMail {
+				withMail(m)
+				if err := m.program.Secrets("", false).Set(secrets.SMTPPassword, "secret"); err != nil { // that status finds
+					t.Fatal(err)
+				}
+			}
+			m.save(nil)
+			m.job.status = service.Status{Installed: true, Running: true}
+			m.job.found, m.job.noShare, m.job.noMail, m.job.age = tc.found, tc.noShare, tc.noMail, tc.age
+			m.job.takeLock("run"+datadir.Hosted, true)
+			holder, _ := m.dir.Holder()
+			m.want(0, "status", nil, strings.ReplaceAll(tc.want, "___", holder.Since.Local().Format(timeFormat)))
+			for _, text := range []string{"PROBLEM", "keeps trying", "runs without"} {
+				if tc.want == "" && strings.Contains(m.out.String(), text) {
+					t.Errorf("it says %q:\n%s", text, &m.out)
+				}
+			}
+		})
+	}
+}
+
+// What changes while the system is asked about the job must not give a mix of before and
+// after, such as a backup that runs with a lock from before it.
+func TestTheLockIsReadBeforeTheState(t *testing.T) {
+	m := newMachine(t)
+	m.save(nil)
+	m.job.status = service.Status{Installed: true, Running: true}
+	m.job.takeLock("run"+datadir.Hosted, true)
+	changed := time.Now().Add(-5 * time.Hour)
+	m.job.onQuery = func() {
+		m.setFolder(state.FolderState{LastSuccess: changed, LastAttempt: changed, NoSuccessSince: changed})
+	}
+	if o := m.overview(m.app()); !strings.Contains(o.Headline, "5 hours ago") {
+		t.Errorf("the window: %s", o.Headline)
+	}
+	m.save(nil)
+	m.want(0, "status", nil, "(5 hours ago)")
 }
 
 func TestOverviewTellsWhatStatusTells(t *testing.T) {
@@ -505,6 +631,74 @@ func TestOverviewDoesNotWaitForTheNetwork(t *testing.T) {
 	}
 }
 
+// While the settings are checked again, the last result counts, whichever it was.
+func TestOverviewKeepsTheResultWhileItChecksAgain(t *testing.T) {
+	m := newMachine(t)
+	m.save(nil)
+	m.job.status = service.Status{Installed: true, Running: true}
+	m.job.takeLock("run"+datadir.Hosted, true)
+	a := m.app()
+	now := time.Now()
+	a.now = func() time.Time { return now }
+	m.overview(a)
+	for _, tc := range []struct {
+		err   error
+		level string
+		age   time.Duration
+	}{{errors.New("they overlap"), "attention", checkAgain}, {nil, "ok", checkGoodAgain}} {
+		<-a.setup.checked
+		old := a.setup
+		old.err = tc.err
+		now = old.at.Add(tc.age - time.Second)
+		if o := m.overview(a); o.Level != tc.level || a.checking != nil {
+			t.Errorf("before: %s, checking: %v", o.Level, a.checking != nil)
+		}
+		next := *old
+		next.at, next.checked = now, make(chan struct{}) // which takes long
+		a.checking = &next
+		now = now.Add(2 * time.Second)
+		began := time.Now()
+		if o := m.overview(a); o.Level != tc.level || a.setup != old || time.Since(began) > checkPatience/2 {
+			t.Errorf("while it is checked: %s, after %v", o.Level, time.Since(began))
+		}
+		next.err = nil
+		close(next.checked)
+		if o := m.overview(a); o.Level != "ok" || a.setup != &next || a.checking != nil {
+			t.Errorf("after: %s", o.Level)
+		}
+		now = now.Add(tc.age)
+		if tc.err == nil {
+			now = now.Add(time.Second)
+			if m.overview(a); a.setup == &next && a.checking == nil {
+				t.Error("good settings are not checked again")
+			}
+		}
+	}
+}
+
+// Who made the setup takes Windows long to find out.
+func TestOverviewKeepsTheHome(t *testing.T) {
+	m := newMachine(t)
+	m.save(nil)
+	if err := os.Remove(m.dir.HomeFile()); err != nil {
+		t.Fatal(err)
+	}
+	a := m.app()
+	m.overview(a)
+	a.home = filepath.Join(filepath.Dir(m.folder), "kept")
+	m.overview(a)
+	if a.setup.home != a.home {
+		t.Errorf("it looked for the home folder again, and found %s", a.setup.home)
+	}
+	anna := filepath.Join(filepath.Dir(m.folder), "anna")
+	if err := m.dir.SetHome(anna); err != nil {
+		t.Fatal(err)
+	}
+	if m.overview(a); a.setup.home != anna {
+		t.Errorf("the saved one is %s, but it uses %s", anna, a.setup.home)
+	}
+}
+
 // Two at a time must not take each other for the running copy, whose name stays in the file
 // when it has ended.
 func TestOverviewAtTheSameTime(t *testing.T) {
@@ -559,6 +753,7 @@ func TestBackUpNow(t *testing.T) {
 	for name, tc := range map[string]struct {
 		holder, folder string
 		old            bool
+		found          string
 		want           string
 		asked          bool
 	}{
@@ -569,9 +764,11 @@ func TestBackUpNow(t *testing.T) {
 		"nothing runs":   {want: "not-running"},
 		"busy":           {holder: "check", want: "busy"},
 		"older settings": {holder: hosted, old: true, want: "older"},
+		"cannot start":   {holder: hosted, found: restic.CannotStart.String(), want: "waits", asked: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			m := newMachine(t)
+			m.job.found = tc.found
 			if tc.holder != "" {
 				m.job.takeLock(tc.holder, !tc.old)
 			}

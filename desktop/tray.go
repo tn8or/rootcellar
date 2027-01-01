@@ -47,8 +47,11 @@ func (s *shell) setStatus(now status.Status) {
 		s.told.level = now.Level
 		s.setTrayIcon(now.Level)
 	}
-	if !s.restarting.Load() && s.watch.Worse(now, time.Now()) {
-		go s.notes.send(now.Line())
+	if s.restarting.Load() {
+		return
+	}
+	if news := s.watch.News(now, time.Now()); news != "" {
+		go s.notes.send(news)
 	}
 }
 
@@ -62,7 +65,13 @@ func (s *shell) setTrayIcon(level status.Level) {
 	s.tray.SetDarkModeIcon(icon.Dark)
 }
 
-const quitText = "This closes the window and the icon. It does not stop backups that run in the background."
+const (
+	quitText = "This closes the window and the icon. It does not stop backups that run in the background."
+	waitText = "Rootcellar is being started again, so that your backups go on. This closes by itself when that is done, or after a minute."
+
+	quitSoon  = 4 * time.Second // Windows ends a program that takes 5 when the person logs out
+	quitLimit = time.Minute
+)
 
 // quit ends the app. The first time, it says what that means.
 func (s *shell) quit() {
