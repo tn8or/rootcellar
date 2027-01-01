@@ -1,0 +1,14 @@
+#!/bin/sh
+# Stops the background jobs, as they cannot run without the program. Their setups and the
+# backups are kept, and if the package is installed again, the jobs start at the next restart
+# or login.
+set -e
+
+if [ "$1" = remove ] && [ -d /run/systemd/system ]; then
+  systemctl stop rootcellar.service 2> /dev/null || true
+  for folder in /run/user/*; do
+    uid=${folder##*/}
+    [ -S "$folder/bus" ] || continue
+    systemctl --user --machine="$uid@" stop rootcellar.service 2> /dev/null || true
+  done
+fi
