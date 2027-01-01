@@ -48,6 +48,10 @@ func (c *call) allSnapshots(repo *restic.Repo) ([]restic.Snapshot, error) {
 }
 
 func (c *call) snapshots() error {
+	given, err := c.expandHome(c.args[0])
+	if err != nil {
+		return err
+	}
 	repo, done, err := c.openToRead()
 	defer done()
 	if err != nil {
@@ -59,7 +63,7 @@ func (c *call) snapshots() error {
 	}
 	found := slices.DeleteFunc(slices.Clone(all), func(s restic.Snapshot) bool {
 		return !slices.ContainsFunc(s.Paths, func(folder string) bool {
-			item, ok := itemIn(folder, c.args[0])
+			item, ok := itemIn(folder, given)
 			return ok && item == itemPath(folder)
 		})
 	})
@@ -120,7 +124,11 @@ func (c *call) restore() error {
 	if c.to == "" {
 		return usageError("--to is needed, with a new folder for what is restored")
 	}
-	target, err := filepath.Abs(config.ExpandHome(c.to, homeDir()))
+	target, err := c.localPath(c.to)
+	if err != nil {
+		return err
+	}
+	given, err := c.expandHome(c.args[1])
 	if err != nil {
 		return err
 	}
@@ -133,7 +141,7 @@ func (c *call) restore() error {
 	if err != nil {
 		return err
 	}
-	sources, err := findSources(all, c.args[0], c.args[1], time.Now())
+	sources, err := findSources(all, c.args[0], given, time.Now())
 	if several := (*severalComputers)(nil); errors.As(err, &several) {
 		return notedError{err, chooseSnapshot(several.newest, repo.Machine, c.args[1], target)}
 	} else if err != nil {
@@ -384,28 +392,40 @@ func itemPaths(given string) []string {
 	if strings.HasPrefix(given, "/") {
 		all = append(all, path.Clean(given))
 	}
-	local := localPath(given)
+	local := fullPath(given)
 	// The last name is kept if it is a link, as the backup has the link itself.
 	return append(all, itemPath(local), itemPath(filepath.Join(paths.Resolve(filepath.Dir(local)), filepath.Base(local))),
 		itemPath(paths.Resolve(local)))
 }
 
-// localPath returns the full path that the user means. Not every shell replaces ~.
-func localPath(given string) string {
-	home := homeDir()
-	if given == "~" {
-		return home
+// expandHome replaces a leading ~ in a path from the user, as not every shell does. It
+// means the same folder as in the configuration.
+func (c *call) expandHome(given string) (string, error) {
+	if !strings.HasPrefix(given, "~") {
+		return given, nil
 	}
-	local := config.ExpandHome(given, home)
-	if abs, err := filepath.Abs(local); err == nil {
-		return abs
+	home, err := c.dir.Home()
+	if err != nil || given == "~" {
+		return home, err
 	}
-	return local
+	return config.ExpandHome(given, home), nil
 }
 
-func homeDir() string {
-	home, _ := os.UserHomeDir()
-	return home
+// localPath returns the full path that the user means.
+func (c *call) localPath(given string) (string, error) {
+	local, err := c.expandHome(given)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Abs(local)
+}
+
+// fullPath is filepath.Abs, or the path as it is if that fails.
+func fullPath(path string) string {
+	if abs, err := filepath.Abs(path); err == nil {
+		return abs
+	}
+	return path
 }
 
 var drivePath = regexp.MustCompile(`^[A-Za-z]:[\\/]`)

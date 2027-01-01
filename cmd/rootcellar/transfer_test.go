@@ -225,6 +225,25 @@ func TestExportImport(t *testing.T) {
 	w.want(0, []string{"import", file}, "restore your files first", `rootcellar snapshots "`+bo+`" --data-dir `+shown(w.data))
 }
 
+// Another user, such as SYSTEM or an administrator, means the same folders with ~.
+func TestAnotherUserReadsTilde(t *testing.T) {
+	w := newPreparer(t)
+	w.setUp()
+	home := filepath.Dir(w.docs)
+	w.write(filepath.Join(w.docs, "letter"), "dear me")
+
+	system := filepath.Join(w.dir, "system")
+	t.Setenv("HOME", system)
+	t.Setenv("USERPROFILE", system)
+	w.want(0, words("setup"), "already set up")
+	w.want(0, words("backup ~/Documents"), w.docs+" was backed up")
+	w.want(0, words("snapshots ~/Documents"), "Snapshot")
+	w.want(0, words("restore latest ~/Documents/letter --to ~/restored"))
+	w.wantFile(filepath.Join(home, "restored", "letter"), "dear me")
+	w.want(0, words("export ~/file"), filepath.Join(home, "file"))
+	wantGone(t, system)
+}
+
 func TestExportRefuses(t *testing.T) {
 	w := newPreparer(t)
 	file := filepath.Join(w.dir, "file")
@@ -525,7 +544,7 @@ func TestImportOfOldFile(t *testing.T) {
 	}
 	for _, b := range []transfer.Bundle{otherKey, otherID} {
 		reject(w.seal(b))
-		for _, path := range []string{w.data.Config(), w.data.State(), filepath.Join(string(w.secrets), secrets.RepoKey)} {
+		for _, path := range []string{w.data.Config(), w.data.State(), w.data.HomeFile(), filepath.Join(string(w.secrets), secrets.RepoKey)} {
 			wantGone(t, path)
 		}
 		w.wantFile(filepath.Join(string(w.secrets), secrets.SMTPPassword), "my own")

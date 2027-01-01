@@ -558,6 +558,7 @@ func (p *pass) backup(ctx context.Context, f config.Folder) bool {
 		// days in the middle, the next backup is due at once.
 		s.LastSuccess, s.NoSuccessSince = started, s.LastAttempt
 		s.FailingFiles = failingFiles(s.FailingFiles, result.Unreadable, s.LastAttempt)
+		s.NoSnapshot, s.Shadowed = result.NoSnapshot, result.Shadowed
 		s.Failures = state.Failures{}
 		p.succeeded(job)
 		if p.State.PruneWaitFrom.IsZero() && p.State.LastPrune.IsZero() {
@@ -592,7 +593,7 @@ func sentNothing(kind restic.Kind) bool {
 func concernsAll(kind restic.Kind) bool {
 	switch kind {
 	case restic.Offline, restic.AuthRejected, restic.HostKeyChanged, restic.TargetFull,
-		restic.WrongPassword, restic.NoRepository, restic.LocalDiskFull, restic.TargetRefused:
+		restic.WrongPassword, restic.NoRepository, restic.LocalDiskFull, restic.TargetRefused, restic.CannotStart:
 		return true
 	}
 	return false
@@ -772,7 +773,7 @@ func (p *pass) failed(f *state.Failures, job string, err error) {
 	}
 	problem := ""
 	switch kind {
-	case restic.Offline, restic.AuthRejected, restic.HostKeyChanged, restic.TargetRefused:
+	case restic.Offline, restic.AuthRejected, restic.HostKeyChanged, restic.TargetRefused, restic.CannotStart:
 		problem = TargetProblem
 		p.State.TargetDown = true
 	case restic.TargetFull:

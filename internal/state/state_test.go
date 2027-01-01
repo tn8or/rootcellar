@@ -55,8 +55,8 @@ func TestSaveAndLoad(t *testing.T) {
 		PendingKey:        "id 2",
 		Folders: map[string]FolderState{"/data/My Folder": {
 			LastSuccess: at, LastAttempt: at.Add(time.Hour), NoSuccessSince: at.Add(time.Minute),
-			FailingFiles: map[string]time.Time{"/data/My Folder/æ": at},
-			Failures:     Failures{Count: 2, Offline: 1, Problems: []string{"folder:/data/My Folder"}, Newest: "target", Text: "refused", At: at.Add(time.Hour)},
+			FailingFiles: map[string]time.Time{"/data/My Folder/æ": at}, NoSnapshot: "no room", Shadowed: true,
+			Failures: Failures{Count: 2, Offline: 1, Problems: []string{"folder:/data/My Folder"}, Newest: "target", Text: "refused", At: at.Add(time.Hour)},
 		}},
 		LastForget: at, LastPrune: at.Add(1), LastTrial: at.Add(2), LastCheck: at.Add(4),
 		Prune:         Operation{LastAttempt: at, Failures: Failures{Count: 1, Problems: []string{"repository"}}},

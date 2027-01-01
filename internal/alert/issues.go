@@ -36,7 +36,7 @@ func (a *Alerter) Issues() []Issue {
 		}
 		p := a.State.Problems[key]
 		e := a.explain(key, p.Kind)
-		issues = append(issues, Issue{path, e.title, earliest(p.Since, now), e.todo, indent(p.Text),
+		issues = append(issues, Issue{path, e.title, earliest(p.Since, now), e.todo, Indent(p.Text),
 			path != "" || key == engine.TargetProblem || key == engine.LocalDiskProblem || key == engine.RepositoryProblem})
 	}
 	for _, f := range a.Folders {
@@ -56,17 +56,17 @@ func (a *Alerter) Issues() []Issue {
 		if more := len(files) - filesListed; more > 0 && !a.AllFiles {
 			files = append(files[:filesListed], fmt.Sprintf(`and %d more. "rootcellar status --files" lists them all`, more))
 		}
-		todo := filesTodo
-		if slices.ContainsFunc(names, ofPrograms) {
+		todo := a.filesTodo(f.Path)
+		if slices.ContainsFunc(names, func(name string) bool { return a.lockedByProgram(f.Path, name) }) {
 			todo += " Files in AppData belong to programs, which can keep them locked all the time. There is no mail about those."
 		}
-		issues = append(issues, Issue{f.Path, filesTitle(f.Path), since, todo, indent(strings.Join(files, "\n")), true})
+		issues = append(issues, Issue{f.Path, filesTitle(f.Path), since, todo, Indent(strings.Join(files, "\n")), true})
 	}
 	for _, u := range engine.UpkeepOf(a.State) {
 		// The engine has reported the others.
 		if f := u.State.Failures; f.Kind != "" && f.Newest == "" {
 			e := explain(overdueProblem+u.Name, f.Kind)
-			issues = append(issues, Issue{"", e.title, earliest(f.At, now), e.todo, indent(shorten(f.Text)), false})
+			issues = append(issues, Issue{"", e.title, earliest(f.At, now), e.todo, Indent(shorten(f.Text)), false})
 		}
 	}
 	for _, j := range a.jobs() {

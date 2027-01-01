@@ -117,13 +117,9 @@ type folder struct {
 }
 
 // Load reads the configuration file at path, and refuses a target that overlaps with
-// a folder.
-func Load(path string) (*Config, error) {
+// a folder. home is what ~ means, as for Parse.
+func Load(path, home string) (*Config, error) {
 	b, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
-	}
-	home, err := os.UserHomeDir()
 	if err != nil {
 		return nil, err
 	}

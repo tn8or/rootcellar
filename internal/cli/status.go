@@ -16,6 +16,8 @@ import (
 	"github.com/tn8or/rootcellar/internal/state"
 )
 
+const noShadowCopy = "Windows could not make a shadow copy, so files that were in use may be missing."
+
 const timeFormat = "2 January 2006 at 15:04"
 
 // cloudNote tells what happens to files that are only in the cloud, or is "" where
@@ -54,6 +56,7 @@ func (c *call) status() error {
 		job = service.Status{} // the rest can still be told
 	}
 	const stopped = `Rootcellar is installed, but stopped, so nothing is backed up by itself. Start it with "rootcellar start".`
+	const soon = `Rootcellar has not started yet. It starts by itself a few minutes after the computer does. To start it now, run "rootcellar start".`
 	const starting = "Rootcellar has started in the background, but does not back up yet. If this does not change within a minute, the log tells why:\n\n  %s"
 	switch {
 	case running && holder.Config != "" && holder.Config != s.version:
@@ -67,7 +70,9 @@ func (c *call) status() error {
 	case running:
 		c.say("Rootcellar is running.")
 	case !held && job.Running:
-		c.say(starting, c.dir.Log())
+		c.say(starting, c.jobLog())
+	case !held && job.Soon:
+		c.say(soon)
 	case !held && job.Installed:
 		c.say(stopped)
 	case !held && unknown != nil: // which is told below
@@ -76,7 +81,9 @@ func (c *call) status() error {
 	default:
 		c.say(`Rootcellar is busy with another command ("%s").`, holder.Command)
 		if job.Running {
-			c.say(starting, c.dir.Log())
+			c.say(starting, c.jobLog())
+		} else if job.Soon {
+			c.say(soon)
 		} else if job.Installed {
 			c.say(stopped)
 		}
@@ -91,6 +98,7 @@ func (c *call) status() error {
 	alerter := s.alerter()
 	alerter.AllFiles = c.files
 	alerter.MacJob = onMac && job.Installed
+	alerter.ReadsOpenFiles = alerter.ReadsOpenFiles || job.Installed // which has the rights
 	if unknown == nil && !job.Installed {
 		for _, problem := range jobProblems {
 			delete(s.state.Problems, problem) // which is not saved
@@ -121,6 +129,9 @@ func (c *call) status() error {
 			}
 		}
 		c.sayIssues(issues, f.Path, runs)
+		if st.NoSnapshot != "" {
+			c.say("  %s\n  Details:\n%s", noShadowCopy, alert.Indent(st.NoSnapshot))
+		}
 	}
 
 	if note := s.cloudNote(); note != "" {

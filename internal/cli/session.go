@@ -34,6 +34,7 @@ var errNoKey = errors.New(`this computer has no key to the backups. Run "rootcel
 type session struct {
 	*call
 	cfg     *config.Config
+	home    string // what ~ means in the configuration
 	state   *state.State
 	secrets secrets.Store
 	ssh     sshconf.Files
@@ -44,7 +45,13 @@ type session struct {
 
 // lock makes this copy of the program the only one that changes anything.
 func (c *call) lock(command string) (*datadir.Lock, error) {
-	lock, err := c.dir.Lock(command)
+	var lock *datadir.Lock
+	var err error
+	if c.folder != nil {
+		lock, err = c.approval.Lock(c.folder, command)
+	} else {
+		lock, err = c.dir.Lock(command)
+	}
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, errNotSetUp
 	}
@@ -63,23 +70,52 @@ func (c *call) lock(command string) (*datadir.Lock, error) {
 
 // loadConfig reads the configuration. The state is empty.
 func (c *call) loadConfig() (*session, error) {
-	cfg, err := config.Load(c.dir.Config())
+	home, err := c.dir.Home()
+	if err != nil {
+		return nil, err
+	}
+	cfg, err := config.Load(c.dir.Config(), home)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, errNotSetUp
 	} else if err != nil {
 		return nil, err
 	}
-	return c.newSession(cfg)
+	return c.newSession(cfg, home)
 }
 
-// newSession returns a session with cfg and an empty state.
-func (c *call) newSession(cfg *config.Config) (*session, error) {
+// tools is the folder for restic, its cache and the log of the connections.
+func (c *call) tools() datadir.Dir {
+	if c.ToolsDir != "" {
+		return datadir.Dir(c.ToolsDir)
+	}
+	return c.dir
+}
+
+// saveHome saves the home folder of the person who made the data folder, as the background
+// job and an administrator have another one. One that is saved is never changed.
+func (c *call) saveHome() error {
+	if _, err := os.Stat(c.dir.HomeFile()); !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	home, err := c.dir.Home()
+	if err != nil {
+		return err
+	}
+	return c.dir.SetHome(home)
+}
+
+// newSession returns a session with cfg, where ~ was home, and an empty state.
+func (c *call) newSession(cfg *config.Config, home string) (*session, error) {
 	version := cfg.Fingerprint()
 	if err := leaveOut(cfg, string(c.dir)); err != nil {
 		return nil, err
 	}
-	return &session{call: c, cfg: cfg, version: version, state: &state.State{},
-		secrets: c.Secrets(c.dir.Secrets(), c.dataDir != ""), ssh: sshconf.Files{Dir: c.dir.SSH(), Traffic: c.dir.Traffic()}}, nil
+	logs := ""
+	if c.ToolsDir != "" {
+		logs = c.tools().SSH()
+	}
+	return &session{call: c, cfg: cfg, home: home, version: version, state: &state.State{},
+		secrets: c.Secrets(c.dir.Secrets(), c.dataDir != ""), ssh: sshconf.Files{Dir: c.dir.SSH(), LogDir: logs, Traffic: c.dir.Traffic()}}, nil
 }
 
 // load reads the configuration and the state. A command that changes the state must
@@ -102,7 +138,7 @@ func (c *call) load() (*session, error) {
 			return nil, notedError{err, note}
 		}
 		// Joining makes what is needed of a new one.
-		aside := c.dir.State() + ".damaged"
+		aside := c.damagedState()
 		if err := os.Rename(c.dir.State(), aside); err != nil {
 			return nil, err
 		}
@@ -114,6 +150,9 @@ func (c *call) load() (*session, error) {
 	}
 	return s, nil
 }
+
+// damagedState is where a state file that cannot be read is moved.
+func (c *call) damagedState() string { return c.dir.State() + ".damaged" }
 
 // loadSetUp is load for what needs a finished setup.
 func (c *call) loadSetUp() (*session, error) {
@@ -151,6 +190,11 @@ func leaveOut(cfg *config.Config, own string) error {
 func (s *session) prepare() (err error) {
 	if s.cfg.Target.Host != "" {
 		t := s.cfg.Target
+		if s.ToolsDir != "" { // where all can read the other files, but not the log
+			if err := datadir.Dir(s.tools().SSH()).Create(); err != nil {
+				return err
+			}
+		}
 		if key, err := s.ssh.PinnedKey(t.Host, t.Port); err != nil {
 			return err
 		} else if key == nil {
@@ -167,17 +211,19 @@ func (s *session) prepare() (err error) {
 			return err
 		}
 	}
-	s.bin, err = s.Restic(s.ctx, s.dir.Restic())
+	s.bin, err = s.Restic(s.ctx, s.tools().Restic())
 	return err
 }
 
 // repo returns the repository, opened with a password.
 func (s *session) repo(password string) *restic.Repo {
-	r := &restic.Runner{Bin: s.bin, Repo: sshconf.RepoURL(s.cfg.Target), Password: password, CacheDir: s.dir.Cache(), Threads: s.cfg.Threads, Connections: s.cfg.Connections}
+	r := &restic.Runner{Bin: s.bin, Repo: sshconf.RepoURL(s.cfg.Target), Password: password, CacheDir: s.tools().Cache(), Threads: s.cfg.Threads, Connections: s.cfg.Connections}
 	if s.cfg.Target.Host != "" {
 		r.SFTPArgs, r.SSHLog = s.sftp, s.ssh.LogPath()
+	} else if s.ToolsDir != "" {
+		r.Check = s.targetIsSafe
 	}
-	return &restic.Repo{R: r, Machine: s.state.MachineID, CloudFiles: s.cfg.CloudFiles}
+	return &restic.Repo{R: r, Machine: s.state.MachineID, CloudFiles: s.cfg.CloudFiles, Snapshot: restic.CanSnapshot()}
 }
 
 // open returns the repository, opened with the key of this computer.
@@ -187,6 +233,15 @@ func (s *session) open() (*restic.Repo, error) {
 		return nil, errNoKey
 	} else if err != nil {
 		return nil, fmt.Errorf("the key to the backups: %w", err)
+	}
+	if s.cfg.Target.Host == "" && s.ToolsDir != "" {
+		// What is checked is also what restic gets, and not what is in the configuration.
+		if s.cfg.Target.Path, err = datadir.TargetPath(s.cfg.Target.Path); err != nil {
+			return nil, err
+		}
+		if err := s.targetIsSafe(s.ctx); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return nil, err
+		}
 	}
 	if err := s.prepare(); err != nil {
 		return nil, err
@@ -262,7 +317,7 @@ func hostName() string {
 }
 
 func (s *session) alerter() *alert.Alerter {
-	return &alert.Alerter{MacJob: onMac && s.Hosted, State: s.state, Cfg: s.cfg.Alert, Folders: s.cfg.Folders, Mail: s.mailer(), Now: time.Now, Host: hostName()}
+	return &alert.Alerter{MacJob: onMac && s.Hosted, ReadsOpenFiles: restic.CanSnapshot(), State: s.state, Cfg: s.cfg.Alert, Folders: s.cfg.Folders, Mail: s.mailer(), Now: time.Now, Host: hostName()}
 }
 
 // engine returns an engine that also sends the mails.
@@ -286,7 +341,7 @@ func (s *session) engine(repo *restic.Repo) *engine.Engine {
 		},
 	}
 	if s.Hosted { // a copy that a person has started has the access of the terminal
-		e.Access = func() (string, bool) { return access.Refused(s.cfg) }
+		e.Access = func() (string, bool) { return access.Refused(s.cfg, s.home) }
 	}
 	return e
 }

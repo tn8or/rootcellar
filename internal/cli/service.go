@@ -6,6 +6,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"io/fs"
 	"log"
 	"os"
 	"runtime"
@@ -16,7 +18,6 @@ import (
 	"github.com/tn8or/rootcellar/internal/access"
 	"github.com/tn8or/rootcellar/internal/datadir"
 	"github.com/tn8or/rootcellar/internal/engine"
-	"github.com/tn8or/rootcellar/internal/logfile"
 	"github.com/tn8or/rootcellar/internal/paths"
 	"github.com/tn8or/rootcellar/internal/restic"
 	"github.com/tn8or/rootcellar/internal/service"
@@ -32,7 +33,10 @@ const (
 
 const macOS = "darwin"
 
-var onMac = runtime.GOOS == macOS
+var (
+	onMac     = runtime.GOOS == macOS
+	onWindows = runtime.GOOS == "windows"
+)
 
 // afterRestart is when the background job starts by itself.
 var afterRestart = afterRestartOn(runtime.GOOS)
@@ -65,7 +69,7 @@ func (c *call) job() (job service.Status, other string, err error) {
 
 func (c *call) install() error {
 	if err := c.Service.Check(); err != nil {
-		return err
+		return c.asAdministrator(err, "install")
 	}
 	s, err := c.loadSetUp()
 	if err != nil {
@@ -77,18 +81,41 @@ func (c *call) install() error {
 	} else if other != "" {
 		return fmt.Errorf(`the background job on this computer backs up another setup, with the data folder %s. To use this one instead, run "rootcellar uninstall" first, which ends the backups of the other one`, other)
 	}
+	person, _ := c.dir.Person() // if it is not known, approve tells
+	if err := s.checkDrives(person.ID); err != nil {
+		return err
+	}
+	if t := s.cfg.Target; t.Host == "" {
+		// If it is not there now, the background job checks it when it is.
+		if err := c.checkSafety(t.Path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("%w. Nothing was changed", err)
+		}
+	}
+	planned := service.Job{DataDir: c.dataDir}
+	if onWindows {
+		if planned.Approved, err = c.dir.Approve(person.ID); err != nil {
+			return fmt.Errorf("%w. Nothing was changed", err)
+		}
+	}
 	c.say("These folders will be backed up:\n")
-	for _, f := range s.cfg.Folders {
-		c.say("  %s", f.Path)
+	for _, path := range folderPaths(s.cfg.Folders) {
+		c.say("  %s", path)
+	}
+	if err := s.approve(person.Name); err != nil {
+		return err
 	}
 	if job.Running {
 		if err := c.Service.Stop(c.ctx); err != nil {
 			return c.startAgain(true, err) // it may have stopped all the same
 		}
 	}
-	installed, err := c.replace()
+	installed, err := c.replace(planned)
 	if errors.Is(err, service.ErrNoApp) { // so there is nothing to start
-		return notedError{err, "No backups are made until this is solved. Run the install command of the downloaded app\nagain, or move the old app back."}
+		what := "app"
+		if onWindows {
+			what = "program"
+		}
+		return notedError{err, fmt.Sprintf("No backups are made until this is solved. Run the install command of the downloaded %s\nagain, or move the old %[1]s back.", what)}
 	} else if err != nil {
 		return c.startAgain(job.Running, err)
 	}
@@ -115,8 +142,20 @@ func (c *call) install() error {
 	if onMac {
 		about += fmt.Sprintf("The command rootcellar is only known in Terminal when you have pasted this line there\nonce, and opened a new window:\n\n  %s\n\n", aliasLine(installed.Program))
 	}
-	about += "See how it goes with\n\n  " + c.command("status")
+	status := c.command("status")
 	switch {
+	case onWindows && installed.NoPath != nil:
+		about += fmt.Sprintf("Windows does not know the command rootcellar, so write the whole path in PowerShell: %v.\n", installed.NoPath)
+		status = quotedProgram(installed.Program) + strings.TrimPrefix(status, "rootcellar")
+	case onWindows:
+		about += "The command rootcellar is known in windows that you open from now on, so open a new one.\n"
+	}
+	about += "See how it goes with\n\n  " + status
+	switch {
+	case opened(now) && now.NoShare:
+		c.say("\nRootcellar is installed and runs in the background, %s. %s", afterRestart, about)
+		c.sayLog()
+		return notedError{fmt.Errorf("Rootcellar cannot open a network share with folders to back up. The log %s tells which. Those folders are not backed up until this is solved", c.dir.Log()), shareAdvice}
 	case opened(now):
 		c.say("\nRootcellar now runs in the background, %s. %s", afterRestart, about)
 		return c.fullAccess(s.version, now)
@@ -124,9 +163,16 @@ func (c *call) install() error {
 		return c.ctx.Err()
 	case !runs:
 		return c.notStarted()
+	case now.Repository == "": // the first start on Windows downloads restic
+		c.say("\nRootcellar is installed and runs in the background, %s.\nIt is still starting, which can take some minutes the first time. %s", afterRestart, about)
+		return nil
 	}
 	c.say("\nRootcellar is installed and runs in the background, %s,\nbut has not opened the backups yet. It keeps trying. %s", afterRestart, about)
 	c.sayLog()
+	unreachable := now.Repository == restic.Offline.String() || now.Repository == restic.TargetRefused.String()
+	if t := s.cfg.Target; t.Host == "" && isShare(t.Path) && unreachable {
+		return notedError{fmt.Errorf("Rootcellar cannot open the network share for the backups, %s. No backups are made until this is solved. The log %s may tell why", t.Path, c.dir.Log()), shareAdvice}
+	}
 	if now.Repository == restic.Offline.String() { // the connection may be back later
 		return c.fullAccess(s.version, now)
 	}
@@ -134,25 +180,66 @@ func (c *call) install() error {
 }
 
 // replace installs the job while no copy runs, which the lock makes sure of.
-func (c *call) replace() (installed service.Installed, err error) {
+func (c *call) replace(job service.Job) (installed service.Installed, err error) {
 	lock, err := c.dir.Lock("install")
 	var held *datadir.HeldError
 	if errors.As(err, &held) {
-		return installed, inTheWay(held, "install")
+		return installed, c.inTheWay(held, "install")
 	} else if err != nil {
 		return installed, err
 	}
 	defer lock.Unlock()
-	return c.Service.Install(c.ctx, service.Job{DataDir: c.dataDir})
+	if err := c.saveHome(); err != nil {
+		return installed, err
+	}
+	return c.Service.Install(c.ctx, job)
+}
+
+// approve tells what the background job can do, and asks about the home folder if none is
+// saved, which replace then does. person made the setup, or is "" if that is not known.
+func (s *session) approve(person string) error {
+	if shares := s.shares(); len(shares) > 0 {
+		s.say("\nThese are on the network:\n")
+		for _, path := range shares {
+			s.say("  %s", path)
+		}
+		s.say("\nThe background job opens them as this computer, and not as you. Many servers and home\nstorage boxes refuse that.")
+	}
+	if onWindows {
+		who := "The person who made this setup"
+		if person != "" {
+			who += ", " + person + ","
+		}
+		s.say("\nOn Windows, the background job can read every file. %s\ncan have any file on this computer backed up, and can restore it, also files of other people.", who)
+		if person == "" {
+			s.say("\nIt is not known who that is, so only an administrator can start and stop the background job.")
+		}
+	}
+	if _, err := os.Stat(s.dir.HomeFile()); !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	s.say("\nThis setup does not say whose folders they are. In the configuration, ~ is read as\n\n  %s\n", s.home)
+	ok, err := s.person.yes(s.ctx, "Are these the right folders?")
+	if err == nil && ok {
+		return nil
+	}
+	if err == nil {
+		err = errors.New("nothing was changed")
+	} else if errors.Is(err, errNoAnswer) {
+		err = fmt.Errorf("%w. Nothing was changed", err)
+	} else {
+		return err
+	}
+	return notedError{err, fmt.Sprintf("If ~ should be another folder, write the full paths of the folders instead of ~ in\n\n  %s\n\nand run this again.", s.dir.Config())}
 }
 
 // inTheWay is the error when another copy keeps command from its work.
-func inTheWay(held *datadir.HeldError, command string) error {
+func (c *call) inTheWay(held *datadir.HeldError, command string) error {
 	todo := "Wait until it is done"
 	if held.Command == "run" {
 		todo = "It may be in another window. Stop it there"
 	}
-	return fmt.Errorf(`%w. %s, and run "rootcellar %s" again. Nothing was changed`, held, todo, command)
+	return notedError{fmt.Errorf("%w. %s. Nothing was changed", held, todo), "After that, run this again:\n\n  " + c.commandHere(command)}
 }
 
 // startAgain starts the job if install has stopped it, and returns err, which is why
@@ -174,7 +261,7 @@ func cannotStart(err error) error {
 // notStarted shows the log, and returns the error for a job that does not run in time.
 func (c *call) notStarted() error {
 	c.sayLog()
-	return fmt.Errorf("Rootcellar was installed, but did not start within %s. No backups are made until this is solved. The log %s may tell why", duration(startTimeout), c.dir.Log())
+	return fmt.Errorf("Rootcellar was installed, but did not start within %s. No backups are made until this is solved. The log %s may tell why", duration(startTimeout), c.jobLog())
 }
 
 // started waits until the job, which runs with this configuration, has told enough. It
@@ -278,9 +365,28 @@ it worked with
 	return nil
 }
 
+// jobLog returns the log of the job. On Windows, it has another one for when it does not use
+// the data folder, as that is not the one that was approved.
+func (c *call) jobLog() string {
+	usual := c.dir.Log()
+	job, _, err := c.job()
+	if err != nil || job.Folder == "" {
+		return usual
+	}
+	refused := datadir.Dir(job.Folder).Log()
+	then, err := os.Stat(refused)
+	if err != nil {
+		return usual
+	}
+	if last, err := os.Stat(usual); err == nil && last.ModTime().After(then.ModTime()) {
+		return usual
+	}
+	return refused
+}
+
 // sayLog shows the end of the log of the job.
 func (c *call) sayLog() {
-	b, err := os.ReadFile(c.dir.Log())
+	b, err := os.ReadFile(c.jobLog())
 	if err != nil {
 		c.say("\nThere is no log to show: %v", err)
 		return
@@ -293,7 +399,7 @@ func (c *call) sayLog() {
 func (c *call) uninstall() error {
 	job, other, err := c.job()
 	if err := c.Service.Uninstall(c.ctx); err != nil {
-		return err
+		return c.asAdministrator(err, "uninstall")
 	}
 	c.say("Rootcellar no longer runs in the background, so nothing is backed up by itself.")
 	if err == nil {
@@ -312,6 +418,12 @@ func (c *call) uninstall() error {
 		c.say("\nIts data folder is kept:\n\n  %s", c.dir)
 	}
 	c.say("\nThe backups are still at the target.")
+	if job.Folder != "" {
+		if _, err := os.Stat(job.Folder); err == nil {
+			c.say("\nThe program could not remove itself while it runs. Windows removes what is left of it\nwhen the computer is restarted:\n\n  %s", job.Folder)
+		}
+		c.say("\nTo restore files, use the program that you installed from, or download it again.")
+	}
 	if job.App != "" {
 		c.say("\nThe app is kept too, as it can still restore your files:\n\n  %s\n\nWhen you no longer need it, put it in the Trash.", job.App)
 	}
@@ -363,7 +475,7 @@ func (c *call) startJob() error {
 		dir = datadir.Dir(other)
 	}
 	if holder, held := dir.Holder(); held && holder.Command == "run" && !holder.Hosted {
-		return inTheWay(&holder, "start")
+		return c.inTheWay(&holder, "start")
 	}
 	if err := c.Service.Start(c.ctx); err != nil {
 		return err
@@ -399,14 +511,35 @@ func restart(running datadir.HeldError) string {
 	return "Stop it and restart it"
 }
 
+// asAdministrator adds to err how to run command as an administrator, if that is what it
+// needs. It is with the path of this program, as the other window opens in another folder.
+func (c *call) asAdministrator(err error, command string) error {
+	if !errors.Is(err, service.ErrNotAdministrator) {
+		return err
+	}
+	return notedError{err, "Search for PowerShell in the Start menu, choose \"Run as administrator\", and run this there:\n\n  " + c.commandHere(command)}
+}
+
+// commandHere is command with the path of this program.
+func (c *call) commandHere(rest string) string {
+	program, err := os.Executable()
+	if err != nil {
+		return c.command(rest)
+	}
+	return quotedProgram(program) + strings.TrimPrefix(c.command(rest), "rootcellar")
+}
+
 // startCommand returns the command that starts the backups after a setup. Where the program
 // can run in the background, that is with its path, as the shell does not know it yet.
 func (c *call) startCommand() string {
-	program, err := os.Executable()
-	if err != nil || c.Service.Check() != nil {
+	install := c.commandHere("install")
+	switch err := c.Service.Check(); {
+	case errors.Is(err, service.ErrNotAdministrator):
+		return install + "\n\nin a PowerShell window that you open with \"Run as administrator\"."
+	case err != nil:
 		return c.command("run")
 	}
-	return quoted(program) + strings.TrimPrefix(c.command("install"), "rootcellar")
+	return install
 }
 
 // aliasLine returns a line that makes program the command rootcellar in new windows of
@@ -415,10 +548,10 @@ func aliasLine(program string) string {
 	return "echo " + quoted("alias rootcellar="+quoted(quoted(program))) + " >> ~/.zshrc"
 }
 
-// hosted calls run with the log in place of the screen, which a copy that the system
+// hosted calls run with the log that open returns in place of the screen, which a copy that the system
 // has started does not have. That it ends with a problem is written there too.
-func (c *call) hosted(run func() error) error {
-	w, err := logfile.Open(c.dir.Log(), logSize)
+func (c *call) hosted(open func() (io.WriteCloser, error), run func() error) error {
+	w, err := open()
 	if err != nil {
 		fmt.Fprintf(c.Err, "rootcellar: the log cannot be written: %v\n", err)
 		return run()

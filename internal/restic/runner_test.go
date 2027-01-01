@@ -199,20 +199,44 @@ func cancelOnFirstLine(t *testing.T, r *Runner) (string, error, time.Duration) {
 
 func TestRunCancel(t *testing.T) {
 	// An interrupted restic exits by itself; a stubborn one is killed.
-	for mode, code := range map[string]int{"interrupt": 130, "stubborn": -1} {
+	killed := -1
+	if runtime.GOOS == "windows" {
+		killed = 1
+	}
+	for mode, code := range map[string]int{"interrupt": 130, "stubborn": killed} {
 		t.Run(mode, func(t *testing.T) {
 			r := fakeRunner(t, mode)
 			setWaitDelay(t, time.Second)
 			_, err, took := cancelOnFirstLine(t, r)
 			e := wantError(t, err, Interrupted)
-			// Windows cannot interrupt, so it kills both.
-			if runtime.GOOS != "windows" && e.ExitCode != code {
+			if e.ExitCode != code {
 				t.Errorf("exit code %d, want %d", e.ExitCode, code)
 			}
 			if took > 10*time.Second {
 				t.Errorf("took %v", took)
 			}
 		})
+	}
+}
+
+// On Windows, a program that has just started can miss an interrupt, so it is killed. A
+// little later, it must get one.
+func TestRunCancelWhileStarting(t *testing.T) {
+	for n := range 60 {
+		after, code := time.Duration(n+1)*time.Millisecond, 0
+		if n >= 40 {
+			after, code = 700*time.Millisecond+time.Duration(n)*time.Millisecond, 130
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), after)
+		start := time.Now()
+		err := fakeRunner(t, "interrupt").Run(ctx, nil)
+		cancel()
+		if e := wantError(t, err, Interrupted); code != 0 && e.ExitCode != code {
+			t.Errorf("stopped after %v: exit code %d, want %d", after, e.ExitCode, code)
+		}
+		if took := time.Since(start); took > 10*time.Second {
+			t.Fatalf("stopped after %v, it took %v", after, took)
+		}
 	}
 }
 

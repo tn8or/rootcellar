@@ -12,7 +12,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strings"
 	"time"
 
@@ -197,19 +196,21 @@ func removeLeftovers(folder string) {
 type mover struct {
 	exchange func(a, b string) error // swaps the two in one step; fails where that cannot be done
 	rename   func(from, to string) error
+	program  bool // it is a program and not an app, for texts
 }
 
 // strandedError says that the app that was there is now in old. It does not wrap err, as
 // nothing else may be tried before a person has seen it.
 type strandedError struct {
 	err       error
+	what      string
 	path, old string
 }
 
 func (e strandedError) Is(target error) bool { return target == ErrNoApp }
 
 func (e strandedError) Error() string {
-	return fmt.Sprintf("%v. The app that was there could not be put back. It is now\n\n  %s\n\nand belongs at\n\n  %s", e.err, e.old, e.path)
+	return fmt.Sprintf("%v. The %s that was there could not be put back. It is now\n\n  %s\n\nand belongs at\n\n  %s", e.err, e.what, e.old, e.path)
 }
 
 // replaceApp puts a copy of app in folder. If it fails, the one that was there stays, or
@@ -266,7 +267,11 @@ func (m mover) swap(from, path, old string) error {
 	}
 	if err := m.rename(from, path); err != nil {
 		if back := m.rename(old, path); back != nil {
-			return strandedError{errors.Join(err, back), path, old}
+			what := "app"
+			if m.program {
+				what = "program"
+			}
+			return strandedError{errors.Join(err, back), what, path, old}
 		}
 		return err
 	}
@@ -443,10 +448,7 @@ func (a launchAgent) Query() (Status, error) {
 	case !job.loaded:
 		return Status{}, nil
 	}
-	status := Status{Installed: true, Running: job.running}
-	if at := slices.Index(args, "--data-dir") + 1; at > 0 && at < len(args) {
-		status.DataDir = args[at]
-	}
+	status := Status{Installed: true, Running: job.running, DataDir: dataDirIn(args)}
 	if len(args) > 0 {
 		app, ok := strings.CutSuffix(filepath.ToSlash(args[0]), "/"+programInApp)
 		if app = filepath.FromSlash(app); ok && exists(app) {

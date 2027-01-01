@@ -24,6 +24,7 @@ import (
 	"github.com/tn8or/rootcellar/internal/alert"
 	"github.com/tn8or/rootcellar/internal/config"
 	"github.com/tn8or/rootcellar/internal/datadir"
+	"github.com/tn8or/rootcellar/internal/paths"
 	"github.com/tn8or/rootcellar/internal/restic"
 	"github.com/tn8or/rootcellar/internal/secrets"
 	"github.com/tn8or/rootcellar/internal/service"
@@ -38,11 +39,13 @@ type fakeManager struct {
 	status  service.Status
 	broken  bool
 	found   string           // what a started job says about the backups; "" for opened
+	noShare bool             // a started job says that it cannot open a share
 	silent  bool             // a started job tells nothing about the backups or its access
 	refused int              // how many of the next jobs say that macOS refuses them access
 	onNote  func(string)     // called for each thing that is done
 	before  string           // the version that Install replaces
 	other   string           // another copy of the app, which Install finds
+	noPath  error            // why the command rootcellar is not known
 	fails   map[string]error // by the name of the method, in lower case
 	did     []string
 	job     service.Job
@@ -68,7 +71,7 @@ func (m *fakeManager) Install(_ context.Context, j service.Job) (service.Install
 	m.job = j
 	err := m.note("install")
 	m.status.Installed = m.status.Installed || err == nil
-	return service.Installed{Program: "/opt/rootcellar/rootcellar", Version: "0.1.42", Before: m.before, Other: m.other}, err
+	return service.Installed{Program: "/opt/rootcellar/rootcellar", Version: "0.1.42", Before: m.before, Other: m.other, NoPath: m.noPath}, err
 }
 
 func (m *fakeManager) Uninstall(context.Context) error {
@@ -118,7 +121,11 @@ func (m *fakeManager) takeLock(command string, current bool) {
 	}
 	version := "older"
 	if current {
-		cfg, err := config.Load(m.dir.Config())
+		home, err := m.dir.Home()
+		if err != nil {
+			m.t.Fatal(err)
+		}
+		cfg, err := config.Load(m.dir.Config(), home)
 		if err != nil {
 			m.t.Fatal(err)
 		}
@@ -129,6 +136,9 @@ func (m *fakeManager) takeLock(command string, current bool) {
 		found = datadir.RepositoryOpened
 	}
 	err = lock.UseConfig(version)
+	if m.noShare {
+		lock.ReportNoShare()
+	}
 	if !m.silent {
 		err = errors.Join(err, lock.ReportRepository(found, m.refused > 0))
 	}
@@ -166,7 +176,8 @@ func newMachine(t *testing.T) *machine {
 		t.Fatal(err)
 	}
 	m.configure("target: '" + filepath.Join(root, "backup") + "'\nfolders: [{path: '" + m.folder + "'}]\n")
-	if err := (&state.State{MachineID: "m", RecoveryConfirmed: true}).Save(m.dir.State()); err != nil {
+	home, err := os.UserHomeDir()
+	if err := errors.Join(err, m.dir.SetHome(home), (&state.State{MachineID: "m", RecoveryConfirmed: true}).Save(m.dir.State())); err != nil {
 		t.Fatal(err)
 	}
 	store := secrets.InFolder(filepath.Join(root, "secrets"))
@@ -185,6 +196,7 @@ func newMachine(t *testing.T) *machine {
 			return passed
 		},
 		openAccessSettings: func(context.Context) error { m.settings++; return nil },
+		checkTarget:        func(string) error { return nil }, // or Windows refuses the folder of a test
 	}
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
 	return m
@@ -233,8 +245,16 @@ func TestInstall(t *testing.T) {
 	m.want(0, "install", []string{"check", "install while install has the lock", "start"},
 		"  "+m.folder+"\n", "Rootcellar now runs in the background, "+afterRestart+".",
 		"/opt/rootcellar/rootcellar", "rootcellar status --data-dir ")
-	if m.job.job != (service.Job{DataDir: string(m.dir)}) {
-		t.Errorf("installed %+v", m.job.job)
+	want := service.Job{DataDir: string(m.dir)}
+	if onWindows {
+		person, err := m.dir.Person()
+		if err != nil || person.ID == "" {
+			t.Errorf("made by %+v, %v", person, err)
+		}
+		want.Approved = datadir.Approval{Folder: paths.Resolve(string(m.dir)), Person: person.ID}
+	}
+	if m.job.job != want {
+		t.Errorf("installed %+v, want %+v", m.job.job, want)
 	}
 	if m.waited != 0 {
 		t.Errorf("waited %v for a job that runs", m.waited)
@@ -321,7 +341,11 @@ func TestInstallWaitsForTheJob(t *testing.T) {
 	var lock *datadir.Lock
 	polls := 0
 	m.program.after = func(d time.Duration) <-chan time.Time {
-		cfg, err := config.Load(m.dir.Config())
+		home, err := m.dir.Home()
+		if err != nil {
+			m.t.Fatal(err)
+		}
+		cfg, err := config.Load(m.dir.Config(), home)
 		polls++
 		switch polls {
 		case 3:
@@ -371,6 +395,32 @@ func TestInstallOfAJobThatCannotOpenTheBackups(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The first start on Windows downloads restic, which can take longer than install waits.
+func TestInstallOfAJobThatIsStillStarting(t *testing.T) {
+	m := newMachine(t)
+	m.job.silent = true
+	m.want(0, "install", installedAnew, "is installed", "still starting", "\n  rootcellar status")
+	if said := m.out.String() + m.errOut.String(); strings.Contains(said, "cannot open") || strings.Contains(said, "keeps trying") {
+		t.Errorf("said:\n%s", said)
+	}
+}
+
+// c is a call for the setup of the machine.
+func (m *machine) c() *call {
+	return &call{Program: m.program, options: options{dataDir: string(m.dir)}, dir: m.dir}
+}
+
+func TestStatusBeforeTheDelayedStart(t *testing.T) {
+	m := newMachine(t)
+	m.job.status = service.Status{Installed: true, Soon: true}
+	m.want(0, "status", nil, "starts by itself a few minutes after the computer", `"rootcellar start"`)
+	if strings.Contains(m.out.String(), "stopped") {
+		t.Errorf("said:\n%s", &m.out)
+	}
+	m.job.takeLock("check", true)
+	m.want(0, "status", nil, "busy with another command", "starts by itself")
 }
 
 func TestInstallWaitIsCancelled(t *testing.T) {
@@ -520,11 +570,8 @@ func TestUninstallWhenTheJobCannotBeRead(t *testing.T) {
 }
 
 func TestNotSupported(t *testing.T) {
-	if runtime.GOOS == "darwin" {
-		t.Skip("macOS is supported, and this would change the job of the person who runs it")
-	}
 	m := newMachine(t)
-	m.program.Service = service.New()
+	m.program.Service = service.None{}
 	for _, command := range []string{"install", "uninstall"} {
 		m.want(1, command, nil, "not available on this system yet")
 	}
@@ -878,7 +925,9 @@ func TestRunTellsAboutTheAccess(t *testing.T) {
 	}
 	m := newMachine(t)
 	home, was := filepath.Dir(m.folder), access.Probes
-	t.Setenv("HOME", home)
+	if err := m.dir.SetHome(home); err != nil {
+		t.Fatal(err)
+	}
 	access.Probes = []string{"docs/Mail"}
 	t.Cleanup(func() { access.Probes = was })
 	mail := filepath.Join(m.folder, "Mail")
@@ -1123,7 +1172,7 @@ func TestStartRefusesAWindow(t *testing.T) {
 	m.job.takeLock("run", true)
 	for _, running := range []bool{false, true} { // launchd may be about to try again
 		m.job.status = service.Status{Installed: true, Running: running}
-		m.want(1, "start", nil, "It may be in another window. Stop it there, and run \"rootcellar start\" again. Nothing was changed")
+		m.want(1, "start", nil, "It may be in another window. Stop it there. Nothing was changed", "\n  "+m.c().commandHere("start")+"\n")
 	}
 	m.job.release()
 	m.want(0, "start", []string{"start"}, "started")
@@ -1188,8 +1237,12 @@ func TestInstallLeavesNoApp(t *testing.T) {
 	m := newMachine(t)
 	m.job.status = service.Status{Installed: true, Running: true}
 	m.job.fails = map[string]error{"install": fmt.Errorf("the old app is in the way: %w", service.ErrNoApp)}
-	m.want(1, "install", []string{"check", "stop", "install while install has the lock"},
-		"the old app is in the way", "No backups are made until this is solved")
+	for on, what := range map[bool]string{true: "downloaded program", false: "downloaded app"} {
+		setOnWindows(t, on)
+		m.job.status.Running = true
+		m.want(1, "install", []string{"check", "stop", "install while install has the lock"},
+			"the old app is in the way", "No backups are made until this is solved", what)
+	}
 }
 
 func TestStartCommand(t *testing.T) {
@@ -1199,12 +1252,16 @@ func TestStartCommand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := c.startCommand(), quoted(program)+" install --data-dir /data"; got != want {
+	if got, want := c.startCommand(), quotedProgram(program)+" install --data-dir /data"; got != want {
 		t.Errorf("in the app: %s, want %s", got, want)
 	}
 	m.job.fails = map[string]error{"check": errors.New("not in the app")}
 	if got, want := c.startCommand(), "rootcellar run --data-dir /data"; got != want {
 		t.Errorf("elsewhere: %s, want %s", got, want)
+	}
+	m.job.fails["check"] = fmt.Errorf("%w. Open another window", service.ErrNotAdministrator)
+	if got, want := c.startCommand(), quotedProgram(program)+" install --data-dir /data\n\n"; !strings.HasPrefix(got, want) || !strings.Contains(got, "Run as administrator") {
+		t.Errorf("without the rights: %s", got)
 	}
 }
 

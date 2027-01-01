@@ -3,10 +3,7 @@
 package main
 
 import (
-	"bufio"
 	"context"
-	"io"
-	"math/rand/v2"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -312,19 +309,5 @@ func TestServiceInstallAgain(t *testing.T) {
 	}
 	if i.wantRunning() == old {
 		t.Error("the job was not started again")
-	}
-}
-
-// writeRandom makes a file that restic can neither compress nor find again.
-func (i *installation) writeRandom(path string, bytes int64) {
-	i.t.Helper()
-	f, err := os.Create(path)
-	if err != nil {
-		i.t.Fatal(err)
-	}
-	defer f.Close()
-	random := rand.NewChaCha8([32]byte([]byte(i.data)[:32]))
-	if _, err := io.Copy(bufio.NewWriterSize(f, 1<<20), io.LimitReader(random, bytes)); err != nil {
-		i.t.Fatal(err)
 	}
 }

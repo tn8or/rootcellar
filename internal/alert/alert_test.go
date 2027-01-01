@@ -133,6 +133,16 @@ func (b *bench) failingFiles(folder string, since map[string]time.Time) *bench {
 	return b
 }
 
+// shadowed makes the newest backup one that read from a shadow copy.
+func (b *bench) shadowed(folder string) {
+	f := b.State.Folders[folder]
+	f.Shadowed = true
+	if b.State.Folders == nil {
+		b.State.Folders = map[string]state.FolderState{}
+	}
+	b.State.Folders[folder] = f
+}
+
 // want flushes and compares the subjects, without what they all begin with.
 func (b *bench) want(subjects ...string) *bench {
 	b.t.Helper()
@@ -696,6 +706,41 @@ func TestNoMailAboutFilesOfPrograms(t *testing.T) {
 		t.Errorf("mail:\n%s", body)
 	}
 	b.failingFiles(folderA, map[string]time.Time{cookies: start}).want(solved + aFiles)
+}
+
+// With shadow copies, a file that is only locked is backed up, so one that cannot be read
+// has another problem.
+func TestMailAboutFilesOfProgramsWithShadowCopies(t *testing.T) {
+	b := newBench(t)
+	b.ReadsOpenFiles = true
+	b.shadowed(folderA)
+	cookies := `C:\Users\anna\AppData\Local\App\Cookies`
+	b.failingFiles(folderA, map[string]time.Time{cookies: start}).at(3*day - 1).want()
+	b.at(3 * day).want(aFiles)
+	b.wantText("is allowed to read the files", cookies)
+	if strings.Contains(b.mails[0].body, "Close the programs") {
+		t.Errorf("no program keeps it from us, but the mail says:\n%s", b.mails[0].body)
+	}
+	if issues := b.Issues(); len(issues) != 1 || !strings.Contains(issues[0].Message, cookies) || strings.Contains(issues[0].Todo, "no mail") || strings.Contains(issues[0].Todo, "Close the programs") {
+		t.Errorf("issues %+v", issues)
+	}
+}
+
+// Rootcellar can make shadow copies, but the newest backup did not read from one.
+func TestNoMailAboutFilesOfProgramsBeforeAShadowCopy(t *testing.T) {
+	cookies := `C:\Users\anna\AppData\Local\App\Cookies`
+	for name, reason := range map[string]string{"none could be made": "VSS error: no", "the state is from before": ""} {
+		b := newBench(t)
+		b.ReadsOpenFiles = true
+		b.failingFiles(folderA, map[string]time.Time{cookies: start})
+		f := b.State.Folders[folderA]
+		f.NoSnapshot = reason
+		b.State.Folders[folderA] = f
+		b.at(4 * day).want()
+		if issues := b.Issues(); len(issues) != 1 || !strings.Contains(issues[0].Todo, "no mail") || !strings.Contains(issues[0].Todo, "Close the programs") {
+			t.Errorf("%s: issues %+v", name, issues)
+		}
+	}
 }
 
 func TestManyUnreadableFiles(t *testing.T) {

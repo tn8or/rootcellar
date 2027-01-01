@@ -4,7 +4,7 @@ Cross-platform backup client for Windows and macOS.
 
 Rootcellar takes encrypted backups of the folders you choose to a Hetzner Storage Box, another SFTP server or a mounted folder. It runs in the background and only writes to you when something needs your attention. [restic](https://restic.net) does the encryption, deduplication and snapshots, so you can always get your files back without Rootcellar.
 
-**Status:** early. The backup engine works from the command line, but it is not yet for real data, and there is no installer.
+**Status:** early. It works from the command line and in the background on Windows and macOS, but it is not yet for real data, and there is no window.
 
 - [Design for version 1](docs/design.md)
 - [Plan for stage 1: the backup engine](docs/superpowers/plans/2026-12-27-backup-engine.md)
@@ -15,7 +15,7 @@ Rootcellar takes encrypted backups of the folders you choose to a Hetzner Storag
 
 Download the newest development version. Use folders that you can do without.
 
-- Windows: [rootcellar-windows-amd64.exe](https://github.com/tn8or/rootcellar/releases/download/dev/rootcellar-windows-amd64.exe). Rename it to `rootcellar.exe`. It is not signed, so if Windows warns about it, choose "More info" and "Run anyway".
+- Windows: see [Windows](#windows) below.
 - Mac, in Terminal. For a Mac with an Intel processor, write `amd64` instead of `arm64`:
 
   ```sh
@@ -37,7 +37,7 @@ Every pull request also has program files, under "Artifacts" on the page of its 
 ./rootcellar run        # backs up as the configuration says, until you stop it
 ```
 
-On Windows, write `.\rootcellar` instead. `rootcellar help` lists all commands. With `--data-dir <folder>`, everything stays in that folder, including the keys, which are otherwise in the Keychain on macOS.
+`rootcellar help` lists all commands. With `--data-dir <folder>`, everything stays in that folder, including the keys, which are otherwise in the Keychain on macOS.
 
 ### The Mac app
 
@@ -74,19 +74,62 @@ Without the access, everything that Rootcellar can read is still backed up. `sta
 
 To update, delete the old download first, or the new one gets another name, such as `Rootcellar 2.app`, and it is easy to install the old one again. Then download the new app and run `install` from it. It says which version it installs, and which one that replaces. There is one background job for each user, so to change to a setup in another data folder, run `uninstall` first. `uninstall` keeps the app, the setup and the backups. When you no longer need the app, move it to the Trash. If you used `--data-dir` for the setup, add it to all these commands.
 
+### Windows
+
+Rootcellar runs as a Windows service, so it makes backups from when the computer starts, also when nobody is logged in, and of files that other programs have open. Make the setup as the person whose files it is about, in an ordinary PowerShell window:
+
+```powershell
+cd ~\Downloads
+curl.exe -fL -o rootcellar.exe https://github.com/tn8or/rootcellar/releases/download/dev/rootcellar-windows-amd64.exe
+.\rootcellar.exe setup      # the first time, writes an example configuration and says where
+notepad C:\ProgramData\Rootcellar\config.yaml
+.\rootcellar.exe setup      # when you have filled it in; downloads restic and makes your recovery code
+```
+
+If you download [the program](https://github.com/tn8or/rootcellar/releases/download/dev/rootcellar-windows-amd64.exe) with a browser instead, rename it to `rootcellar.exe`. It is not signed, so if Windows warns about it, choose "More info" and "Run anyway".
+
+Then search for PowerShell in the Start menu, choose "Run as administrator", and go to the same folder. If somebody else is the administrator, write the whole path of the folder, such as `C:\Users\Anna\Downloads`:
+
+```powershell
+cd ~\Downloads
+.\rootcellar.exe install
+```
+
+This copies the program to `C:\Program Files\Rootcellar`, makes the command `rootcellar` known, and starts the service. You can then delete the downloaded one. Open a new PowerShell window, as those that were open do not know the command yet. The person who made the setup needs no administrator for these:
+
+```powershell
+rootcellar status   # when each folder was backed up, and what is wrong
+rootcellar backup   # now, and not when it is time
+rootcellar restore latest ~/Documents/letter.txt --to ~/restored
+rootcellar stop     # until the computer restarts, or you start it
+rootcellar start
+```
+
+To update, download the new program and run `install` with it as administrator. To remove Rootcellar, run `.\rootcellar.exe uninstall` as administrator, with a downloaded program. It keeps the setup in `C:\ProgramData\Rootcellar`, and the backups.
+
+**What you should know first:**
+
+- **The service can read every file on the computer.** So the person who made the setup can have any file backed up and can restore it, also files of other people who use the computer. An administrator can do that too.
+- **The backups must go to a place that nobody can misuse.** The service may change every file on the computer, and a link in the folder with the backups could make it delete others. So `install` refuses a folder on this computer that people other than administrators can change or move, and a share on this same computer. Use a server with SFTP, which is best anyway, as a disk in the same room can be lost with the computer. A disk with exFAT works too, as it has no links, but everybody who uses the computer can read and delete the files on it. A folder on this computer that only administrators can change works too. But restic must write there also when it only reads, so a person who is not an administrator cannot list or restore the backups in it. An administrator can, in a PowerShell window opened with "Run as administrator". Otherwise, leave out `install` and use `rootcellar run` in an ordinary window, which has only your own rights.
+- **The service keeps to one setup.** `install` saves which data folder it is for and who made it. If that folder is replaced by a link, or somebody else gets access to change it, the service does not start the backups. No mail comes about that, as the settings for mail are in that folder. `rootcellar status` tells where the log is.
+- **A share on the network** is opened by the service as the computer, and not as you. Many servers and home storage boxes refuse that, and `install` then tells. A server with SFTP does not have this problem. Write a share as `\\server\share`, as the service does not see your drive letters. It must be an ordinary Windows share (SMB).
+- **Not tested yet:** a real share, a restart or shutdown during a backup, and Windows on ARM.
+
 ### Faster backups on Windows
 
 Windows Defender scans every file that restic opens, which slows down a backup of many small files. You can leave restic out of that. Rootcellar never does it by itself. In PowerShell as administrator:
 
 ```powershell
-Add-MpPreference -ExclusionProcess "C:\ProgramData\Rootcellar\restic\restic-0.19.1.exe"
+Add-MpPreference -ExclusionProcess "C:\Program Files\Rootcellar\restic\restic-0.19.1.exe"
 ```
 
 Defender then does not scan files when this program opens them, but still does when others do. The rule is about this one version of restic, so a newer one needs a new rule. To undo it:
 
 ```powershell
-Remove-MpPreference -ExclusionProcess "C:\ProgramData\Rootcellar\restic\restic-0.19.1.exe"
+Remove-MpPreference -ExclusionProcess "C:\Program Files\Rootcellar\restic\restic-0.19.1.exe"
 ```
+
+The service has its own restic, which only administrators can change. If you made a rule before you installed the service, it is for `C:\ProgramData\Rootcellar\restic\restic-0.19.1.exe`, which the service does not use. Remove that one and add the new one.
 
 ### Prepare a computer for someone else
 
@@ -103,6 +146,8 @@ Send the file, and send the password another way. On the other computer:
 ./rootcellar import anna.rootcellar   # asks for the password
 ./rootcellar run
 ```
+
+On Windows, write `.\rootcellar.exe` instead of `./rootcellar`. To run in the background, use `install` instead of `run`, as described for [the Mac app](#the-mac-app) and [Windows](#windows).
 
 macOS and Windows can use each other's files if the backups go to a server. The whole home folder is then backed up, as the folders differ. When the import has worked, delete the file and the folder that you prepared. One file is for one computer. If import says that the setup is not finished, for example without a connection, run it again later with the same file.
 

@@ -40,17 +40,17 @@ type mac struct {
 }
 
 // twoRenames is for a file system that cannot swap in one step, and works anywhere.
-var twoRenames = mover{func(string, string) error { return errors.ErrUnsupported }, os.Rename}
+var twoRenames = mover{exchange: func(string, string) error { return errors.ErrUnsupported }, rename: os.Rename}
 
 // oneStep swaps as macOS can, and fails if that is not all that is needed.
 func oneStep(t *testing.T) mover {
-	return mover{func(a, b string) error {
+	return mover{exchange: func(a, b string) error {
 		aside := a + " aside"
 		if _, err := os.Stat(b); err != nil {
 			return err
 		}
 		return errors.Join(os.Rename(b, aside), os.Rename(a, b), os.Rename(aside, a))
-	}, func(from, to string) error {
+	}, rename: func(from, to string) error {
 		if _, err := os.Stat(from); err == nil {
 			t.Errorf("%s was moved to %s in a step of its own", from, to)
 		}
@@ -350,7 +350,7 @@ func TestReplaceAppKeepsTheOldOne(t *testing.T) {
 	socket.Close()
 
 	// The new one cannot be moved into place.
-	broken := mover{twoRenames.exchange, func(from, to string) error {
+	broken := mover{exchange: twoRenames.exchange, rename: func(from, to string) error {
 		if to == old && filepath.Base(from) == "Rootcellar.app" {
 			return os.ErrPermission
 		}

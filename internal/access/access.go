@@ -20,15 +20,8 @@ import (
 var Probes = probes
 
 // Refused returns a probe that this program may not read, if one is to be backed up. One
-// that is not there tells nothing.
-func Refused(cfg *config.Config) (path string, refused bool) {
-	if len(Probes) == 0 {
-		return "", false
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", false
-	}
+// that is not there tells nothing. home is the home folder of the setup.
+func Refused(cfg *config.Config, home string) (path string, refused bool) {
 	for _, name := range Probes {
 		probe := filepath.Join(home, name)
 		if backedUp(cfg, probe) && closed(probe) {

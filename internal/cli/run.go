@@ -6,7 +6,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log"
+	"path/filepath"
 	"time"
 
 	"github.com/tn8or/rootcellar/internal/access"
@@ -14,6 +16,7 @@ import (
 	"github.com/tn8or/rootcellar/internal/config"
 	"github.com/tn8or/rootcellar/internal/datadir"
 	"github.com/tn8or/rootcellar/internal/engine"
+	"github.com/tn8or/rootcellar/internal/logfile"
 	"github.com/tn8or/rootcellar/internal/paths"
 	"github.com/tn8or/rootcellar/internal/restic"
 	"github.com/tn8or/rootcellar/internal/state"
@@ -22,10 +25,33 @@ import (
 const mailTimeout = 30 * time.Second
 
 func (c *call) runEngine() error {
-	if c.Hosted {
-		return c.hosted(c.runAllTheTime)
+	if !c.Hosted {
+		return c.runAllTheTime()
 	}
-	return c.runAllTheTime()
+	if c.Approved == nil {
+		return c.hosted(func() (io.WriteCloser, error) { return logfile.Open(c.dir.Log(), logSize) }, c.runAllTheTime)
+	}
+	// The person can change the data folder, and this copy has more rights. So nothing is
+	// made there before it is known to be the one that an administrator has approved.
+	if err := c.openApproved(); err != nil {
+		return c.hosted(func() (io.WriteCloser, error) { return logfile.Open(c.tools().Log(), logSize) }, func() error { return err })
+	}
+	defer c.folder.Close()
+	return c.hosted(func() (io.WriteCloser, error) {
+		return logfile.OpenIn(c.folder, filepath.Base(c.dir.Log()), logSize)
+	}, c.runAllTheTime)
+}
+
+// openApproved opens the approved data folder, and makes it the one of this call.
+func (c *call) openApproved() (err error) {
+	if c.approval, err = c.Approved(); err != nil {
+		return err
+	}
+	if c.folder, err = c.approval.Open(); err != nil {
+		return err
+	}
+	c.dir = datadir.Dir(c.approval.Folder)
+	return nil
 }
 
 func (c *call) runAllTheTime() error {
@@ -38,6 +64,11 @@ func (c *call) runAllTheTime() error {
 		return err
 	}
 	defer lock.Unlock()
+	if c.Hosted { // from now on, nobody can send this copy to another folder
+		if c.dir, err = lock.Dir(); err != nil {
+			return err
+		}
+	}
 	s, err := c.loadSetUp()
 	if err != nil {
 		return err
@@ -93,7 +124,7 @@ func (c *call) runAllTheTime() error {
 		log.Print(warning)
 	}
 	if c.Hosted {
-		if err := c.openBackups(lock, repo, s.cfg); err != nil {
+		if err := s.openBackups(lock, repo); err != nil {
 			return err
 		}
 	}
@@ -123,7 +154,7 @@ func (s *session) openInTime(lock *datadir.Lock) (*restic.Repo, error) {
 			told = err.Error()
 			log.Printf("the backups cannot start yet: %v", err)
 			if first {
-				if err := lock.ReportRepository(restic.CannotStart.String(), refused(s.cfg)); err != nil {
+				if err := lock.ReportRepository(restic.CannotStart.String(), s.refused()); err != nil {
 					return nil, err
 				}
 				if warning := s.noMail(); warning != "" {
@@ -146,8 +177,8 @@ func waitsToStart(holder datadir.HeldError) bool {
 }
 
 // refused tells whether macOS keeps this copy out of some folders.
-func refused(cfg *config.Config) bool {
-	_, refused := access.Refused(cfg)
+func (s *session) refused() bool {
+	_, refused := access.Refused(s.cfg, s.home)
 	return refused
 }
 
@@ -158,17 +189,20 @@ var openLimit = 40 * time.Second
 // openBackups looks whether the backups can be opened, and whether macOS lets the
 // background job read all files. It tells others through the lock, as install waits for that. The engine
 // runs also if the backups cannot be opened, and keeps trying.
-func (c *call) openBackups(lock *datadir.Lock, repo *restic.Repo, cfg *config.Config) error {
-	ctx, cancel := context.WithTimeout(c.ctx, openLimit)
+func (s *session) openBackups(lock *datadir.Lock, repo *restic.Repo) error {
+	ctx, cancel := context.WithTimeout(s.ctx, openLimit)
 	defer cancel()
+	shares := make(chan map[string]error, 1)
+	go func() { shares <- closedShares(ctx, s.sharedFolders(), shareLimit, openFolder) }()
 	err := repo.Open(ctx)
-	if c.ctx.Err() != nil {
+	closed := <-shares
+	if s.ctx.Err() != nil {
 		return nil
 	}
 	result := datadir.RepositoryOpened
 	// A locked repository has been reached.
 	if err != nil && (ctx.Err() != nil || restic.KindOf(err) != restic.Locked) {
-		err = engine.BlameTarget(cfg.Target, err)
+		err = engine.BlameTarget(s.cfg.Target, err)
 		kind := restic.KindOf(err)
 		if ctx.Err() != nil {
 			kind = restic.Offline // no answer
@@ -176,7 +210,11 @@ func (c *call) openBackups(lock *datadir.Lock, repo *restic.Repo, cfg *config.Co
 		log.Printf("the backups cannot be opened yet: %v", err)
 		result = kind.String()
 	}
-	return lock.ReportRepository(result, refused(cfg))
+	for path, err := range closed {
+		log.Printf("the share %s cannot be opened: %v", path, err)
+		lock.ReportNoShare()
+	}
+	return lock.ReportRepository(result, s.refused())
 }
 
 // doRequests does what other copies of the program have asked this one for.
@@ -232,7 +270,11 @@ func (c *call) backup() error {
 	}
 	folders := s.cfg.Folders
 	if len(c.args) > 0 {
-		f, ok := findFolder(folders, c.args[0])
+		given, err := c.expandHome(c.args[0])
+		if err != nil {
+			return err
+		}
+		f, ok := findFolder(folders, given)
 		if !ok {
 			return fmt.Errorf("%s is not among the folders in %s", c.args[0], c.dir.Config())
 		}
@@ -274,6 +316,9 @@ func (c *call) backup() error {
 			return
 		}
 		c.say("%s was backed up: %s", f.Path, summary(result))
+		if result.NoSnapshot != "" {
+			c.say("  %s\n  Details:\n%s", noShadowCopy, alert.Indent(result.NoSnapshot))
+		}
 		for i, file := range result.Unreadable {
 			if i == 10 {
 				c.say("  and %d more", len(result.Unreadable)-i)
@@ -301,7 +346,7 @@ func (c *call) backup() error {
 
 // findFolder returns the folder that the user means.
 func findFolder(folders []config.Folder, given string) (config.Folder, bool) {
-	local := localPath(given)
+	local := fullPath(given)
 	for _, same := range []func(path string) bool{
 		func(path string) bool { return paths.Same(path, local) },
 		func(path string) bool { return paths.Same(paths.Resolve(path), paths.Resolve(local)) },

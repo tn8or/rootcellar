@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
 
-//go:build !darwin
-
 package service
 
 import (
@@ -10,9 +8,9 @@ import (
 	"testing"
 )
 
-// Without a manager for the system, nothing is installed, and nothing can be.
+// On a system without a manager, nothing is installed, and nothing can be.
 func TestNotSupported(t *testing.T) {
-	m, ctx := New(), context.Background()
+	m, ctx := None{}, context.Background()
 	if status, err := m.Query(); status != (Status{}) || err != nil {
 		t.Errorf("%+v, %v", status, err)
 	}

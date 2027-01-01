@@ -3,6 +3,7 @@
 package restic
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -19,6 +20,10 @@ import (
 // fakeEnv makes the test binary act as restic. The name must not start with
 // RESTIC_, because Run removes those.
 const fakeEnv = "ROOTCELLAR_FAKE_RESTIC"
+
+// fakeStart is how long it takes until there would be something to clean up. On Windows,
+// restic is killed before that.
+const fakeStart = 700 * time.Millisecond
 
 var resticBin string
 
@@ -73,8 +78,57 @@ func fakeRootError(mode string) int {
 	return 0
 }
 
+const noShadow = `VSS error: DoSnapshotSet() returned error: VSS_E_INSUFFICIENT_STORAGE (0x8004231f)`
+
+// fakeSnapshotError is a restic that has trouble with a shadow copy. The words are from
+// fs_local_vss.go and vss_windows.go in restic 0.19.1.
+func fakeSnapshotError(trouble string) int {
+	report := func(item, message string) {
+		fmt.Fprintf(os.Stderr, `{"message_type":"error","error":{"message":%q},"during":"archival","item":%q}`+"\n", message, item)
+	}
+	asked := slices.Contains(os.Args[1:], "--use-fs-snapshot")
+	code := 0
+	switch {
+	case !asked:
+		if trouble == "no rights, and a file" {
+			report(`C:\a`, "open a: The process cannot access the file")
+			code = 3
+		}
+	case trouble == "no copy":
+		report(`c:\`, `failed to create snapshot for [c:\]: `+noShadow)
+	case trouble == "no copy, and a file":
+		report(`c:\`, `failed to create snapshot for [c:\]: `+noShadow)
+		report(`C:\a`, "open a: The process cannot access the file")
+		code = 3
+	case trouble == "no copy of a mounted disk":
+		report(`c:\mnt\`, `VSS error: GetSnapshotProperties() for mount point c:\mnt\ returned error: %!(EXTRA *fs.vssError=x)`)
+	case trouble == "not removed":
+		fmt.Printf(`{"message_type":"summary","total_files_processed":1,"snapshot_id":%q}`+"\n", fakeSnapshot)
+		report("c:", "failed to delete VSS snapshot: VSS error: x")
+		return 0
+	case strings.HasPrefix(trouble, "no rights"):
+		message := "VSS error: The caller does not have sufficient backup privileges or is not an administrator: E_ACCESSDENIED (0x80070005)"
+		fmt.Fprintf(os.Stderr, `{"message_type":"exit_error","code":1,"message":%q}`+"\n", message)
+		return 1
+	case trouble == "no library":
+		fmt.Fprintln(os.Stderr, `{"message_type":"exit_error","code":1,"message":"Failed to load VssApi.dll: The specified module could not be found."}`)
+		return 1
+	case trouble == "another failure":
+		fmt.Fprintln(os.Stderr, `{"message_type":"exit_error","code":1,"message":"Fatal: something else"}`)
+		return 1
+	}
+	fmt.Printf(`{"message_type":"summary","total_files_processed":1,"snapshot_id":%q}`+"\n", fakeSnapshot)
+	return code
+}
+
 func fake(mode string) int {
 	switch mode {
+	case "parent": // is not restic, but runs one that starts another program
+		os.Setenv(fakeEnv, "child")
+		r := &Runner{Bin: os.Args[0], Repo: "repo", Password: "x"}
+		if err := r.Run(context.Background(), func(line []byte) { fmt.Println(string(line)) }); err != nil {
+			return 1
+		}
 	case "args":
 		for _, a := range os.Args[1:] {
 			fmt.Println("arg " + a)
@@ -135,6 +189,9 @@ func fake(mode string) int {
 		fmt.Println(`{"message_type":"status","percent_done":0,"total_files":3,"total_bytes":100}`)
 		fmt.Println(`{"message_type":"status","seconds_elapsed":2,"seconds_remaining":7,"percent_done":0.4,"total_files":5,"files_done":2,"total_bytes":200,"bytes_done":80,"current_files":["/x/a"]}`)
 		fmt.Printf(`{"message_type":"summary","total_files_processed":1,"snapshot_id":%q}`+"\n", fakeSnapshot)
+	case "snapshot":
+		// Prints what ROOTCELLAR_FAKE_LOG names about shadow copies, as restic does on Windows.
+		return fakeSnapshotError(os.Getenv("ROOTCELLAR_FAKE_LOG"))
 	case "stale-lock":
 		// Refuses to back up until unlock has made the file.
 		unlocked := os.Getenv("ROOTCELLAR_FAKE_LOG")
@@ -248,6 +305,7 @@ func fake(mode string) int {
 	case "interrupt":
 		c := make(chan os.Signal, 1)
 		signal.Notify(c, os.Interrupt)
+		time.Sleep(fakeStart)
 		fmt.Println("ready")
 		select {
 		case <-c:
@@ -256,7 +314,8 @@ func fake(mode string) int {
 			return 1
 		}
 	case "stubborn":
-		signal.Ignore(os.Interrupt)
+		signal.Notify(make(chan os.Signal, 1), os.Interrupt) // to ignore it would end the program on Windows
+		time.Sleep(fakeStart)
 		fmt.Println("ready")
 		time.Sleep(20 * time.Second)
 	case "child", "child-exit":

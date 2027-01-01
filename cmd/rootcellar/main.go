@@ -21,7 +21,14 @@ import (
 	"github.com/tn8or/rootcellar/internal/sshconf"
 )
 
-func main() { os.Exit(start(newProgram(), os.Args[1:])) }
+func main() {
+	p := newProgram()
+	code, hosted := service.Host(func(ctx context.Context) int { return p.Main(ctx, os.Args[1:]) })
+	if !hosted {
+		code = start(p, os.Args[1:])
+	}
+	os.Exit(code)
+}
 
 func newProgram() cli.Program {
 	version := "unknown"
@@ -40,8 +47,10 @@ func newProgram() cli.Program {
 			k.Failed = failed
 			return k.Set
 		},
-		Service: service.New(),
-		Hosted:  os.Getenv(service.HostedEnv) == "1",
+		Service:  service.New(),
+		Hosted:   service.Hosted(),
+		ToolsDir: service.ToolsDir(),
+		Approved: service.Approval(),
 	}
 }
 

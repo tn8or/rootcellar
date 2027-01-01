@@ -7,6 +7,9 @@ package service
 import (
 	"context"
 	"errors"
+	"time"
+
+	"github.com/tn8or/rootcellar/internal/datadir"
 )
 
 // HostedEnv is set to 1 for the program that the job runs, where the system can do that.
@@ -15,9 +18,12 @@ const HostedEnv = "ROOTCELLAR_HOSTED"
 // ErrNotSupported is returned where Rootcellar cannot run in the background.
 var ErrNotSupported = errors.New("running in the background is not available on this system yet")
 
-// ErrNoApp is why Install failed if the app that was there is gone, and no other is in
-// its place. The job cannot start then.
-var ErrNoApp = errors.New("no app is installed")
+// ErrNotAdministrator is why Check fails for a person who only needs another window.
+var ErrNotAdministrator = errors.New("this needs an administrator")
+
+// ErrNoApp is why Install failed if the app or program that was there is gone, and no other
+// is in its place. The job cannot start then.
+var ErrNoApp = errors.New("nothing is installed")
 
 // Manager installs and controls the background job of this system.
 type Manager interface {
@@ -32,8 +38,10 @@ type Manager interface {
 // Status is how the job is. The rest is only known if it is installed.
 type Status struct {
 	Installed, Running bool
+	Soon               bool   // it does not run yet, but the system starts it soon, as the computer has just started
 	DataDir            string // as in Job
 	App                string // the app that uninstall leaves in place; "" if there is none
+	Folder             string // the folder with the program that uninstall removes; "" if there is none
 }
 
 // Installed is what Install has put in place.
@@ -42,10 +50,23 @@ type Installed struct {
 	Version string // as in 0.1.42; "" if it is not known, as is the next one
 	Before  string // the version that was there and is replaced; "" also if there was none
 	Other   string // another copy of the app, which the job does not use; "" if there is none
+	NoPath  error  // why the shell does not find the command rootcellar; only on Windows
 }
 
 // Job is what to install.
 type Job struct {
 	DataDir string // "" for the default
-	User    string // only on Windows
+	// Approved is only for Windows: the only data folder that the job uses, and the person
+	// who may start and stop it.
+	Approved datadir.Approval
+}
+
+// pause waits for d, or until ctx ends.
+func pause(ctx context.Context, d time.Duration) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(d):
+		return nil
+	}
 }

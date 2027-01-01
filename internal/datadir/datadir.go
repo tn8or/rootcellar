@@ -6,12 +6,17 @@ package datadir
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
+
+	"github.com/tn8or/rootcellar/internal/atomicfile"
+	"github.com/tn8or/rootcellar/internal/paths"
 )
 
 // Dir is the data folder.
@@ -34,6 +39,9 @@ func (d Dir) path(name string) string { return filepath.Join(string(d), name) }
 // The files and folders in it.
 func (d Dir) Config() string { return d.path("config.yaml") }
 func (d Dir) State() string  { return d.path("state.json") }
+
+// HomeFile is where SetHome saves the home folder.
+func (d Dir) HomeFile() string { return d.path("home") }
 
 // Log is for a copy that the system has started.
 func (d Dir) Log() string { return d.path("service.log") }
@@ -66,6 +74,44 @@ func (d Dir) Create() error {
 	return checkPrivate(string(d), len(entries) == 0)
 }
 
+// Home returns the home folder of the person who made the setup, which is what ~ means
+// there. The program may run as somebody else, such as SYSTEM on Windows. Without a
+// saved one, as in a setup from before it was saved, it is that of Person, or of the current
+// user if that is not known.
+func (d Dir) Home() (string, error) {
+	b, err := os.ReadFile(d.HomeFile())
+	if errors.Is(err, fs.ErrNotExist) {
+		if p, err := d.Person(); err == nil {
+			return p.Home, nil
+		}
+		return os.UserHomeDir()
+	} else if err != nil {
+		return "", err
+	}
+	home := strings.TrimRight(string(b), "\r\n")
+	if err := checkHome(home); err != nil {
+		return "", fmt.Errorf("the file %s is damaged: %w. Write the full path of the home folder of the person whose files are backed up in it", d.HomeFile(), err)
+	}
+	return home, nil
+}
+
+// SetHome saves what Home returns from now on, also for other users.
+func (d Dir) SetHome(home string) error {
+	if err := checkHome(home); err != nil {
+		return err
+	}
+	// It gets the access of the data folder, so that also the person who made that can
+	// read it if an administrator saves it.
+	return atomicfile.Write(d.HomeFile(), []byte(home+"\n"), nil)
+}
+
+func checkHome(home string) error {
+	if !filepath.IsAbs(home) || strings.ContainsAny(home, "\r\n") {
+		return fmt.Errorf("%q is not the full path of a home folder", home)
+	}
+	return nil
+}
+
 // HeldError means that another copy of the program has the lock.
 type HeldError struct {
 	Command string // the one that it runs; may be empty
@@ -76,6 +122,9 @@ type HeldError struct {
 	// NoFullAccess is from Lock.ReportRepository too: macOS keeps the copy out of some
 	// folders that it is to back up.
 	NoFullAccess bool
+	// NoShare is from Lock.ReportNoShare: the copy cannot open a network share with a
+	// folder that it is to back up.
+	NoShare bool
 }
 
 func (e *HeldError) Error() string {
@@ -100,15 +149,35 @@ type Lock struct {
 	config     string
 	repository string
 	noAccess   bool
+	noShare    bool
+}
+
+// Dir returns the folder that the lock is in. On Windows, it is without links, and nobody
+// can move the folder or make it a link while the lock is held. So it is what a copy with
+// more rights than the owner of the folder must use from then on.
+func (l *Lock) Dir() (Dir, error) {
+	path, err := realPath(l.f)
+	return Dir(filepath.Dir(path)), err
 }
 
 // Lock takes the lock. command is what others are told. The error is a *HeldError if
 // another copy has it.
 func (d Dir) Lock(command string) (*Lock, error) {
-	f, err := os.OpenFile(d.path(lockName), os.O_RDWR|os.O_CREATE, 0o600)
+	root, err := os.OpenRoot(string(d))
 	if err != nil {
 		return nil, err
 	}
+	defer root.Close()
+	f, err := openLock(root, "")
+	if err != nil {
+		return nil, err
+	}
+	return takeLock(f, command)
+}
+
+// takeLock locks f, which openLock has returned.
+func takeLock(f *os.File, command string) (*Lock, error) {
+	var err error
 	// Holder has the lock for a moment, which must not stop anybody.
 	for range 10 {
 		if err = lockFile(f); !errors.Is(err, errLocked) {
@@ -131,6 +200,41 @@ func (d Dir) Lock(command string) (*Lock, error) {
 	return &Lock{f: f, command: command}, nil
 }
 
+// openLock opens the file for the lock in the folder root, or makes it. On Windows, SYSTEM
+// does this in the folder of a person, who must not be able to send it to another file with
+// a link. If only is not "", the file must be in the folder with that path.
+func openLock(root *os.Root, only string) (*os.File, error) {
+	place := filepath.Join(root.Name(), lockName)
+	open := func() (*os.File, error) { return os.OpenFile(place, os.O_RDWR, 0) }
+	f, err := open()
+	if errors.Is(err, fs.ErrNotExist) {
+		made, makeErr := root.OpenFile(lockName, os.O_RDWR|os.O_CREATE, 0o600)
+		if makeErr != nil {
+			return nil, makeErr
+		}
+		made.Close()
+		f, err = open() // as nobody can remove a file that is opened like this on Windows
+	}
+	if err != nil {
+		return nil, err
+	}
+	path, err := realPath(f)
+	switch {
+	case err != nil:
+	case !strings.EqualFold(filepath.Base(path), lockName):
+		err = fmt.Errorf("%s is a link to %s. Delete the link", place, path)
+	case only != "" && !paths.Same(filepath.Dir(path), only):
+		err = fmt.Errorf("the background job does not use the data folder, as %s now leads to %s: %w", only, filepath.Dir(path), errNotApproved)
+	default:
+		err = paths.OneName(f)
+	}
+	if err != nil {
+		f.Close()
+		return nil, err
+	}
+	return f, nil
+}
+
 // UseConfig tells others which configuration this copy uses, by its fingerprint.
 func (l *Lock) UseConfig(fingerprint string) error {
 	l.config = fingerprint
@@ -140,8 +244,14 @@ func (l *Lock) UseConfig(fingerprint string) error {
 // RepositoryOpened says that the copy could open the backups.
 const RepositoryOpened = "opened"
 
-// noFullAccess is the line in the lock for HeldError.NoFullAccess.
-const noFullAccess = "no-full-access"
+// The lines in the lock for the fields of HeldError with the same names.
+const (
+	noFullAccess = "no-full-access"
+	noShare      = "no-share"
+)
+
+// ReportNoShare is for HeldError.NoShare. It is told by the next ReportRepository.
+func (l *Lock) ReportNoShare() { l.noShare = true }
 
 // ReportRepository tells others whether this copy could open the backups:
 // RepositoryOpened, or in a word why not. It comes after UseConfig. refused, for
@@ -158,6 +268,9 @@ func (l *Lock) write() error {
 		text += "\n" + l.repository
 		if l.noAccess {
 			text += "\n" + noFullAccess
+		}
+		if l.noShare {
+			text += "\n" + noShare
 		}
 	}
 	if _, err := l.f.WriteAt([]byte(text), 0); err != nil {
@@ -188,6 +301,8 @@ func readHolder(f *os.File) HeldError {
 	command, rest, _ := strings.Cut(string(b[:n]), "\n")
 	command, hosted := strings.CutSuffix(command, Hosted)
 	config, rest, _ := strings.Cut(rest, "\n")
-	repository, access, _ := strings.Cut(rest, "\n")
-	return HeldError{Command: command, Hosted: hosted, Config: config, Repository: repository, NoFullAccess: access == noFullAccess}
+	repository, rest, _ := strings.Cut(rest, "\n")
+	notes := strings.Split(rest, "\n")
+	return HeldError{Command: command, Hosted: hosted, Config: config, Repository: repository,
+		NoFullAccess: slices.Contains(notes, noFullAccess), NoShare: slices.Contains(notes, noShare)}
 }

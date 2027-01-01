@@ -67,6 +67,9 @@ type Alerter struct {
 	Host     string // the name of this computer in the mails
 	MacJob   bool   // whether the problems are those of the background job on a Mac
 	AllFiles bool   // whether Issues lists every file that cannot be read
+	// ReadsOpenFiles means that the backups are to be made from shadow copies, which have
+	// the files that programs keep locked. Whether one was, is in the state.
+	ReadsOpenFiles bool
 
 	failures    int       // to send, in a row
 	lastFailure time.Time // when that Flush began
@@ -229,7 +232,7 @@ func (a *Alerter) dueAtOnce(now time.Time) []notice {
 		due = append(due, notice{
 			problem: key, order: order, title: e.title,
 			text: fmt.Sprintf("%s.\n\nWhat happened: %s\n\nSince: %s\nLast successful backup: %s\n\nWhat to do: %s\n\nTechnical message:\n%s\n",
-				sentence(e.title), e.happened, date(p.Since, now), a.lastBackup(folderOf(key), now), e.todo, indent(p.Text)),
+				sentence(e.title), e.happened, date(p.Since, now), a.lastBackup(folderOf(key), now), e.todo, Indent(p.Text)),
 			sent: func() {
 				p.MailedAt = now
 				p.Mailed = append(slices.Clone(p.Mailed), p.Kind)
@@ -309,14 +312,30 @@ func filesTitle(path string) string {
 	return "some files in the folder " + quote(path) + " cannot be read"
 }
 
-const filesTodo = "Close the programs that use the files, and check that Rootcellar is allowed to read them. If you do not need them in the backup, exclude them in the configuration."
+// filesTodo is what to do about files in folder that cannot be read. In a shadow copy, no
+// program keeps them open.
+func (a *Alerter) filesTodo(folder string) string {
+	todo := "Check that Rootcellar is allowed to read the files."
+	if !a.readsOpenFiles(folder) {
+		todo = "Close the programs that use the files, and check that Rootcellar is allowed to read them."
+	}
+	return todo + " If you do not need them in the backup, exclude them in the configuration."
+}
+
+// readsOpenFiles tells whether the newest backup of folder read from a shadow copy.
+func (a *Alerter) readsOpenFiles(folder string) bool {
+	return a.ReadsOpenFiles && a.State.Folders[folder].Shadowed
+}
 
 var appData = regexp.MustCompile(`(?i)^[a-z]:\\Users\\[^\\]+\\AppData\\`)
 
-// ofPrograms tells whether path is where programs on Windows keep their own files. They
-// keep some locked all the time, and until Rootcellar can read those (ROOT-5), a person
-// can do nothing about it, so there is no mail about them.
-func ofPrograms(path string) bool { return appData.MatchString(path) }
+// lockedByProgram tells whether path is where programs on Windows keep their own files. They
+// keep some locked all the time, and a person can do nothing about it, so there is no mail
+// about them. If the newest backup of the folder read from a shadow copy, that is not why a
+// file cannot be read.
+func (a *Alerter) lockedByProgram(folder, path string) bool {
+	return !a.readsOpenFiles(folder) && appData.MatchString(path)
+}
 
 // dueFiles returns the notices about files that could not be read for days, one
 // for each folder.
@@ -332,7 +351,7 @@ func (a *Alerter) dueFiles(now time.Time) []notice {
 		var old, added []string // in the last mail or not
 		for _, path := range slices.Sorted(maps.Keys(failing)) {
 			switch {
-			case ofPrograms(path): // Issues tells about these
+			case a.lockedByProgram(f.Path, path): // Issues tells about these
 				continue
 			case slices.Contains(p.Mailed, path):
 				old = append(old, path)
@@ -367,7 +386,7 @@ func (a *Alerter) dueFiles(now time.Time) []notice {
 			problem: key, order: orderOther, title: title,
 			text: fmt.Sprintf("%s.\n\nWhat happened: These files have failed for at least 3 days, so the backups do not have their newest content. The rest of the folder is backed up.\n\n"+
 				"Since: %s\n\nWhat to do: %s\n\nFiles:\n%s",
-				sentence(title), date(since, now), filesTodo, &list),
+				sentence(title), date(since, now), a.filesTodo(f.Path), &list),
 			sent: func() {
 				a.store(key, state.Problem{Since: since, MailedAt: now, Mailed: paths})
 			},
@@ -426,8 +445,8 @@ func clean(s string) string {
 	}, s)
 }
 
-// indent sets a message apart, so that no line in it looks like one of ours.
-func indent(text string) string {
+// Indent sets a message apart, so that no line in it looks like one of ours.
+func Indent(text string) string {
 	var lines []string
 	for line := range strings.Lines(text) {
 		lines = append(lines, "  "+clean(strings.TrimRight(line, "\r\n")))

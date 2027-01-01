@@ -10,6 +10,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -48,10 +49,20 @@ type Program struct {
 	KeepAwake func(failed func(error)) func(want bool)
 	Service   service.Manager
 	Hosted    bool // started by the system, not a person
+	// ToolsDir is the folder for restic and what it writes, if that is not the data folder.
+	// On Windows, the service has more rights than the person who can change that one.
+	ToolsDir string
+	// Approved returns the only data folder that the background job may use, and is nil if
+	// it may use any. It is set together with ToolsDir.
+	Approved func() (datadir.Approval, error)
 
 	after func(time.Duration) <-chan time.Time // time.After if nil; tests do not wait
 	// openAccessSettings is access.OpenSettings if nil; tests do not open anything.
 	openAccessSettings func(context.Context) error
+	// unshared is service.Unshared if nil.
+	unshared func(path, user string) (better string, unshared bool)
+	// checkTarget is datadir.CheckTarget if nil.
+	checkTarget func(path string) error
 }
 
 // options are the flags of all commands.
@@ -79,6 +90,9 @@ type call struct {
 	dir    datadir.Dir
 	args   []string
 	person *prompter
+
+	approval datadir.Approval // with folder
+	folder   *os.Root         // the data folder of the background job, if it was approved
 }
 
 type command struct {
@@ -308,6 +322,16 @@ func (c *call) command(rest string) string {
 		return "rootcellar " + rest
 	}
 	return "rootcellar " + rest + " --data-dir " + quoted(c.dataDir)
+}
+
+// quotedProgram returns the path of a program as the start of a command. On Windows, that is
+// for PowerShell, which takes what begins with a quote for a text.
+func quotedProgram(path string) string {
+	q := quoted(path)
+	if runtime.GOOS == "windows" && q != path {
+		return "& " + q
+	}
+	return q
 }
 
 // quoted returns a path as one argument for the shell, with quotes only if it needs them.
