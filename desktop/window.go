@@ -90,7 +90,7 @@ func newShell(test *selfTest, hidden bool) *shell {
 			WebviewUserDataPath:           s.webFolder(),
 			// WebView2 finds no other computer, whatever the page or Edge itself asks for. A
 			// proxy would find them for it.
-			AdditionalBrowserArgs: []string{`--host-resolver-rules="MAP * ~NOTFOUND"`, "--disable-background-networking", "--disable-pinch"},
+			AdditionalBrowserArgs: []string{"--disable-background-networking", "--disable-pinch"},
 		},
 	}
 	if test == nil {

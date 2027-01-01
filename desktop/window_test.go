@@ -40,9 +40,11 @@ func TestWindowSelfTest(t *testing.T) {
 func TestWindowIsNoUpdater(t *testing.T) {
 	app := program(t)
 	dir := t.TempDir()
-	target, result := filepath.Join(dir, "target"), filepath.Join(dir, "result.json")
-	for path, content := range map[string]string{target: "old", filepath.Join(dir, "new"): "new"} {
-		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+	// Both can be started, as Wails puts the old one back if the new one cannot.
+	target, result := filepath.Join(dir, "target.cmd"), filepath.Join(dir, "result.json")
+	const old, replacement = "#!/bin/sh\n", "#!/bin/sh\n\n"
+	for path, content := range map[string]string{target: old, filepath.Join(dir, "new"): replacement} {
+		if err := os.WriteFile(path, []byte(content), 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -56,10 +58,10 @@ func TestWindowIsNoUpdater(t *testing.T) {
 	if want := `{"window":true,"tray":true,"bridge":true}`; err != nil || strings.TrimSpace(string(b)) != want {
 		t.Errorf("it did not start as usual: %v: %s\n%s", err, b, out)
 	}
-	if b, err := os.ReadFile(target); err != nil || string(b) != "old" {
+	if b, err := os.ReadFile(target); err != nil || string(b) != old {
 		t.Errorf("the target is now %q, %v", b, err)
 	}
-	for _, name := range []string{"target.bak", "log", "ready"} {
+	for _, name := range []string{"target.cmd.bak", "log", "ready"} {
 		if _, err := os.Lstat(filepath.Join(dir, name)); err == nil {
 			t.Errorf("it made the file %s", name)
 		}
