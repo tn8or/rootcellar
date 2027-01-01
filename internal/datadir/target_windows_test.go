@@ -161,13 +161,67 @@ func TestTargetIsWhatResticOpens(t *testing.T) {
 	}
 }
 
+func TestTargetPath(t *testing.T) {
+	for path, want := range map[string]string{
+		`C:\backup`: `C:\backup`, `C:/a/./b//c/../backup/`: `C:\a\b\backup`, `c:\Backup.old\.hidden`: `c:\Backup.old\.hidden`,
+		`C:\PROGRA~1\x`: `C:\PROGRA~1\x`, `C:\`: `C:\`, `//server/share/a b`: `\\server\share\a b`, `C:\a.\..\b`: `C:\b`,
+	} {
+		if got, err := TargetPath(path); err != nil || got != want {
+			t.Errorf("%s is %s, %v, want %s", path, got, err, want)
+		}
+	}
+	for _, path := range []string{
+		`\\?\C:\backup`, `//?/C:/backup`, `\\?\UNC\server\share`, `\\.\C:\backup`, `\??\C:\backup`, `\\?\GLOBALROOT\Device\x`,
+		`C:\a.\b`, `C:\a \b`, `C:\a...\b`, `C:\b.`, `C:\b `, `C:/a./b`, `\\server\share.\b`, `\\server\share\a \b`, `\\server.\share\b`,
+		`C:\a:b\c`, `C:\a::$INDEX_ALLOCATION\b`, `C:\a\NUL`, `C:\con\b`, `C:\a\com1`, `C:backup`, `backup`, `\backup`,
+	} {
+		if got, err := TargetPath(path); !errors.Is(err, ErrUnsafeTarget) {
+			t.Errorf("%s is %s, %v", path, got, err)
+		}
+	}
+}
+
+// Another way to write a folder gets the same answer, as it is the same folder.
+func TestTargetWrittenInOtherWays(t *testing.T) {
+	safe := safeFolder(t)
+	target := filepath.Join(safe, "a long name for the backups")
+	if err := os.Mkdir(target, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := OnlyAdministrators(safe); err != nil {
+		t.Fatal(err)
+	}
+	name, err := windows.UTF16PtrFromString(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := make([]uint16, windows.MAX_LONG_PATH)
+	if _, err := windows.GetShortPathName(name, &b[0], uint32(len(b))); err != nil {
+		t.Fatal(err)
+	}
+	short := windows.UTF16ToString(b)
+	t.Logf("the short name is %s", short)
+	ways := []string{short, strings.ToUpper(target), filepath.ToSlash(target), target + `\..\` + filepath.Base(target)}
+	for _, way := range ways {
+		if err := CheckTarget(way); err != nil {
+			t.Errorf("%s: %v", way, err)
+		}
+	}
+	allow(t, target, "D:P"+trusted+"(A;OICI;FA;;;WD)")
+	for _, way := range ways {
+		if err := CheckTarget(way); !errors.Is(err, ErrUnsafeTarget) {
+			t.Errorf("everybody can change it, but %s: got %v", way, err)
+		}
+	}
+}
+
 func TestTargetOnAShareOfThisComputer(t *testing.T) {
 	name, err := os.Hostname()
 	if err != nil {
 		t.Fatal(err)
 	}
 	const here = "on this computer"
-	for _, server := range []string{"localhost", "127.0.0.1", "127.1.2.3", "--1.ipv6-literal.net", name, strings.ToLower(name) + ".", "LOCALHOST@8080"} {
+	for _, server := range []string{"localhost", "127.0.0.1", "127.1.2.3", "--1.ipv6-literal.net", name, strings.ToLower(name), "LOCALHOST@8080"} {
 		wantUnsafe(t, `\\`+server+`\C$\backup`, here)
 	}
 	wantUnsafe(t, `\\localhost\C$`, here)

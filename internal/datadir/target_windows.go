@@ -5,6 +5,7 @@ package datadir
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"net"
 	"os"
@@ -17,27 +18,53 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+// TargetPath returns path as both CheckTarget and restic must get it, so that they open the
+// same. restic opens a path as it is written, but for most programs Windows drops dots and
+// spaces at the end of a name, and takes some names for devices. Such a path is refused, as is
+// one that says itself that it is not to be changed. What is left is only read in one way.
+func TargetPath(path string) (string, error) {
+	path = filepath.Clean(path)
+	for _, prefix := range []string{`\\?`, `\\.`, `\??`} {
+		if strings.HasPrefix(path, prefix) {
+			return "", unsafeTarget{path, "it begins with " + prefix + `, which hides what it leads to. Write it without that`}
+		}
+	}
+	if !filepath.IsAbs(path) {
+		return "", unsafeTarget{path, "that is not a folder on a drive or a share"}
+	}
+	rest := path
+	if len(path) > 1 && path[1] == ':' {
+		rest = path[2:]
+	}
+	for name := range strings.SplitSeq(rest, `\`) {
+		switch {
+		case name == "": // before the first, or after the drive
+		case strings.HasSuffix(name, "."), strings.HasSuffix(name, " "):
+			return "", unsafeTarget{path, fmt.Sprintf("%q ends with a dot or a space, which Windows can take for another folder", name)}
+		case strings.Contains(name, ":"):
+			return "", unsafeTarget{path, fmt.Sprintf("%q has a colon", name)}
+		case !filepath.IsLocal(name):
+			return "", unsafeTarget{path, fmt.Sprintf("%q is not the name of a folder in Windows", name)}
+		}
+	}
+	return path, nil
+}
+
 // CheckTarget refuses a folder for the backups, or a share, where a person could make SYSTEM
 // delete or move files elsewhere. restic works with paths there and follows links, so
 // nobody but administrators may be able to put one in its way, now or later. A disk that
 // has no links, such as one with exFAT, may stay. The error is fs.ErrNotExist if there is
 // nothing at path, and ErrUnsafeTarget if it is refused.
 func CheckTarget(path string) error {
-	path = filepath.Clean(path)
-	if local, ok := strings.CutPrefix(path, `\\?\`); ok {
-		if share, ok := strings.CutPrefix(local, `UNC\`); ok {
-			local = `\\` + share
-		}
-		path = local
+	path, err := TargetPath(path)
+	if err != nil {
+		return err
 	}
 	drive := filepath.VolumeName(path)
-	switch {
-	case len(drive) == 2 && drive[1] == ':' && filepath.IsAbs(path):
-		return checkLocalTarget(path, drive)
-	case strings.HasPrefix(drive, `\\`) && !strings.HasPrefix(drive, `\\.`) && !strings.HasPrefix(drive, `\\?`):
+	if strings.HasPrefix(drive, `\\`) {
 		return checkSharedTarget(path, drive)
 	}
-	return unsafeTarget{path, "that is not a folder on a drive or a share"}
+	return checkLocalTarget(path, drive)
 }
 
 func checkLocalTarget(path, drive string) error {

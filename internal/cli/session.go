@@ -235,6 +235,10 @@ func (s *session) open() (*restic.Repo, error) {
 		return nil, fmt.Errorf("the key to the backups: %w", err)
 	}
 	if s.cfg.Target.Host == "" && s.ToolsDir != "" {
+		// What is checked is also what restic gets, and not what is in the configuration.
+		if s.cfg.Target.Path, err = datadir.TargetPath(s.cfg.Target.Path); err != nil {
+			return nil, err
+		}
 		if err := s.targetIsSafe(s.ctx); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return nil, err
 		}

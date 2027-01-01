@@ -296,7 +296,12 @@ func TestInstallRefusesATargetOfAPerson(t *testing.T) {
 func TestTargetIsCheckedEachTime(t *testing.T) {
 	m := newMachine(t)
 	answer := refusal
-	m.program.checkTarget = func(string) error { return answer }
+	m.program.checkTarget = func(path string) error {
+		if path != filepath.Clean(path) {
+			t.Errorf("%s was checked, which is not what restic gets", path)
+		}
+		return answer
+	}
 	open := func() (*restic.Repo, error) {
 		s, err := (&call{Program: m.program, ctx: t.Context(), dir: m.dir}).loadConfig()
 		if err != nil {
@@ -308,6 +313,8 @@ func TestTargetIsCheckedEachTime(t *testing.T) {
 		t.Errorf("in a window: %v", err)
 	}
 	m.program.ToolsDir = t.TempDir()
+	target := filepath.Join(filepath.Dir(m.folder), "backup")
+	m.configure("target: '" + filepath.Dir(m.folder) + "/x/../backup/'\nfolders: [{path: '" + m.folder + "'}]\n")
 	if _, err := open(); !errors.Is(err, datadir.ErrUnsafeTarget) {
 		t.Errorf("got %v", err)
 	}
@@ -315,6 +322,9 @@ func TestTargetIsCheckedEachTime(t *testing.T) {
 		repo, err := open()
 		if err != nil {
 			t.Fatal(err)
+		}
+		if repo.R.Repo != target {
+			t.Errorf("restic gets %s, want %s", repo.R.Repo, target)
 		}
 		repo.R.Bin = filepath.Join(t.TempDir(), "restic") // which is not there
 		answer = refusal                                  // now it is another disk
