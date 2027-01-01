@@ -332,7 +332,7 @@ func (a *App) UseSettings(ctx context.Context) (string, error) {
 	}
 	if again != "" {
 		if err := c.dir.RequestBackup(again); err != nil {
-			return "", &AppError{"other", "Your changes are used, but the backup that was stopped does not go on by itself before it is due: " + err.Error(), "Press Back up now on the first page."}
+			return "", &AppError{"not-resumed", "Your changes are used, but the backup that was stopped does not go on by itself before it is due: " + err.Error(), "Press Back up now on the first page."}
 		}
 	}
 	return "used", nil

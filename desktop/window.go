@@ -21,6 +21,7 @@ import (
 
 	"github.com/tn8or/rootcellar/desktop/internal/bridge"
 	"github.com/tn8or/rootcellar/desktop/internal/first"
+	"github.com/tn8or/rootcellar/desktop/internal/folders"
 	"github.com/tn8or/rootcellar/desktop/internal/quit"
 	"github.com/tn8or/rootcellar/desktop/internal/status"
 	"github.com/tn8or/rootcellar/desktop/ui"
@@ -64,6 +65,7 @@ type shell struct {
 	looker     status.Looker
 	gate       quit.Gate  // which each way to quit goes through
 	flow       first.Flow // the pages for the first start
+	folders    folders.Pages
 }
 
 // newShell makes the app. With hidden, the window is not shown before the person asks for it.
@@ -79,6 +81,8 @@ func newShell(test *selfTest, hidden bool) *shell {
 		"restart":   bridge.Call(s.restart),
 	}
 	maps.Copy(funcs, s.flow.Funcs())
+	s.folders = folders.Pages{Engine: s.engine, Work: &s.acting, Quiet: &s.restarting, Choose: s.chooseWhat}
+	maps.Copy(funcs, s.folders.Funcs())
 	s.page = ui.New(bridge.New(funcs))
 	s.looker = status.Looker{Look: s.look, Unknown: func() { s.setStatus(status.Status{}) }}
 	s.gate = quit.Gate{Work: &s.acting, Soon: quitSoon, Limit: quitLimit, Tell: func() { s.tell("Quit Rootcellar", waitText, func() {}) }, Quit: func() { s.app.Quit() }}
