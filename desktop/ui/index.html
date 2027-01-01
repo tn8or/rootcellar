@@ -53,6 +53,27 @@
           </div>
         </form>
       </div>
+      <div id="edit" hidden>
+        <h1 id="edit-title" tabindex="-1"></h1>
+        <p id="edit-text" class="quiet"></p>
+        <div id="edit-body"></div>
+        <div id="edit-foot">
+          <div id="edit-answer" class="answer" role="alert" hidden>
+            <p class="copy"><strong id="edit-answer-text"></strong> <span id="edit-answer-do"></span></p>
+            <button id="edit-again" type="button"></button>
+          </div>
+          <p id="edit-work" hidden></p>
+          <div id="edit-buttons">
+            <button id="edit-back" type="button"></button>
+            <button id="edit-save" class="main" type="button"></button>
+          </div>
+        </div>
+      </div>
+      <dialog id="ask" aria-labelledby="ask-title" aria-describedby="ask-text">
+        <h2 id="ask-title"></h2>
+        <p id="ask-text"></p>
+        <div id="ask-buttons"></div>
+      </dialog>
       <div id="status" hidden>
         <header id="state">
           <svg class="symbol" aria-hidden="true"><use id="symbol" href="#unknown"/></svg>
@@ -72,7 +93,10 @@
           <button id="answer-start" type="button"></button>
         </div>
         <section id="folders" aria-labelledby="folders-title">
-          <h2 id="folders-title"></h2>
+          <div class="head">
+            <h2 id="folders-title"></h2>
+            <button id="change" type="button"></button>
+          </div>
           <ul class="card" role="list"></ul>
         </section>
         <section id="problems" aria-labelledby="problems-title">

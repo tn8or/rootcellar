@@ -27,7 +27,7 @@ func TestPage(t *testing.T) {
 	p := New(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("bridge")) }))
 	for path, kind := range map[string]string{
 		"/": "text/html", "/style.css": "text/css", "/app.js": "text/javascript", "/bridge.js": "text/javascript",
-		"/paths.js": "text/javascript", "/setup.js": "text/javascript", "/texts.js": "text/javascript", "/icon.svg": "image/svg+xml", "/bridge": "",
+		"/paths.js": "text/javascript", "/setup.js": "text/javascript", "/folders.js": "text/javascript", "/texts.js": "text/javascript", "/icon.svg": "image/svg+xml", "/bridge": "",
 	} {
 		w := get(p, http.MethodGet, path)
 		if w.Code != http.StatusOK || !strings.HasPrefix(w.Header().Get("Content-Type"), kind) || w.Body.Len() == 0 {
@@ -65,6 +65,12 @@ func TestStatesOfThePage(t *testing.T) {
 		Converted cli.Preview  `json:"converted"`
 		Odd       cli.Preview  `json:"odd"`
 		Others    cli.Imported `json:"others"`
+	}))
+	sameAsSent(t, "test/folders.json", new(struct {
+		Settings cli.FolderSettings `json:"settings"`
+		Odd      cli.FolderSettings `json:"odd"`
+		Picked   cli.PickedFolder   `json:"picked"`
+		Rule     cli.Rule           `json:"rule"`
 	}))
 }
 

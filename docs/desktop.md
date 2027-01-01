@@ -17,7 +17,7 @@ The command `wails3` is not used. The tag `production` must be: without it, Wail
 
 `rootcellar-app --self-test <file>` opens the window, waits until the page has called Go, looks for the tray icon, tries to leave the page, and hides the window. The file must not be there before. It writes `{"window":true,"tray":true,"bridge":true}` and ends with 0. If anything fails, or after 30 seconds, it ends with 1, and `detail` in the file says why. CI runs it on both systems.
 
-The page can also be opened in any browser, without Go: `node desktop/ui/test/server.cjs attention` shows one of the states in `desktop/ui/test/states.json`. `node --test desktop/ui/test/*.test.cjs` tests the page so, with Playwright and its Chromium, and CI does too. With `PICTURES=<folder>`, it saves how each state looks in light and dark. Go checks that `states.json` and `setup.json` have the same fields as what the program sends. In a browser, `node desktop/ui/test/server.cjs none` goes through the pages for the first start too, with any password.
+The page can also be opened in any browser, without Go: `node desktop/ui/test/server.cjs attention` shows one of the states in `desktop/ui/test/states.json`. `node --test desktop/ui/test/*.test.cjs` tests the page so, with Playwright and its Chromium, and CI does too. With `PICTURES=<folder>`, it saves how each state looks in light and dark. Go checks that `states.json`, `setup.json` and `folders.json` have the same fields as what the program sends. In a browser, `node desktop/ui/test/server.cjs none` goes through the pages for the first start too, with any password.
 
 ## The page and Go
 
@@ -72,6 +72,16 @@ The errors of what the person asks for have a code too. Those for the first star
 | `newer-installed` | A newer version is installed. Nothing was changed, and the page asks which one to use |
 | `busy`, `window`, `not-set-up`, `no-program`, `does-not-start`, `other` | The text says it all |
 
+Those for folders and exclude rules:
+
+| Code | What it means for the page |
+|---|---|
+| `changed` | The file was changed after the page read it. Nothing was saved, and the page can be opened again |
+| `by-hand` | The file is written in a way that cannot be changed safely. The text has the line |
+| `refused`, `bad-rule`, `there`, `outside` | The setting, the rule or the folder cannot be used. The text says why |
+| `not-used`, `not-started`, `not-resumed` | The change is saved, but Rootcellar could not use it, did not start again, or does not go on with the backup that was stopped |
+| `not-set-up`, `settings`, `busy`, `other` | The text says it all |
+
 `fix` of a problem names a button: `start` and `restart` do it at once, and `install` and `access` open a page.
 
 ## The first start
@@ -109,6 +119,20 @@ The errors of what the person asks for have a code too. Those for the first star
 ### Quit
 
 Each way to quit asks `quit.Gate`: the icon, the menu, the Dock, and the system when the person logs out. If Rootcellar is just being installed, or stopped and started again, the app waits for that, so that the backups are not left stopped. It waits 4 seconds without a word, then shows a text, and quits by itself when it is done or after a minute. On a Mac, a logout is then called off, and the person must log out again. Windows ends the app after about 5 seconds.
+
+## Folders and exclude rules
+
+`desktop/ui/folders.js` has the page, `desktop/internal/folders` what it can ask Go for, and `internal/cli/app_folders.go` does the work.
+
+- **Only the difference:** the page keeps what the person does, and sends what to add, remove and change when they press Save. Folders and rules are named as they are written in the file.
+- **The file belongs to the person,** so `config.Edit` changes only the lines that it must, and every other byte stays. It finds them with the positions that the YAML parser gives, and after each step compares what the file means with what was asked for. If it is not the same, or the style of the file is one that it cannot change, it refuses with the line (`config.ByHandError`). A comment above something that is removed stays, as it may be about more than that.
+- **Changed since it was read:** the version is a fingerprint of the bytes that the page was made from. `SaveFolders` refuses if the file has another one.
+- **The same checks as the commands:** the result is read as `rootcellar` does it, with the overlap of folders and, on Windows, the drive letters. Only then does it replace the file, by `atomicfile.Replace`, which keeps the rights of the file, and a link to it.
+- **New folders** come only from the dialog of the system. Go remembers what was chosen there, and refuses to save another one, as the background job on Windows can read more than the person.
+- **Now or later:** the background job reads the file only when it starts, so the app starts it again. If a backup runs, the page asks first. Started again now, that backup is stopped and asked for again. Later, the state says that the changes are not used yet, with a button. If Rootcellar does not run, the change is used when it starts.
+- **A folder that is removed** keeps its backups, and they never get too old, as restic counts from the newest one of each folder. [The design](design.md) has more.
+- **What is not seen here:** the page does not count the files that a rule leaves out. It refuses only a rule that leaves out a whole folder.
+- To quit the app while the page has changes loses them without a question.
 
 ## What the window may do
 

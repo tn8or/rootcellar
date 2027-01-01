@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import { bridge } from "./bridge.js";
+import { FoldersPage } from "./folders.js";
 import { baseName, shortName, showPath } from "./paths.js";
 import { Setup } from "./setup.js";
 import { fill, texts } from "./texts.js";
@@ -172,7 +173,7 @@ function showOverview(overview) {
   const stopped = overview.level === "stopped";
   say(element("all"), stopped ? "" : ["", texts.backUp][overview.folders.length] ?? texts.backUpAll);
 
-  element("folders").hidden = overview.folders.length === 0;
+  element("folders").hidden = overview.folders.length === 0; // as when the settings cannot be used
   list(element("folders").querySelector("ul"), overview.folders, (f) => f.path, makeFolder, (row, folder) => {
     row.dataset.quiet = stopped || overview.folders.length === 1; // the button for all is enough then
     updateFolder(row, folder);
@@ -250,7 +251,7 @@ let shownAt = 0;
 // forgetOld is for when the window was hidden or the computer slept. The clock goes on then,
 // and timers do not. A new answer comes soon, so a screen reader is not told.
 function forgetOld() {
-  if (setup.shown || shownAt === 0 || Math.abs(Date.now() - shownAt) <= oldAfter) return;
+  if (away() || shownAt === 0 || Math.abs(Date.now() - shownAt) <= oldAfter) return;
   shownAt = 0;
   showNothing(texts.looking, "");
 }
@@ -276,6 +277,23 @@ const setup = new Setup({
     refresh();
   },
 });
+
+const folders = new FoldersPage({
+  system: () => system,
+  announce: (text) => { element("announce").textContent = text; },
+  leave: (told) => {
+    heard = { state: "", problems: [] };
+    shownAt = 0;
+    showNothing(texts.looking, "");
+    clearTimeout(act.timer);
+    answer(told?.text ?? "", told?.do, told?.start, told?.good);
+    element("main").focus();
+    refresh();
+  },
+});
+
+// away tells if another page stands in place of the state.
+const away = () => setup.shown || folders.shown;
 
 let acting = false;
 
@@ -327,11 +345,11 @@ async function ask() {
     const overview = await bridge.call("overview", {}, { signal: stop.signal });
     const old = Math.abs(Date.now() - began) > oldAfter; // it was asked for before the computer slept
     // What is being started has a button that says so.
-    if (!old && !acting && !setup.shown) showOverview(overview);
+    if (!old && !acting && !away()) showOverview(overview);
     if (!old) shownAt = began;
   } catch (error) {
     shownAt = 0;
-    if (!setup.shown) showNoAnswer(error);
+    if (!away()) showNoAnswer(error);
   } finally {
     clearTimeout(limit);
   }
@@ -348,13 +366,14 @@ function inlineIsRefused() {
 
 async function start() {
   document.title = texts.name;
-  for (const [id, text] of Object.entries({ "folders-title": texts.folders, "problems-title": texts.otherProblems, "notes-title": texts.notes, "answer-start": texts.fix.start })) {
+  for (const [id, text] of Object.entries({ "folders-title": texts.folders, "problems-title": texts.otherProblems, "notes-title": texts.notes, "answer-start": texts.fix.start, change: texts.change })) {
     element(id).textContent = text;
   }
   element("main").ariaLabel = texts.main;
   element("main").focus(); // so that the keys scroll it at once
   element("left-out").querySelector("summary").textContent = texts.leftOut;
   element("all").onclick = () => act(element("all"), "backUpNow", { folder: "" });
+  element("change").onclick = () => { if (!acting) folders.open(); };
   element("use-file").textContent = texts.useFile;
   element("use-file").onclick = () => setup.file();
   element("answer-start").onclick = () => act(element("answer-start"), "start");
