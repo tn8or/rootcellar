@@ -29,7 +29,8 @@ func (s *session) cloudNote() string {
 		return ""
 	case s.cfg.CloudFiles:
 		return `cloud_files is true, so files that are only in the cloud, as OneDrive, iCloud and Dropbox
-can keep them, are to be fetched and backed up too. ` + cloudWarning + `
+can keep them, are to be fetched and backed up too.
+` + cloudWarning + `
 To leave them out, set cloud_files to false in the configuration.`
 	}
 	return `Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are
