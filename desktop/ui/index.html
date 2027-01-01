@@ -24,7 +24,34 @@
         <img src="/icon.svg" alt="" width="96" height="96" draggable="false">
         <h1 id="begin-title"></h1>
         <p id="begin-text" class="quiet"></p>
-        <dl id="ways"></dl>
+        <button id="use-file" class="main" type="button"></button>
+        <details id="by-hand">
+          <summary></summary>
+          <p id="by-hand-text" class="quiet"></p>
+          <code id="by-hand-command" class="copy"></code>
+        </details>
+      </div>
+      <div id="setup" hidden>
+        <form id="setup-form" autocomplete="off">
+          <h1 id="setup-title" tabindex="-1"></h1>
+          <p id="setup-text" class="quiet"></p>
+          <div id="setup-body"></div>
+          <div id="setup-foot">
+            <div id="setup-answer" class="answer" role="alert" hidden>
+              <p class="copy"><strong id="setup-answer-text"></strong> <span id="setup-answer-do"></span></p>
+            </div>
+            <div id="setup-work" hidden>
+              <p id="setup-work-text"></p>
+              <progress aria-labelledby="setup-work-text"></progress>
+              <button id="setup-cancel" type="button"></button>
+            </div>
+            <div id="setup-buttons">
+              <button id="setup-back" type="button"></button>
+              <button id="setup-other" type="button"></button>
+              <button id="setup-main" class="main" type="submit"></button>
+            </div>
+          </div>
+        </form>
       </div>
       <div id="status" hidden>
         <header id="state">

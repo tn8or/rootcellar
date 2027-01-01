@@ -451,7 +451,7 @@ func (l *look) backups(s *session, setup *loadedSetup, b background) {
 		}
 		do, fix := i.Todo, ""
 		if i.Code == restic.NoFullAccess.String() && b.job.Installed {
-			do, fix = "Such as those of Mail, Messages and Safari, and maybe those in Documents and Desktop. Press Give access to back them up too.", "access"
+			do, fix = "Files that macOS keeps from Rootcellar are not backed up, such as those of Mail, Messages and Safari, and maybe those in Documents and Desktop. Press Give access to change that.", "access"
 		}
 		l.wrong(Problem{Code: i.Code, Title: sentence(i.Title), Do: do, Fix: fix, Since: i.Since.Local().Format(timeFormat), Folder: i.Folder, Details: i.Message}, cause)
 	}

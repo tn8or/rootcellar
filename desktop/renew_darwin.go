@@ -27,8 +27,8 @@ func (s *shell) renew() {
 		slog.Warn("the app will not notice when it is replaced", "error", err)
 		return
 	}
-	bundle := filepath.Dir(filepath.Dir(filepath.Dir(program)))
-	if filepath.Ext(bundle) != ".app" {
+	bundle, err := ownBundle()
+	if err != nil || bundle == "" {
 		return
 	}
 	for {
@@ -52,14 +52,76 @@ func (s *shell) restartHidden(bundle string) bool {
 	if s.window.IsVisible() || s.window.IsMinimised() || !s.quitting.TryLock() {
 		return false
 	}
-	// Only one can run, so the new one must wait until this one has ended, but not for ever.
-	const script = `n=0; while kill -0 "$1" 2>/dev/null && [ $n -lt 100 ]; do sleep 0.1; n=$((n+1)); done; exec /usr/bin/open -g "$2" --args --hidden`
-	if err := exec.Command("/bin/sh", "-c", script, "sh", strconv.Itoa(os.Getpid()), bundle).Start(); err != nil {
-		slog.Warn("the new app was not started", "error", err)
+	if !startAfterThis(bundle, "-g", "--args", "--hidden") {
 		s.quitting.Unlock()
 		return false
 	}
 	s.gate.Open() // as acting is held here
 	s.app.Quit()
 	return true
+}
+
+// restartInto ends the app, and opens the one at the path app with its window, unless this is
+// that one. It tells if it does. The page still gets its answer before the end. The caller
+// has acting.
+func (s *shell) restartInto(app string) bool {
+	own, err := ownBundle()
+	if err != nil || own == "" {
+		return false // as in a test
+	}
+	here, err := os.Stat(own)
+	if err != nil {
+		slog.Warn("the app does not know where it is", "error", err)
+		return false
+	}
+	if there, err := os.Stat(app); err != nil || os.SameFile(here, there) {
+		return false
+	}
+	if !s.quitting.TryLock() {
+		return false // the person is about to quit
+	}
+	if !startAfterThis(app) {
+		s.quitting.Unlock()
+		return false
+	}
+	time.AfterFunc(answerTime, func() {
+		s.acting.Lock() // for good
+		s.gate.Open()
+		s.app.Quit()
+	})
+	return true
+}
+
+// answerTime is enough for the page to get an answer and to show it.
+const answerTime = time.Second
+
+// startAfterThis starts the app in bundle when this program has ended, with these arguments
+// for the command open.
+func startAfterThis(bundle string, args ...string) bool {
+	// Only one can run, so the new one must wait until this one has ended, but not for ever.
+	const script = `n=0; while kill -0 "$1" 2>/dev/null && [ $n -lt 100 ]; do sleep 0.1; n=$((n+1)); done; shift; exec /usr/bin/open "$@"`
+	all := []string{"-c", script, "sh", strconv.Itoa(os.Getpid())}
+	if len(args) > 0 {
+		all = append(all, args[0])
+		args = args[1:]
+	}
+	cmd := exec.Command("/bin/sh", append(append(all, bundle), args...)...)
+	if err := cmd.Start(); err != nil {
+		slog.Warn("the other app was not started", "error", err)
+		return false
+	}
+	return true
+}
+
+// ownBundle returns the app that this program is in, or "".
+func ownBundle() (string, error) {
+	program, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	bundle := filepath.Dir(filepath.Dir(filepath.Dir(program)))
+	if filepath.Ext(bundle) != ".app" {
+		return "", nil
+	}
+	return bundle, nil
 }

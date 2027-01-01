@@ -44,11 +44,16 @@ function serve(answer, port = 0) {
 }
 
 const states = JSON.parse(fs.readFileSync(path.join(__dirname, "states.json"), "utf8"));
-const about = { version: "0.1.42", system: "darwin", accent: "rgb(0,122,255)" };
+const setup = JSON.parse(fs.readFileSync(path.join(__dirname, "setup.json"), "utf8"));
+const about = { version: "0.1.42", system: "darwin", accent: "rgb(0,122,255)", setup: false };
 
-module.exports = { about, serve, states };
+module.exports = { about, serve, setup, states };
 
 if (require.main === module) {
   const state = states[process.argv[2] ?? "ok"];
-  serve((name) => ({ about, overview: state })[name], 8080).then(() => console.log("http://127.0.0.1:8080/"));
+  // Any password opens the file, and the access is there when it is asked for.
+  const answers = { about, overview: state, chooseFile: { name: "for anna.rootcellar" }, dropFile: { name: "for anna.rootcellar" },
+    openSetup: setup.preview, useSetup: setup.others, resumeSetup: setup.others,
+    install: { state: "opened", noFullAccess: true, noShare: false, restarts: false }, access: { known: true, granted: false } };
+  serve((name, args) => (name === "access" && args.again ? { known: true, granted: true } : answers[name]), 8080).then(() => console.log("http://127.0.0.1:8080/"));
 }

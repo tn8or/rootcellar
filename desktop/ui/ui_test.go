@@ -27,7 +27,7 @@ func TestPage(t *testing.T) {
 	p := New(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("bridge")) }))
 	for path, kind := range map[string]string{
 		"/": "text/html", "/style.css": "text/css", "/app.js": "text/javascript", "/bridge.js": "text/javascript",
-		"/paths.js": "text/javascript", "/texts.js": "text/javascript", "/icon.svg": "image/svg+xml", "/bridge": "",
+		"/paths.js": "text/javascript", "/setup.js": "text/javascript", "/texts.js": "text/javascript", "/icon.svg": "image/svg+xml", "/bridge": "",
 	} {
 		w := get(p, http.MethodGet, path)
 		if w.Code != http.StatusOK || !strings.HasPrefix(w.Header().Get("Content-Type"), kind) || w.Body.Len() == 0 {
@@ -59,23 +59,34 @@ func TestPage(t *testing.T) {
 // The tests of the page do not use Go, so this keeps what they show the page like the real
 // thing.
 func TestStatesOfThePage(t *testing.T) {
-	text, err := os.ReadFile("test/states.json")
+	sameAsSent(t, "test/states.json", new(map[string]cli.Overview))
+	sameAsSent(t, "test/setup.json", new(struct {
+		Preview   cli.Preview  `json:"preview"`
+		Converted cli.Preview  `json:"converted"`
+		Odd       cli.Preview  `json:"odd"`
+		Others    cli.Imported `json:"others"`
+	}))
+}
+
+// sameAsSent checks that a file has all that the program sends, and nothing else.
+func sameAsSent(t *testing.T, file string, sent any) {
+	t.Helper()
+	text, err := os.ReadFile(file)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var states map[string]cli.Overview
 	d := json.NewDecoder(bytes.NewReader(text))
 	d.DisallowUnknownFields()
-	if err := d.Decode(&states); err != nil {
+	if err := d.Decode(sent); err != nil {
 		t.Fatal(err)
 	}
 	var got, want any
-	again, err := json.Marshal(states)
+	again, err := json.Marshal(sent)
 	if err := errors.Join(err, json.Unmarshal(again, &got), json.Unmarshal(text, &want)); err != nil {
 		t.Fatal(err)
 	}
 	if !reflect.DeepEqual(got, want) {
-		t.Error("states.json lacks something that the program sends")
+		t.Errorf("%s lacks something that the program sends", file)
 	}
 }
 

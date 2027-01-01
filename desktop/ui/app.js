@@ -2,6 +2,7 @@
 
 import { bridge } from "./bridge.js";
 import { baseName, shortName, showPath } from "./paths.js";
+import { Setup } from "./setup.js";
 import { fill, texts } from "./texts.js";
 
 const askEvery = 2000; // while the window can be seen
@@ -164,7 +165,8 @@ function showOverview(overview) {
   const fixable = problems.find((p) => p.fix);
   const fix = element("fix");
   say(fix, fixable ? texts.fix[fixable.fix] : "");
-  fix.onclick = () => act(fix, fixable.fix);
+  const pages = { install: () => setup.resume(), access: () => setup.access() };
+  fix.onclick = pages[fixable?.fix] ?? (() => act(fix, fixable.fix));
   if (fixable?.fix === "start") element("answer-start").hidden = true; // one is enough
   // Where nothing runs, it could only fail.
   const stopped = overview.level === "stopped";
@@ -219,16 +221,10 @@ function showBegin(overview) {
   const title = none ? texts.none : texts.unfinished;
   say(element("begin-title"), title);
   announce(overview.setup, title);
-  const terminal = own(texts.terminal);
-  say(element("begin-text"), none ? `${texts.noneText} ${fill(texts.inTerminal, { terminal })}` : texts.unfinishedText);
-  const ways = none ? ["import", "setup"] : ["finish"];
-  const shown = ways.join();
-  if (element("ways").dataset.shown === shown + overview.command) return;
-  element("ways").dataset.shown = shown + overview.command;
-  element("ways").replaceChildren(...ways.flatMap((way) => {
-    const [what, command] = texts.ways[way];
-    return [make("dt", "", fill(what, { terminal })), make("dd", "", make("code", "copy", fill(command, { command: overview.command })))];
-  }));
+  say(element("begin-text"), none ? texts.noneText : texts.unfinishedText);
+  say(element("by-hand").querySelector("summary"), none ? texts.byHand : texts.byHandGoOn);
+  say(element("by-hand-text"), fill(texts.byHandText, { terminal: own(texts.terminal) }));
+  say(element("by-hand-command"), `${overview.command} setup`);
 }
 
 // showNothing leaves nothing that may no longer be true.
@@ -254,7 +250,7 @@ let shownAt = 0;
 // forgetOld is for when the window was hidden or the computer slept. The clock goes on then,
 // and timers do not. A new answer comes soon, so a screen reader is not told.
 function forgetOld() {
-  if (shownAt === 0 || Math.abs(Date.now() - shownAt) <= oldAfter) return;
+  if (setup.shown || shownAt === 0 || Math.abs(Date.now() - shownAt) <= oldAfter) return;
   shownAt = 0;
   showNothing(texts.looking, "");
 }
@@ -267,6 +263,19 @@ function answer(text, what = "", start = false, good = false) {
   box.dataset.good = good;
   box.hidden = text === "";
 }
+
+// The pages for the first start stand in place of the state.
+const setup = new Setup({
+  system: () => system,
+  announce: (text) => { element("announce").textContent = text; },
+  leave: () => {
+    heard = { state: "", problems: [] };
+    shownAt = 0;
+    showNothing(texts.looking, "");
+    element("main").focus();
+    refresh();
+  },
+});
 
 let acting = false;
 
@@ -318,11 +327,11 @@ async function ask() {
     const overview = await bridge.call("overview", {}, { signal: stop.signal });
     const old = Math.abs(Date.now() - began) > oldAfter; // it was asked for before the computer slept
     // What is being started has a button that says so.
-    if (!old && !acting) showOverview(overview);
+    if (!old && !acting && !setup.shown) showOverview(overview);
     if (!old) shownAt = began;
   } catch (error) {
     shownAt = 0;
-    showNoAnswer(error);
+    if (!setup.shown) showNoAnswer(error);
   } finally {
     clearTimeout(limit);
   }
@@ -346,6 +355,8 @@ async function start() {
   element("main").focus(); // so that the keys scroll it at once
   element("left-out").querySelector("summary").textContent = texts.leftOut;
   element("all").onclick = () => act(element("all"), "backUpNow", { folder: "" });
+  element("use-file").textContent = texts.useFile;
+  element("use-file").onclick = () => setup.file();
   element("answer-start").onclick = () => act(element("answer-start"), "start");
   addEventListener("visibilitychange", () => {
     if (document.visibilityState !== "visible") {
@@ -365,6 +376,7 @@ async function start() {
     // The state says that there is no answer.
   }
   element("version").textContent = about?.version ? fill(texts.version, about) : texts.versionUnknown;
+  if (about?.setup) await setup.finish();
   await Promise.race([refresh(), new Promise((done) => setTimeout(done, firstPatience))]);
   // The window is shown after this.
   if (about) bridge.call("ready", { version: about.version, guarded: inlineIsRefused() }).catch(() => {});

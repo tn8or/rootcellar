@@ -245,6 +245,57 @@
   ],
   "command": "/Applications/Rootcellar.app/Contents/MacOS/rootcellar"
  },
+ "access": {
+  "setup": "done",
+  "level": "attention",
+  "headline": "macOS does not let Rootcellar read all files",
+  "headlineCode": "no-full-access",
+  "service": "running",
+  "folders": [
+   {
+    "path": "/Users/anna/Documents",
+    "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
+    "next": "today at 16:04",
+    "asked": false,
+    "progress": null,
+    "problem": "",
+    "unread": 0
+   },
+   {
+    "path": "/Users/anna/Pictures",
+    "lastBackup": "27 December 2026 at 09:10 (5 days ago)",
+    "next": "soon",
+    "asked": false,
+    "progress": null,
+    "problem": "",
+    "unread": 0
+   }
+  ],
+  "problems": [
+   {
+    "code": "no-full-access",
+    "title": "macOS does not let Rootcellar read all files",
+    "do": "Files that macOS keeps from Rootcellar are not backed up, such as those of Mail, Messages and Safari, and maybe those in Documents and Desktop. Press Give access to change that.",
+    "since": "31 December 2026 at 09:10",
+    "folder": "",
+    "details": "",
+    "service": false,
+    "fix": "access"
+   }
+  ],
+  "leftOut": [
+   "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, set cloud_files to true in the configuration. Then they are fetched, and take up space on this computer.",
+   "In all folders, what matches these rules: *.tmp, node_modules, .DS_Store",
+   "In /Users/anna, the folder /Users/anna/Library/Application Support/Rootcellar, which holds the keys of Rootcellar."
+  ],
+  "notes": [
+   {
+    "code": "no-mail",
+    "text": "No mail is set up, so nobody will be told when a backup fails. For that, add alert.mail_to and alert.smtp_host to /Users/anna/Library/Application Support/Rootcellar/config.yaml."
+   }
+  ],
+  "command": "/Applications/Rootcellar.app/Contents/MacOS/rootcellar"
+ },
  "overdue": {
   "setup": "done",
   "level": "attention",
@@ -332,6 +383,52 @@
     "details": "",
     "service": true,
     "fix": "start"
+   }
+  ],
+  "leftOut": [
+   "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, set cloud_files to true in the configuration. Then they are fetched, and take up space on this computer.",
+   "In all folders, what matches these rules: *.tmp, node_modules, .DS_Store",
+   "In /Users/anna, the folder /Users/anna/Library/Application Support/Rootcellar, which holds the keys of Rootcellar."
+  ],
+  "notes": [],
+  "command": "/Applications/Rootcellar.app/Contents/MacOS/rootcellar"
+ },
+ "missing": {
+  "setup": "done",
+  "level": "stopped",
+  "headline": "Nothing is backed up by itself",
+  "headlineCode": "missing",
+  "service": "missing",
+  "folders": [
+   {
+    "path": "/Users/anna/Documents",
+    "lastBackup": "never",
+    "next": "",
+    "asked": false,
+    "progress": null,
+    "problem": "",
+    "unread": 0
+   },
+   {
+    "path": "/Users/anna/Pictures",
+    "lastBackup": "never",
+    "next": "",
+    "asked": false,
+    "progress": null,
+    "problem": "",
+    "unread": 0
+   }
+  ],
+  "problems": [
+   {
+    "code": "missing",
+    "title": "Nothing is backed up by itself",
+    "do": "Rootcellar is set up, but not installed to run in the background. Press Start backups.",
+    "since": "",
+    "folder": "",
+    "details": "",
+    "service": true,
+    "fix": "install"
    }
   ],
   "leftOut": [

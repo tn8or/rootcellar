@@ -87,6 +87,13 @@ func refusedPages() int { return 0 }
 // renew has nothing to do here: Windows does not let a program be replaced while it runs.
 func (s *shell) renew() {}
 
+// restartInto has nothing to do here: "rootcellar install" does not copy the app.
+func (s *shell) restartInto(string) bool { return false }
+
+// notChosen tells if that is why the dialog gave no file. Wails does not show its error for
+// that to others.
+func notChosen(err error) bool { return err.Error() == "cancelled by user" }
+
 // trayShown tells if the taskbar has the icon.
 func (s *shell) trayShown() bool {
 	err := s.tray.PositionWindow(s.window, 0) // which asks the taskbar where it is

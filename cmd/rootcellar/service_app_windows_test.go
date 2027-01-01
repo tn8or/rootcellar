@@ -1,0 +1,73 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package main
+
+import (
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"testing"
+
+	"golang.org/x/sys/windows"
+
+	"github.com/tn8or/rootcellar/internal/datadir"
+	"github.com/tn8or/rootcellar/internal/service"
+)
+
+// withoutConsole starts a program as the app is, which has none.
+func withoutConsole(cmd *exec.Cmd) {
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.DETACHED_PROCESS}
+}
+
+// download puts this test beside rootcellar.exe, as the app is. The folder has a name that
+// must be quoted.
+func (i *installation) appIn(folder string) (app, program string) {
+	i.t.Helper()
+	dir := filepath.Join(i.dir, folder)
+	app, program = filepath.Join(dir, "rootcellar-app.exe"), filepath.Join(dir, "rootcellar.exe")
+	if err := exec.Command("cmd", "/c", "mkdir", dir).Run(); err != nil {
+		i.t.Fatal(err)
+	}
+	copyTest(i.t, app)
+	if out, err := exec.Command("cmd", "/c", "copy", i.download, program).CombinedOutput(); err != nil {
+		i.t.Fatalf("%v: %s", err, out)
+	}
+	return app, program
+}
+
+// Somebody gets a file, and the window does the rest. Here Windows does not ask for an
+// administrator, as the one who runs the test is one already.
+func TestServiceAppImport(t *testing.T) {
+	i := newInstallation(t)
+	app, program := i.appIn("My downloads")
+	data, file, password := i.bo(program)
+	// The folder for the backups was checked when it was empty, and has files of the preparer now.
+	if err := datadir.OnlyAdministrators(i.disk); err != nil {
+		t.Fatal(err)
+	}
+	i.data = data
+	i.wantStarted(i.asApp(app, data, file, password))
+	if n := i.done(); n != 1 {
+		t.Errorf("%d backups", n)
+	}
+	i.wantRunning()
+}
+
+// What only an administrator finds out is told in the window.
+func TestServiceAppTellsWhyItFailed(t *testing.T) {
+	i := newInstallationTo(t, "")
+	app, program := i.appIn("My downloads")
+	data, file, password := i.bo(program)
+	i.data = data
+	run := i.asApp(app, data, file, password)
+	if run.Failed != "install" || run.Error.Code != "other" || !strings.Contains(run.Error.Text, filepath.Join(i.disk, "backup")) || !strings.Contains(run.Error.Text, "Nothing was changed") {
+		t.Errorf("%s: %+v", run.Failed, run.Error)
+	}
+	if status, err := service.New().Query(); err != nil || status != (service.Status{}) {
+		t.Errorf("it is installed: %+v, %v", status, err)
+	}
+	if err := datadir.OnlyAdministrators(i.folder); err != nil {
+		t.Errorf("others can write what the window shows: %v", err)
+	}
+}

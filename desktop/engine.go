@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tn8or/rootcellar/desktop/internal/bridge"
+	"github.com/tn8or/rootcellar/desktop/internal/first"
 	"github.com/tn8or/rootcellar/desktop/internal/status"
 	"github.com/tn8or/rootcellar/internal/alert"
 	"github.com/tn8or/rootcellar/internal/bundle"
@@ -45,7 +45,7 @@ func (s *shell) overview(ctx context.Context, _ struct{}) (cli.Overview, error) 
 		if ctx.Err() == nil { // or only the page went away
 			s.setStatus(status.Status{})
 		}
-		return o, shown(err)
+		return o, first.Shown(err)
 	}
 	s.looker.Looked(began)
 	var causes []status.Cause
@@ -70,7 +70,7 @@ func (s *shell) act(ctx context.Context, do func(context.Context) error) (any, e
 	s.acting.Lock()
 	defer s.acting.Unlock()
 	if err := do(context.WithoutCancel(ctx)); err != nil {
-		return nil, shown(err)
+		return nil, first.Shown(err)
 	}
 	return nil, nil
 }
@@ -94,12 +94,6 @@ func (s *shell) restart(ctx context.Context, _ struct{}) (any, error) {
 		}
 		return s.engine.Start(ctx)
 	})
-}
-
-// shown is err for the page.
-func shown(err error) error {
-	e := cli.Explain(err)
-	return &bridge.Error{Code: e.Code, Text: e.Text, Do: e.Do}
 }
 
 // backUpFromTray is for the menu, which cannot show why it failed.

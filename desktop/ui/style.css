@@ -160,20 +160,25 @@ main {
   line-height: 1.2;
 }
 
-.empty dl {
-  margin-top: 1.4rem;
+#use-file {
+  margin-top: 1.5rem;
+  padding: 0.5rem 1.4rem;
 }
 
-.empty dt {
-  margin-bottom: 0.4rem;
-  font-weight: 600;
+#by-hand {
+  margin-top: 1.8rem;
 }
 
-.empty dd {
-  margin-bottom: 1.2rem;
+#by-hand summary {
+  color: var(--quiet);
 }
 
-.empty code {
+#by-hand-text {
+  margin: 0.7rem 0 0.5rem;
+}
+
+.empty code,
+.steps code {
   display: inline-block;
   padding: 0.4rem 0.85rem;
   border: 1px solid var(--line);
@@ -181,6 +186,247 @@ main {
   background: var(--surface);
   font: 0.95em / 1.45 var(--mono);
   overflow-wrap: anywhere;
+}
+
+/* The pages for the first start. */
+#setup {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  width: 100%;
+  max-width: 42rem;
+  margin: 0 auto;
+  padding: 2.4rem 1.7rem 1rem;
+}
+
+#setup-form {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+}
+
+#setup-title {
+  font-size: 1.7rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+}
+
+/* It has the keyboard only so that it is read out. */
+#setup-title:focus-visible {
+  outline: none;
+}
+
+#setup-text {
+  margin-top: 0.5rem;
+}
+
+#setup-body {
+  margin-top: 1.5rem;
+  overflow-wrap: anywhere;
+}
+
+#setup-body > p + p,
+#setup-body > .card + .note,
+#setup-body > .note + .card {
+  margin-top: 0.9rem;
+}
+
+#setup-body .card .problem {
+  margin-top: 0.2rem;
+  color: var(--attention);
+}
+
+#setup-body details {
+  margin-top: 0.6rem;
+}
+
+#setup-body summary {
+  color: var(--quiet);
+}
+
+/* The buttons and what goes on stay in sight when a page is longer than the window. */
+#setup-foot {
+  position: sticky;
+  bottom: 0;
+  margin-top: auto;
+  padding: 0.6rem 0 0.8rem;
+  background: var(--window);
+}
+
+#setup-foot::before {
+  position: absolute;
+  right: 0;
+  bottom: 100%;
+  left: 0;
+  height: 1.2rem;
+  background: linear-gradient(transparent, var(--window));
+  content: "";
+  pointer-events: none;
+}
+
+#setup-foot .answer {
+  margin-top: 0;
+}
+
+#setup-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  justify-content: flex-end;
+  margin-top: 0.9rem;
+}
+
+#setup-back {
+  margin-right: auto;
+}
+
+#setup-buttons button {
+  min-width: 6rem;
+}
+
+.strong {
+  font-weight: 600;
+}
+
+.lines {
+  white-space: pre-line;
+}
+
+.note {
+  padding: 0.7rem 1rem;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--working);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.box {
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: calc(var(--radius) + 2px);
+  background: var(--surface);
+}
+
+.box + p {
+  margin-top: 1rem;
+}
+
+.drop {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 2rem 1rem;
+  border: 2px dashed var(--edge);
+  border-radius: calc(var(--radius) + 6px);
+  background: var(--surface);
+  text-align: center;
+}
+
+:root[data-dropping] .drop,
+:root[data-dropping] #begin {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* A sheet of paper with a folded corner. */
+.sheet {
+  width: 2.2rem;
+  height: 2.8rem;
+  background: var(--quiet);
+  clip-path: polygon(0 0, 62% 0, 100% 30%, 100% 100%, 0 100%);
+  opacity: 0.55;
+}
+
+.sheet.small {
+  flex: none;
+  width: 0.9rem;
+  height: 1.15rem;
+}
+
+.chosen {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-bottom: 1.3rem;
+}
+
+.chosen .path {
+  min-width: 0;
+}
+
+.field {
+  display: flex;
+  gap: 0.6rem;
+  margin: 0.35rem 0 0.5rem;
+}
+
+.field button {
+  min-width: 4.6rem;
+}
+
+input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0.45rem 0.7rem;
+  border: 1px solid var(--edge);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  font: 1.1rem / 1.3 var(--mono);
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+#setup-work {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1.1rem;
+}
+
+#setup-work p {
+  flex: 1 0 100%;
+}
+
+#setup-work progress {
+  flex: 1 1 12rem;
+  width: auto;
+  margin: 0;
+}
+
+.steps {
+  margin: 0;
+  padding-left: 1.5rem;
+}
+
+.steps li + li {
+  margin-top: 0.8rem;
+}
+
+.steps + p {
+  margin-top: 1.2rem;
+}
+
+.steps code {
+  display: block;
+  margin-top: 0.4rem;
+}
+
+.bullets > li {
+  position: relative;
+  padding-left: 1.1rem;
+}
+
+.bullets > li::before {
+  position: absolute;
+  left: 0.2rem;
+  content: "\2022" / "";
+}
+
+.bullets > li + li {
+  margin-top: 0.2rem;
 }
 
 /* For a screen reader only. */

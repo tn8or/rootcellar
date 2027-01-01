@@ -565,7 +565,8 @@ func TestOverviewChangesNothingAndIsCheap(t *testing.T) {
 	if after := files(); !reflect.DeepEqual(before, after) {
 		t.Errorf("the data folder was changed:\n%v\n%v", before, after)
 	}
-	if !slices.Equal(m.job.did, []string{"check"}) { // once, which only looks if it can be installed
+	// Once, it only looks if this program can install. On Windows, it knows that without.
+	if len(m.job.did) > 1 || len(m.job.did) == 1 && m.job.did[0] != "check" {
 		t.Errorf("did %q", m.job.did)
 	}
 	// What changes the lock may also have changed the job.

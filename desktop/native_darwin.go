@@ -50,6 +50,9 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
+// notChosen is for an error that only Windows has. Here, the path is "".
+func notChosen(error) bool { return false }
+
 // cannotRun tells what the person must do before the app can run, or "".
 func cannotRun() string { return "" }
 

@@ -1,47 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
 
-// Run with "node --test desktop/ui/test/". It needs Playwright and its Chromium. With
+// Run with "node --test desktop/ui/test/*.test.cjs". It needs Playwright and its Chromium. With
 // PICTURES=<folder>, it also saves how each state looks.
 const assert = require("node:assert/strict");
 const path = require("node:path");
-const { after, before, test } = require("node:test");
-const { chromium } = require("playwright");
-const { about, serve, states } = require("./server.cjs");
-
-let browser;
-before(async () => { browser = await chromium.launch(); });
-after(() => browser.close());
-
-// open shows the page. answers has what the bridge says, by name: a value, or a function of
-// the arguments.
-async function open(t, answers, options = {}) {
-  const calls = [];
-  const server = await serve((name, args) => {
-    calls.push({ name, args });
-    const answer = { about, ready: null, ...answers }[name];
-    return typeof answer === "function" ? answer(args) : answer;
-  });
-  const own = `http://127.0.0.1:${server.address().port}`;
-  const context = await browser.newContext({ viewport: { width: 860, height: 600 }, ...options });
-  const page = await context.newPage();
-  const wrong = [];
-  page.on("pageerror", (error) => wrong.push(String(error)));
-  page.on("console", (message) => {
-    // The page tries an inline script itself, to see that it is refused.
-    if (message.type() === "error" && !/inline script/.test(message.text())) wrong.push(message.text());
-  });
-  page.on("request", (request) => { if (!request.url().startsWith(`${own}/`)) wrong.push(`asked for ${request.url()}`); });
-  t.after(async () => {
-    await context.close();
-    server.closeAllConnections();
-    server.close();
-    if (!options.faulty) assert.deepEqual(wrong, []);
-  });
-  if (options.clock) await page.clock.install();
-  await page.goto(own);
-  await page.waitForFunction(() => document.querySelector("#headline").textContent || document.querySelector("#begin-title").textContent);
-  return { page, calls, count: (name) => calls.filter((c) => c.name === name).length };
-}
+const { test } = require("node:test");
+const { noneTooWide, open, tooPale } = require("./helper.cjs");
+const { about, states } = require("./server.cjs");
 
 const levels = { ok: "All is well", working: "Working", attention: "Needs attention", stopped: "Not backing up", unknown: "Not known" };
 
@@ -151,8 +116,10 @@ test("before anything is set up", async (t) => {
   for (const name of ["none", "unfinished"]) {
     const { page } = await open(t, { overview: states[name] });
     assert.equal(await page.locator("#status").isVisible(), false);
+    assert.ok(await page.getByRole("button", { name: "Use a setup file" }).isVisible());
+    await page.locator("#by-hand summary").click();
     const text = await page.innerText("#begin");
-    assert.ok(text.includes(`${states[name].command} ${name === "none" ? "import <file>" : "setup"}`), text);
+    assert.ok(text.includes(`${states[name].command} setup`), text);
     assert.ok(text.includes("Terminal"));
   }
 });
@@ -178,18 +145,6 @@ test("a long path is shortened in the middle", async (t) => {
   assert.deepEqual(end, { cut: false, text: "/Final version" });
 });
 
-// noneTooWide checks that nothing is wider than the window, or is cut off without a sign.
-async function noneTooWide(page) {
-  const wide = await page.evaluate(() => {
-    const right = document.documentElement.clientWidth;
-    const all = Array.from(document.querySelectorAll("main *")).filter((e) => !e.closest(".unseen, .seen, svg") && e.getClientRects().length);
-    const main = document.querySelector("main");
-    return [main, ...all].filter((e) => e.getBoundingClientRect().right > right + 1 || (e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== "inline"))
-      .map((e) => `${e.tagName}#${e.id}.${e.className}`);
-  });
-  assert.deepEqual(wide, []);
-}
-
 test("text at 200 percent fits in the smallest window", async (t) => {
   for (const name of Object.keys(states)) {
     const { page } = await open(t, { overview: states[name] }, { viewport: { width: 560, height: 420 } });
@@ -203,28 +158,7 @@ test("everything can be read, in light and dark", async (t) => {
     for (const system of ["darwin", "windows", "other"]) {
       for (const name of ["ok", "working", "attention", "stopped", "unknown"]) {
         const { page } = await open(t, { overview: states[name], about: { ...about, system } }, { colorScheme });
-        const low = await page.evaluate(() => {
-          const canvas = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
-          const over = (colours) => {
-            canvas.clearRect(0, 0, 1, 1);
-            for (const colour of colours) { canvas.fillStyle = colour; canvas.fillRect(0, 0, 1, 1); }
-            const [r, g, b] = Array.from(canvas.getImageData(0, 0, 1, 1).data, (v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
-            return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-          };
-          const found = [];
-          for (const e of document.querySelectorAll("main *")) {
-            const hasText = Array.from(e.childNodes).some((n) => n.nodeType === 3 && n.textContent.trim());
-            if (!e.getClientRects().length || (!hasText && !e.matches(".symbol"))) continue;
-            const behind = [];
-            for (let at = e; at; at = at.parentElement) behind.unshift(getComputedStyle(at).backgroundColor);
-            const [a, b] = [over(behind), over([...behind, getComputedStyle(e).color])].sort((x, y) => y - x);
-            const contrast = (a + 0.05) / (b + 0.05);
-            // The accent colour is that of the system, with its own white.
-            if (contrast < (e.matches(".symbol, button.main") ? 3 : 4.5)) found.push(`${e.tagName}.${e.className}#${e.id}: ${contrast.toFixed(2)}`);
-          }
-          return found;
-        });
-        assert.deepEqual(low, [], `${colorScheme}, ${system}, ${name}`);
+        assert.deepEqual(await tooPale(page), [], `${colorScheme}, ${system}, ${name}`);
       }
     }
   }

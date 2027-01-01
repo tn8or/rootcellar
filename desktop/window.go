@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -19,6 +20,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/services/dock"
 
 	"github.com/tn8or/rootcellar/desktop/internal/bridge"
+	"github.com/tn8or/rootcellar/desktop/internal/first"
 	"github.com/tn8or/rootcellar/desktop/internal/quit"
 	"github.com/tn8or/rootcellar/desktop/internal/status"
 	"github.com/tn8or/rootcellar/desktop/ui"
@@ -60,20 +62,24 @@ type shell struct {
 	restarting atomic.Bool  // the background job
 	asked      atomic.Int64 // how often the page or the tray icon has asked how the backups are
 	looker     status.Looker
-	gate       quit.Gate // which each way to quit goes through
+	gate       quit.Gate  // which each way to quit goes through
+	flow       first.Flow // the pages for the first start
 }
 
 // newShell makes the app. With hidden, the window is not shown before the person asks for it.
 func newShell(test *selfTest, hidden bool) *shell {
 	s := &shell{test: test, hidden: hidden, started: make(chan struct{}), dock: dock.New(), notes: newNotifier(), engine: newEngine()}
-	s.page = ui.New(bridge.New(map[string]bridge.Func{
+	s.flow = s.newFlow()
+	funcs := map[string]bridge.Func{
 		"about":     bridge.Call(s.about),
 		"ready":     bridge.Call(s.ready),
 		"overview":  bridge.Call(s.overview),
 		"backUpNow": bridge.Call(s.backUpNow),
 		"start":     bridge.Call(s.start),
 		"restart":   bridge.Call(s.restart),
-	}))
+	}
+	maps.Copy(funcs, s.flow.Funcs())
+	s.page = ui.New(bridge.New(funcs))
 	s.looker = status.Looker{Look: s.look, Unknown: func() { s.setStatus(status.Status{}) }}
 	s.gate = quit.Gate{Work: &s.acting, Soon: quitSoon, Limit: quitLimit, Tell: func() { s.tell("Quit Rootcellar", waitText, func() {}) }, Quit: func() { s.app.Quit() }}
 	options := application.Options{
@@ -87,8 +93,11 @@ func newShell(test *selfTest, hidden bool) *shell {
 			Middleware: func(http.Handler) http.Handler { return s.page },
 		},
 		ErrorHandler: s.failed,
-		ShouldQuit:   s.gate.May, // also when it is the system that wants it
-		Mac:          application.MacOptions{ActivationPolicy: application.ActivationPolicyAccessory},
+		ShouldQuit: func() bool { // also when it is the system that wants it
+			s.flow.Cancel() // what can be stopped without harm does not keep it
+			return s.gate.May()
+		},
+		Mac: application.MacOptions{ActivationPolicy: application.ActivationPolicyAccessory},
 		Windows: application.WindowsOptions{
 			WndClass:                      "Rootcellar",
 			DisableQuitOnLastWindowClosed: true,
@@ -141,6 +150,11 @@ func newShell(test *selfTest, hidden bool) *shell {
 		}
 		go s.looker.Run(context.Background(), time.Tick(status.Tick))
 		go s.renew()
+		if runtime.GOOS == "darwin" {
+			// The person may have given the access in System Settings, where macOS offers to
+			// quit this program and to open it again.
+			go s.flow.Access(false)
+		}
 	})
 	s.makeTray()
 	return s
@@ -249,10 +263,11 @@ type about struct {
 	Version string `json:"version"`
 	System  string `json:"system"`
 	Accent  string `json:"accent"` // as rgb(0,122,255)
+	Setup   bool   `json:"setup"`  // the last pages of the setup were not seen yet
 }
 
 func (s *shell) about(context.Context, struct{}) (about, error) {
-	return about{Version: version(), System: runtime.GOOS, Accent: s.app.Env.GetAccentColor()}, nil
+	return about{Version: version(), System: runtime.GOOS, Accent: s.app.Env.GetAccentColor(), Setup: s.flow.Unfinished()}, nil
 }
 
 type ready struct {
