@@ -290,7 +290,7 @@ func TestEndToEnd(t *testing.T) {
 	w := newWorld(t)
 	file := filepath.Join(w.docs, "note [1].txt")
 	w.write(file, "the first version")
-	setup := w.setUp().want(0, words("setup"), "already set up")
+	setup := w.setUp().want(0, words("setup"), "The configuration is\n\n  "+w.data.Config(), "already set up")
 	if recoveryCode.MatchString(setup) {
 		t.Error("a second setup shows a code")
 	}

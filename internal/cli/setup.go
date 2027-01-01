@@ -73,6 +73,7 @@ func (c *call) setup() error {
 	if err != nil {
 		return err
 	}
+	c.say("The configuration is\n\n  %s\n", c.dir.Config())
 	// If the setup was finished, or was before its state was damaged, it is from a version
 	// that did not save the home folder. This may be another person, so install asks.
 	if _, err := os.Stat(c.damagedState()); errors.Is(err, fs.ErrNotExist) && !s.state.RecoveryConfirmed {
