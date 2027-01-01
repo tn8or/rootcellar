@@ -78,6 +78,23 @@ func TestEdit(t *testing.T) {
 		"without one in lines": {"exclude:\n  - |-\n    a\n  - \"b\n    c\"\n  - d\nfolders: [{path: /a}]\n", remove("b c"),
 			"exclude:\n  - |-\n    a\n  - d\nfolders: [{path: /a}]\n"},
 
+		"without the last in the app": {"exclude:\n  # Caches\n  - a\n  # Added in the app.\n  - 'b'\nfolders: [{path: /a}]\n", remove("b"),
+			"exclude:\n  # Caches\n  - a\nfolders: [{path: /a}]\n"},
+		"without one of the app": {"exclude:\n  # Caches\n  - a\n  # Added in the app.\n  - 'b'\n  - 'c'\nfolders: [{path: /a}]\n", remove("b"),
+			"exclude:\n  # Caches\n  - a\n  # Added in the app.\n  - 'c'\nfolders: [{path: /a}]\n"},
+		"without the second of the app": {"exclude:\n  # Added in the app.\n  - 'b'\n  - 'c'\nfolders: [{path: /a}]\n", remove("c"),
+			"exclude:\n  # Added in the app.\n  - 'b'\nfolders: [{path: /a}]\n"},
+		"without the app's, before others": {"exclude:\n  # Added in the app.\n  - 'b'\n  # Mine\n  - c\nfolders: [{path: /a}]\n", remove("b"),
+			"exclude:\n  # Mine\n  - c\nfolders: [{path: /a}]\n"},
+		"without a rule, a comment further in": {"exclude:\n- a\n  # Photos I made\n- b\nfolders: [{path: /a}]\n", remove("a"),
+			"exclude:\n  # Photos I made\n- b\nfolders: [{path: /a}]\n"},
+		"rule, below a comment at the end": {"exclude:\n  # Caches\n  - a\n  # Photos\n\n# folders\nfolders: [{path: /a}]\n", add("b"),
+			"exclude:\n  # Caches\n  - a\n  # Photos\n  # Added in the app.\n  - 'b'\n\n# folders\nfolders: [{path: /a}]\n"},
+		"rule, below the heading at the end": {"exclude:\n  # Caches\n  - a\n  # Added in the app.\nfolders: [{path: /a}]\n", add("b"),
+			"exclude:\n  # Caches\n  - a\n  # Added in the app.\n  - 'b'\nfolders: [{path: /a}]\n"},
+		"rule, a comment that may be of what follows": {"exclude:\n# Caches\n- a\n# The folders\nfolders: [{path: /a}]\n", add("b"),
+			"exclude:\n# Caches\n- a\n# Added in the app.\n- 'b'\n# The folders\nfolders: [{path: /a}]\n"},
+
 		"rule in a folder": {"folders:\n  - path: /a\n    every: 4h\n    # exclude: [x]\n  - path: /b\n", in("/a", Rules{Add: []string{"b"}}),
 			"folders:\n  - path: /a\n    every: 4h\n    exclude:\n      - 'b'\n    # exclude: [x]\n  - path: /b\n"},
 		"rule in a folder, in braces": {"folders: [{path: /a}]\n", in("/a", Rules{Add: []string{"b"}}), "folders: [{path: /a, exclude: ['b']}]\n"},
@@ -179,6 +196,23 @@ func TestEditSuggested(t *testing.T) {
 		if again, err := ReadWritten(got); err != nil || !slices.Equal(again.Exclude, w.Exclude) {
 			t.Errorf("%s: %q, %v", system, again.Exclude, err)
 		}
+	}
+}
+
+// A rule that comes and goes leaves nothing.
+func TestEditBackAndForth(t *testing.T) {
+	before := target + "exclude:\n  # Mine\n  - a\nfolders:\n  - path: /a\n"
+	text := []byte(before)
+	for range 3 {
+		for _, c := range []Change{{Exclude: Rules{Add: []string{"b", "c"}}}, {Exclude: Rules{Remove: []string{"b", "c"}}}} {
+			var err error
+			if text, err = Edit(text, c); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if string(text) != before {
+		t.Errorf("got\n%s", text)
 	}
 }
 

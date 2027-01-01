@@ -73,7 +73,8 @@ var ErrNoSuchFolder = errors.New("the folder is not in the configuration")
 // step, what the whole text means is compared with what it should mean. If that differs, as
 // where two lists are the same by an anchor, the error is a *ByHandError.
 //
-// Comments above what is removed are kept, as they may be about more than that.
+// Comments above what is removed are kept, as they may be about more than that, and so are
+// those below a rule. The app's own heading goes with the last rule below it.
 func Edit(text []byte, change Change) ([]byte, error) {
 	m, err := meaningOf(text)
 	if err != nil {
@@ -287,14 +288,19 @@ func (e *editor) dashLine(item *yaml.Node) (int, bool) {
 // after returns the first line after what begins in line n. next is the line where the next
 // thing begins. Comments before that belong to it, unless they are further in than indent.
 func (e *editor) after(n, next int, indent string) int {
-	end := next
-	for end > n+1 && (isEmpty(e.line(end-1)) || isComment(e.line(end-1))) {
-		end--
-	}
+	end := e.afterAlone(n, next)
 	for end < next && isComment(e.line(end)) && len(indentOf(e.line(end))) > len(indent) {
 		end++
 	}
 	return end
+}
+
+// afterAlone is after without any comment.
+func (e *editor) afterAlone(n, next int) int {
+	for next > n+1 && (isEmpty(e.line(next-1)) || isComment(e.line(next-1))) {
+		next--
+	}
+	return next
 }
 
 // entry is a setting in a mapping.
@@ -563,7 +569,14 @@ func (e *editor) removeItem(list entry, i, of int, means func(*meaning)) error {
 	if !ok || next <= begin {
 		return &ByHandError{item.Line}
 	}
-	return e.step(item.Line, e.start(begin), e.start(e.after(begin, next, indentOf(e.line(begin)))), "", means)
+	if item.Kind == yaml.MappingNode { // what is further in may be a setting that is turned off
+		return e.step(item.Line, e.start(begin), e.start(e.after(begin, next, indentOf(e.line(begin)))), "", means)
+	}
+	end := e.afterAlone(begin, next)
+	if strings.TrimSpace(e.line(begin-1)) == ownRules && (i+1 == of || !isDash(e.line(end))) {
+		begin-- // as nothing is left below the heading
+	}
+	return e.step(item.Line, e.start(begin), e.start(end), "", means)
 }
 
 // addItem adds an item at the end of the list, which is a setting in the mapping in. A heading
@@ -595,8 +608,14 @@ func (e *editor) addItem(list entry, in *yaml.Node, item, heading string, means 
 	}
 	indent := indentOf(e.line(begin))
 	text := indent + "- " + item + "\n"
+	end := e.after(begin, list.next, indent)
 	if heading != "" {
-		n := begin - 1
+		// Comments at the end of the list are about what was there. Without an indent, they may
+		// be about what comes next.
+		for indent != "" && end < list.next && isComment(e.line(end)) && indentOf(e.line(end)) == indent {
+			end++
+		}
+		n := end - 1
 		for n > line && !isComment(e.line(n)) {
 			n--
 		}
@@ -604,7 +623,7 @@ func (e *editor) addItem(list entry, in *yaml.Node, item, heading string, means 
 			text = indent + heading + "\n" + text
 		}
 	}
-	at, text := e.linesBefore(e.after(begin, list.next, indent), text)
+	at, text := e.linesBefore(end, text)
 	return e.step(last.Line, at, at, text, means)
 }
 
