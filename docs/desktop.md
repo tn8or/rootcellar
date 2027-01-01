@@ -15,7 +15,7 @@ The code is in `desktop/`, a Go module of its own, so that the command line and 
 
 The command `wails3` is not used. The tag `production` must be: without it, Wails builds the window with developer tools.
 
-`rootcellar-app --self-test <file>` opens the window, waits until the page has called Go, looks for the tray icon, tries to leave the page, and hides the window. The file must not be there before. It writes `{"window":true,"tray":true,"bridge":true}` and ends with 0. If anything fails, or after 30 seconds, it ends with 1, and `detail` in the file says why. CI runs it on both systems.
+`rootcellar-app --self-test <file>` opens the window, waits until the page has called Go, looks for the tray icon, tries to leave the page, and hides the window. The file must not be there before. It writes `{"window":true,"tray":true,"bridge":true}` and ends with 0. If anything fails, or after 90 seconds, it ends with 1, and `detail` in the file says why. CI runs it on both systems.
 
 The page can also be opened in any browser, without Go: `node desktop/ui/test/server.cjs attention` shows one of the states in `desktop/ui/test/states.json`. `node --test desktop/ui/test/*.test.cjs` tests the page so, with Playwright and its Chromium, and CI does too. With `PICTURES=<folder>`, it saves how each state looks in light and dark. `docs/window.png` in the README is `ok-light.png` from there, with the invented data of `states.json`: make it again when the window looks different. Go checks that `states.json`, `setup.json`, `folders.json` and `restore.json` have the same fields as what the program sends. In a browser, `node desktop/ui/test/server.cjs none` goes through the pages for the first start too, with any password.
 

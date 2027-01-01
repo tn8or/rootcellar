@@ -13,7 +13,9 @@ import (
 	"time"
 )
 
-const selfTestLimit = 30 * time.Second
+// selfTestLimit is for a slow computer where the window has never been opened. There, WebView2 once
+// took 22 seconds to start the first time, and what comes after takes about 12.
+const selfTestLimit = 90 * time.Second
 
 // selfTest proves that the app works on this computer: it opens the window, lets the page
 // call Go, looks for the tray icon, and tries to leave the page. It writes the result to a
