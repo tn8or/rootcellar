@@ -664,7 +664,7 @@ func TestStatusAndTheBackgroundJob(t *testing.T) {
 		none       = `Start it with "rootcellar run".`
 		oldWindow  = "Stop it and restart it, or the changes are not used."
 		blocked    = "Rootcellar is running in a window. The background job cannot start until you stop it there."
-		oldJob     = `Run "rootcellar stop" and then "rootcellar start", or the changes are not used.`
+		oldJob     = `Run "rootcellar restart", or the changes are not used.`
 	)
 	const unknown = "Rootcellar cannot tell whether it runs in the background: cannot tell"
 	texts := []string{unknown, background, starting, stopped, window, running, none, oldWindow, blocked, oldJob}
@@ -727,13 +727,13 @@ func TestStopAndStartInTexts(t *testing.T) {
 	m.job.release()
 	m.job.takeLock("run"+datadir.Hosted, false)
 	m.want(1, "check", nil, `Run "rootcellar stop" first, and "rootcellar start" when it is done`)
-	m.want(1, "backup", nil, `Run "rootcellar stop" and then "rootcellar start", and try again`)
+	m.want(1, "backup", nil, `Run "rootcellar restart", and try again`)
 
 	var out bytes.Buffer
 	s := &session{call: &call{Program: m.program, ctx: t.Context(), dir: m.dir}, version: "new"}
 	s.Out = &out
 	s.mailWorks()
-	if want := `Run "rootcellar stop" and then "rootcellar start" to use this one.`; !strings.Contains(out.String(), want) {
+	if want := `Run "rootcellar restart" to use this one.`; !strings.Contains(out.String(), want) {
 		t.Errorf("said %q", &out)
 	}
 }
@@ -962,9 +962,9 @@ func TestInstallAsksForAccess(t *testing.T) {
 		"turned on": {1, "", "\n", again, 1,
 			[]string{"now runs in the background", notBacked, page, app, "Press Enter", "now has Full Disk Access"}, []string{"does not have"}},
 		"not turned on": {2, "", "\n", again, 1,
-			[]string{"now runs in the background", page, "still does not have Full Disk Access", notBacked, `"rootcellar stop" and "rootcellar start"`}, []string{"now has"}},
+			[]string{"now runs in the background", page, "still does not have Full Disk Access", notBacked, `"rootcellar restart"`}, []string{"now has"}},
 		"nobody answers": {1, "", "", installedAnew, 1,
-			[]string{"now runs in the background", page, "does not have Full Disk Access", `"rootcellar stop" and "rootcellar start"`}, []string{"now has"}},
+			[]string{"now runs in the background", page, "does not have Full Disk Access", `"rootcellar restart"`}, []string{"now has"}},
 		"offline": {1, restic.Offline.String(), "\n", again, 1,
 			[]string{"has not opened the backups yet", page, "now has Full Disk Access"}, nil},
 	} {
@@ -1108,7 +1108,7 @@ func TestRunTellsAboutTheAccess(t *testing.T) {
 	run(true, true, true)
 	m.job.status = service.Status{Installed: true}
 	m.want(0, "status", nil, problem, mail,
-		`What to do: Open System Settings, Privacy & Security, Full Disk Access, and turn on Rootcellar. Then run "rootcellar stop" and "rootcellar start".`)
+		`What to do: Open System Settings, Privacy & Security, Full Disk Access, and turn on Rootcellar. Then run "rootcellar restart".`)
 	m.job.status = service.Status{}
 	m.want(0, "status", nil)
 	if strings.Contains(m.out.String(), problem) {

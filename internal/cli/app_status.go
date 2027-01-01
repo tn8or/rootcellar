@@ -64,7 +64,9 @@ type Folder struct {
 	Path       string    `json:"path"`       // or "photos" for the Photos library, which has no folder to show
 	LastBackup string    `json:"lastBackup"` // when it was done, or "never"
 	Began      string    `json:"began"`      // when that began, and how long it took; "" if not known
-	Next       string    `json:"next"`       // when; "" if that is not known, or a backup runs
+	Next       string    `json:"next"`       // when; "" if that is not known, a backup of it runs, or it waits for another one
+	WaitsFor   string    `json:"waitsFor"`   // the folder whose backup must end before the one of this, as Path, or ""
+	CutOff     bool      `json:"cutOff"`     // its last backup was stopped before it had ended, and goes on when it is its turn
 	Asked      bool      `json:"asked"`      // a person has asked for a backup, which has not been seen yet
 	Progress   *Progress `json:"progress"`   // of the backup that runs, or nil
 	Problem    string    `json:"problem"`    // the title of the first one, or ""
@@ -416,24 +418,26 @@ const clockLeeway = time.Minute
 func (l *look) backups(s *session, setup *loadedSetup, b background) {
 	o := &l.out
 	issues := s.issues(b)
-	anyRuns, future := false, ""
-	var working []Note
+	runsNow, waiting := s.turns(b, l.now)
+	future := ""
 	for _, f := range s.cfg.Folders {
 		st := s.state.Folders[f.Path]
 		done, began := lastBackup(st, l.now)
-		folder := Folder{Path: l.c.forApp(f.Path), LastBackup: done, Began: began, Unread: len(st.FailingFiles), Photos: []string{}}
-		runs := b.backsUp(st)
+		folder := Folder{Path: l.c.forApp(f.Path), LastBackup: done, Began: began, Unread: unread(st), Photos: []string{}}
+		runs := f.Path == runsNow
+		working := true // as in status
 		if l.c.isPhotos(f.Path) {
-			folder.Photos = l.c.photosFacts(runs)
+			folder.Photos, working = l.c.photosFacts(runs)
 		}
 		if runs {
-			anyRuns = true
-			folder.Progress = l.progress(f.Path, st)
+			folder.Progress = l.progress(f.Path, st, working)
 			text := "Backing up " + lower(l.nameOf(f.Path))
 			if p := folder.Progress.Percent; p >= 0 {
 				text += fmt.Sprintf(", %d%%", p)
 			}
-			working = append(working, Note{"backing-up", text})
+			l.busy = append([]Note{{"backing-up", text}}, l.busy...)
+		} else if slices.Contains(waiting, f.Path) {
+			folder.WaitsFor, folder.CutOff = l.c.forApp(runsNow), unfinished(st)
 		} else if b.running {
 			folder.Next = nextTime(engine.NextBackup(f, st, l.now), l.now)
 		}
@@ -452,18 +456,13 @@ func (l *look) backups(s *session, setup *loadedSetup, b background) {
 		}
 		o.Folders = append(o.Folders, folder)
 	}
-	l.busy = append(working, l.busy...)
 	if future != "" { // which the next backup of it solves
 		l.wrong(Problem{Code: "clock", Title: "The clock of this computer seems to have been changed",
 			Do: fmt.Sprintf(`The last backup of %s has a time that has not come yet, so Rootcellar cannot tell how old it is. Check the date and the time of this computer. If they are right, press Back up now.`, lower(l.nameOf(future)))}, "")
 	}
 
 	for _, i := range issues {
-		runs := anyRuns
-		if i.Folder != "" {
-			runs = slices.ContainsFunc(o.Folders, func(f Folder) bool { return f.Path == l.c.forApp(i.Folder) && f.Progress != nil })
-		}
-		if maybeSolved(i, runs) {
+		if maybeSolved(i, runsNow != "" && (i.Folder == "" || i.Folder == runsNow)) {
 			l.note("before-"+i.Code, "Before the backup that runs now: "+i.Title+".")
 			continue
 		}
@@ -484,7 +483,7 @@ func (l *look) backups(s *session, setup *loadedSetup, b background) {
 			Do:    fmt.Sprintf("Check the settings for mail in %s. While Rootcellar runs, it keeps trying.", l.c.dir.Config()),
 			Since: e.At.Local().Format(timeFormat), Details: alert.Indent(e.Text)}, "mail")
 	}
-	if note := s.startedOffline(b, issues); note != "" && !anyRuns {
+	if note := s.startedOffline(b, issues); note != "" && runsNow == "" {
 		l.note("started-offline", note)
 	}
 	if note := s.noMailSetUp(); note != "" {
@@ -499,8 +498,10 @@ func (l *look) backups(s *session, setup *loadedSetup, b background) {
 // leftOut tells what is not backed up.
 func (l *look) leftOut(s *session, setup *loadedSetup) {
 	add := func(format string, args ...any) { l.out.LeftOut = append(l.out.LeftOut, fmt.Sprintf(format, args...)) }
-	if restic.KnowsCloudFiles && !s.cfg.CloudFiles {
-		add("%s", strings.Join(strings.Fields(s.cloudNote()), " "))
+	if note := l.inWindow(l.c, strings.Join(strings.Fields(s.cloudNote()), " ")); s.cfg.CloudFiles && note != "" {
+		l.note("cloud-files", note)
+	} else if note != "" {
+		add("%s", note)
 	}
 	if rules := setup.rules.Exclude; len(rules) > 0 {
 		add("In all folders, what matches these rules: %s", strings.Join(rules, ", "))
@@ -515,11 +516,11 @@ func (l *look) leftOut(s *session, setup *loadedSetup) {
 		if s.state.Folders[f.Path].NoSnapshot != "" {
 			add("In %s, maybe some files: %s", f.Path, noShadowCopy)
 		}
-		if n := len(s.state.Folders[f.Path].FailingFiles); n > 0 {
+		if n := unread(s.state.Folders[f.Path]); n > 0 {
 			add("In %s, %s that could not be read.", f.Path, count(n, "file"))
 		}
 	}
-	if n := len(s.state.Folders[l.c.photosFolder()].FailingFiles); n > 0 && s.cfg.Photos != nil {
+	if n := unread(s.state.Folders[l.c.photosFolder()]); n > 0 && s.cfg.Photos != nil {
 		add("Of the Photos library, %d that could not be fetched from Photos.", n)
 	}
 	if setup.photosNote != "" {
@@ -527,12 +528,16 @@ func (l *look) leftOut(s *session, setup *loadedSetup) {
 	}
 }
 
-func (l *look) progress(path string, st state.FolderState) *Progress {
+// unread is how many files the newest backup could not read. The state does not list them all.
+func unread(st state.FolderState) int { return max(len(st.FailingFiles), st.Unreadable) }
+
+// progress is without numbers if restic does not work now, as they are then old.
+func (l *look) progress(path string, st state.FolderState, working bool) *Progress {
 	p := &Progress{Percent: -1, Note: resumes(st)}
 	if ran := l.now.Sub(st.LastAttempt); ran >= 0 {
 		p.Running = duration(ran)
 	}
-	if r, ok := progress.Read(l.c.dir.Progress(), path, st.LastAttempt, l.now); ok {
+	if r, ok := progress.Read(l.c.dir.Progress(), path, st.LastAttempt, l.now); ok && working {
 		p.Done, p.Speed, p.Left, p.Percent = progressParts(r)
 	}
 	return p

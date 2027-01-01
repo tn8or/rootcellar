@@ -31,6 +31,8 @@ export const texts = {
   last: "Last backup: {time}",
   next: "Next: {time}",
   waiting: "A backup has been asked for",
+  waits: "Waiting for its turn. Running now: {name}",
+  cutOff: "Its newest backup was stopped before it had ended, and goes on with what is left",
   unread: { one: "1 file could not be read", more: "{count} files could not be read" },
   progress: "Backup of {name}",
   running: "Backing up now",
@@ -231,7 +233,7 @@ export const texts = {
     removeHere: "Remove {rule}, only in {name}",
     photosOn: "Photos is turned on, also for what is only in iCloud. {saved}",
     photosOff: "It is not backed up as such. If this Mac has “Optimize Mac Storage” turned on, most originals are only in iCloud, and not in the backups of your folders either.",
-    photosHow: "This page cannot change that. It is the setting “photos” in this file. After a change there, Rootcellar must be stopped and started again:",
+    photosHow: "This page cannot change that. After a change there, press Start again on the first page. It is the setting “photos” in this file:",
     everywhere: "Left out in all folders",
     everywhereText: "Rootcellar suggests to leave out the groups below. Each says what it is. Remove a line to back it up.",
     own: "Other names and patterns",
@@ -251,7 +253,12 @@ export const texts = {
 
     cloud: "Files that are only in the cloud",
     cloudSwitch: "Back them up too",
-    cloudText: "If this is off, files that are only in the cloud are not backed up. OneDrive, iCloud and Dropbox can show such files. If it is on, all of them are fetched to this computer and backed up. That can take long and fill the disk.",
+    cloudText: "If this is off, files that are only in the cloud are not backed up. OneDrive, iCloud and Dropbox can show such files. {on}",
+    // The same as cloudWarning in internal/cli/cloud.go.
+    cloudOn: {
+      darwin: "If it is on, all of them are fetched to this computer and backed up. That can take long. They stay on the disk, and there must be room for all of them, as Rootcellar does not free the space again yet.",
+      windows: "If it is on, Rootcellar tries to back them up, but it cannot fetch them while it runs in the background, and lists them as files that could not be read. Let OneDrive or Dropbox always keep them on this computer instead.",
+    },
 
     saving: "Saving…",
     savingAndStarting: "Saving, and starting Rootcellar again. This can take a minute.",

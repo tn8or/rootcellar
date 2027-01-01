@@ -56,7 +56,7 @@ test("the Photos library is told, and is nothing to change here", async (t) => {
     assert.equal(await part.count(), text ? 1 : 0);
     if (!text) continue;
     const told = await part.textContent();
-    assert.ok(told.includes(text) && told.includes(folders.settings.file) && told.includes("must be stopped and started again"), told);
+    assert.ok(told.includes(text) && told.includes(folders.settings.file) && told.includes("press Start again on the first page"), told);
     assert.ok(!/are backed up/.test(told), told); // which is not known
     assert.equal(await part.locator("button, input, select").count(), 0);
   }
@@ -86,6 +86,14 @@ test("saves only what was changed", async (t) => {
   await has(page, "Your changes are saved, and Rootcellar uses them.");
   assert.deepEqual(saved(), { version: "5f2c", use: true, change: { ...nothing, every: { "~/Pictures": "24h" },
     exclude: { add: ["~/Movies"], remove: ["~/Downloads"] }, excludeIn: { "~/Documents": { add: [], remove: ["*.iso"] } }, cloudFiles: true } });
+});
+
+test("the switch for files in the cloud says what it would surprise a person with", async (t) => {
+  for (const [settings, part] of [[{}, "must be room for all of them, as Rootcellar does not free the space again yet"], [windows, "cannot fetch them while it runs in the background"]]) {
+    const { page } = await start(t, { ...settings, folders: { ...folders.settings, cloud: "on" } });
+    const text = await page.textContent("#cloud-text");
+    assert.ok(text.includes(part) && !text.includes("{"), text);
+  }
 });
 
 test("a change that is taken back is none", async (t) => {

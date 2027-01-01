@@ -429,6 +429,14 @@ func TestServiceControl(t *testing.T) {
 	if second == first {
 		t.Errorf("process %d again", first)
 	}
+	i.say(i.program, 0, words("restart"), "is started again")
+	i.waitUntil("the restart", time.Minute, i.running)
+	i.wantRunning()
+	if third := i.pid(); third == second {
+		t.Errorf("process %d again after restart", third)
+	} else {
+		second = third
+	}
 
 	// Install again while it runs.
 	before, err := os.Stat(i.program)
@@ -546,6 +554,8 @@ func TestServiceBacksUpOpenFiles(t *testing.T) {
 	p.types(0, installed+"status", "is installed, but stopped")
 	p.types(0, installed+"start", "is started")
 	i.waitUntil("the start", time.Minute, i.running)
+	p.types(0, installed+"restart", "is started again")
+	i.waitUntil("the restart", time.Minute, i.running)
 	p.types(1, installed+"uninstall", `"Run as administrator"`)
 
 	// What runs as SYSTEM can only be changed by administrators, by the access lists and

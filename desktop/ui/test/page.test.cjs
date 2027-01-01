@@ -99,6 +99,9 @@ test("the progress of a backup", async (t) => {
   const text = await page.innerText("#folders");
   for (const part of ["Time left: about 3 hours", "Backing up for 1 hour", "Reading 10.0 MB/s"]) assert.ok(text.includes(part), part);
   assert.equal(await page.getByRole("button", { name: "Back up Documents now" }).count(), 0);
+  // Only one backup runs at a time.
+  const next = (await page.locator("#folders li").nth(1).innerText()).replace(/\s+/g, " ");
+  for (const part of ["goes on with what is left", "Waiting for its turn. Running now: Documents"]) assert.ok(next.includes(part), next);
 });
 
 test("the Photos library has a name and how many are backed up, and no path", async (t) => {

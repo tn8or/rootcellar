@@ -93,7 +93,10 @@ function updateFolder(row, folder) {
   showPath(part(row, "where"), folder.path, name);
   say(part(row, "photos"), folder.photos.join("\n"));
   const times = [fill(texts.last, { time: folder.lastBackup })];
-  if (folder.asked) times.push(texts.waiting);
+  if (folder.waitsFor) {
+    times.push(fill(texts.waits, { name: baseName(folder.waitsFor, system) }));
+    if (folder.cutOff) times.push(texts.cutOff);
+  } else if (folder.asked) times.push(texts.waiting);
   else if (folder.next) times.push(fill(texts.next, { time: folder.next }));
   say(part(row, "times"), times.join(" · "));
   // What was changed after it began may not be in it.

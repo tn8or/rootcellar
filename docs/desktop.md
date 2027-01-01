@@ -34,6 +34,8 @@ The app writes warnings and errors of its own to `app.log`, in `~/Library/Applic
 
 - **Order:** `look.decide` in `app_status.go` decides what comes first: stopped, attention, unknown, working, ok. What is wrong comes before what goes on, and "ok" needs the background job, no problem, and a backup of every folder that is new enough. That is `no_success_for`, or for a folder with a longer interval that interval plus `no_success_for`, as for the mails.
 - **A problem that the backup that runs now may solve** is a note and not a problem until that has ended, as in `status`.
+- **Only one backup runs at a time.** `session.turns` tells `status` and the window which one it is, and which folders wait for it. One of those whose newest backup was stopped goes on when it is its turn. While photos are fetched, restic does not work, and what it said about the portion before is not shown.
+- **Files that are only in the cloud:** the texts are those of `status`, with the name of the switch in place of `cloud_files`. What would surprise a person who turns it on is in `cloudWarning` in `cloud.go`, and `cloudOn` in `texts.js` says the same on the page for folders.
 - **Cheap:** the page asks every 2 seconds while it can be seen, and the tray icon every 30 seconds otherwise. Each time reads a few files in the data folder. The system is asked about the background job at most every 10 seconds, or when the lock has changed, as that starts `launchctl` on a Mac. The disks with the folders and the target are only looked at when the configuration has changed, and again every 5 minutes, or 30 seconds after an error. Nobody waits more than a second for them, as they may be on a network, and the last result counts until there is a new one.
 - **No secrets are read.** Whether the password for mail is missing is what the running copy has written in the lock.
 - **The lock** has what the running copy found when it started: if it could open the backups and the network shares, and since when it runs. What it found is a problem until a backup has succeeded after that. No network is only a note. A backup that is not finished runs only if it began after that time, as one from before was cut off. So if the clock is set back after the start, a backup that runs is not shown before the clock has passed that time again. The lock is read before the state file.
@@ -66,7 +68,7 @@ The texts from Go are in English. So that the window can have them in another la
 | `forget-`, `prune-`, `check-` or `trial-`, followed by a name in `kindNames` or `overdue` | Problem with the upkeep |
 | `before-` followed by the code of a problem | Note: it was so before the backup that runs now |
 | `newer-version-runs`, `other-version-runs`, `older-in-window` | Note: another version runs |
-| `busy`, `job-unknown`, `started-offline`, `last-mail`, `no-mail`, `cleanup-paused` | Other notes |
+| `busy`, `job-unknown`, `started-offline`, `last-mail`, `no-mail`, `cleanup-paused`, `cloud-files` | Other notes |
 
 The errors of what the person asks for have a code too. Those for the first start:
 
@@ -104,7 +106,7 @@ Those for old backups and getting files back:
 | `not-listed` | The page asked for something that Go has not shown. It must begin again |
 | `not-there`, `not-reachable`, `no-backups`, `no-key`, `not-set-up`, `busy`, `other` | The text says it all |
 
-`fix` of a problem names a button: `start` and `restart` do it at once, and `install`, `update` and `access` open a page. The first one stands at the top, and another one beside its problem. An error `not-started` of `restart` offers Start.
+`fix` of a problem names a button: `start` and `restart` do it at once, and `install`, `update` and `access` open a page. The first one stands at the top, and another one beside its problem. An error `not-started` of `restart` offers Start. With settings that cannot be used, `restart` changes nothing and ends with `not-restarted`, as the command does, since the job would otherwise end its backups.
 
 ## The first start
 

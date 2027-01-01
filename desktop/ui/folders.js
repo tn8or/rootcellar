@@ -289,7 +289,7 @@ export class FoldersPage {
     box.setAttribute("aria-describedby", "cloud-text");
     box.onchange = () => { this.#cloud = box.checked ? "on" : "off"; this.#changed(); };
     const label = make("label", "switch", box, words.cloudSwitch);
-    const text = make("p", "quiet", words.cloudText);
+    const text = make("p", "quiet", fill(words.cloudText, { on: words.cloudOn[this.#system() === "windows" ? "windows" : "darwin"] }));
     text.id = "cloud-text";
     return make("section", "", make("h2", "", words.cloud), label, text);
   }

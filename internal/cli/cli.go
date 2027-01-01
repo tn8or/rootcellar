@@ -143,6 +143,7 @@ var commands = []command{
 	{name: "uninstall", help: "Stop running in the background. The setup and the backups\nare kept.", run: (*call).uninstall},
 	{name: "start", help: "Start what runs in the background.", run: (*call).startJob},
 	{name: "stop", help: "Stop it, until the next restart or login.", run: (*call).stopJob},
+	{name: "restart", help: "Stop it and start it again, so that it uses a configuration\nthat was changed.", run: (*call).restartJob},
 	{name: "snapshots", params: "<folder>", help: "List the backups of a folder, or of \"photos\".", least: 1, most: 1, run: (*call).snapshots},
 	{name: "restore", params: "<snapshot> <path> --to <folder>",
 		help:  "Restore a file or folder to a new folder. The snapshot\nis an ID from snapshots, or latest.",

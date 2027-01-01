@@ -26,12 +26,20 @@ var (
 		`Start it with "rootcellar start".`, `Press Start to start it.`,
 		`To ask now, run "rootcellar backup photos"`, `To ask now, press Back up now`,
 		`exclude them in the configuration`, `leave them out on the page `+changePage,
-		`to exclude in the configuration, and stop and start in the same way`, `to what is left out, on the page `+changePage,
+		`to exclude in the configuration, and restart in the same way`, `to what is left out, on the page `+changePage,
+		`To include them all, set cloud_files to true in the configuration.`, `To include them all, turn on `+cloudSwitch+` on the page `+changePage+`.`,
+		`cloud_files is true, so files`, `Files`,
+		`To leave them out, set cloud_files to false in the configuration.`, `To leave them out, turn off `+cloudSwitch+` on the page `+changePage+`.`,
+		`Set cloud_files to false in the configuration to leave them out,`, `Turn off `+cloudSwitch+` on the page `+changePage+` to leave them out,`,
 	)
 )
 
-// changePage is the button for the page about folders. texts.js has the same.
-const changePage = `"Change what is backed up…"`
+// What texts.js calls the button for the page about folders, and the switch on it for files that
+// are only in the cloud.
+const (
+	changePage  = `"Change what is backed up…"`
+	cloudSwitch = `"Back them up too"`
+)
 
 // inWindow is a text from the command line for the window: what it can do itself has the name
 // of its button, and each command is written as it works on this computer.

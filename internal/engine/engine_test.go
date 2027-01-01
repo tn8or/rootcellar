@@ -1008,6 +1008,9 @@ func TestFailingFilesLimit(t *testing.T) {
 	if len(files) != 1000 || !files["/a/old"].Equal(start) {
 		t.Errorf("%d files, the old one since %v", len(files), files["/a/old"])
 	}
+	if got := b.State.Folders["/a"].Unreadable; got != 5001 {
+		t.Errorf("%d unreadable files, want all 5001", got)
+	}
 }
 
 func TestStateNotSaved(t *testing.T) {

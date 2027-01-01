@@ -243,7 +243,7 @@ func TestWindowNeverTellsABareCommand(t *testing.T) {
 				setOnWindows(t, false)
 				m := newMachine(t)
 				folder := m.withPhotos()
-				withAlert := "alert: {mail_to: me@example.com, smtp_host: mail.example.com, smtp_user: me}\n"
+				withAlert := "cloud_files: true\nalert: {mail_to: me@example.com, smtp_host: mail.example.com, smtp_user: me}\n"
 				m.configure(m.text() + withAlert)
 				m.report(photos.Report{Total: 2, Saved: 1, Failed: 1})
 				m.job.status, m.job.fails, m.job.version, m.job.noMail = tc.job, tc.fails, oldVersion, true
@@ -320,6 +320,41 @@ func TestTodoInTheWindow(t *testing.T) {
 		})
 		if p := m.overview(a).Problems; len(p) != 1 || p[0].Fix != tc.fix || !strings.Contains(p[0].Do, tc.do) {
 			t.Errorf("%v: %+v", kind, p)
+		}
+	}
+}
+
+// The window has a switch for the files in the cloud, and says what status does about them.
+func TestCloudFilesInTheWindow(t *testing.T) {
+	m := newMachine(t)
+	m.job.status = service.Status{Installed: true, Running: true}
+	m.setFolder(state.FolderState{FailingFiles: map[string]time.Time{filepath.Join(m.folder, "online"): time.Now()}, Unreadable: 1500})
+	plain := m.text()
+	for _, on := range []bool{true, false} {
+		m.configure(fmt.Sprintf("%scloud_files: %v\n", plain, on))
+		o := m.overview(m.app())
+		do := ""
+		for _, p := range o.Problems {
+			do += p.Do
+		}
+		if told := strings.Contains(do, `Turn off "Back them up too" on the page `+changePage+" to leave them out, or let"); told != on || strings.Contains(do, "cloud_files") {
+			t.Errorf("on %v: %q", on, do)
+		}
+		if !slices.ContainsFunc(o.LeftOut, func(text string) bool { return strings.Contains(text, "1500 files that could not be read") }) || o.Folders[0].Unread != 1500 {
+			t.Errorf("%q, %+v", o.LeftOut, o.Folders)
+		}
+		// Without a switch for it, as on Linux, there is nothing to tell.
+		note := slices.ContainsFunc(o.Notes, func(n Note) bool {
+			return n.Code == "cloud-files" && strings.HasPrefix(n.Text, "Files that are only in the cloud") && strings.Contains(n.Text, `turn off "Back them up too" on the page `)
+		})
+		left := slices.ContainsFunc(o.LeftOut, func(text string) bool { return strings.Contains(text, `turn on "Back them up too" on the page `) })
+		if note != (on && restic.KnowsCloudFiles) || left != (!on && restic.KnowsCloudFiles) {
+			t.Errorf("on %v: %+v, %q", on, o.Notes, o.LeftOut)
+		}
+		for _, text := range append(o.LeftOut, fmt.Sprint(o.Notes)) {
+			if strings.Contains(text, "cloud_files") || (strings.Contains(text, "only in the cloud") || strings.Contains(text, "cloud-files")) && !strings.Contains(text, "there must be room for all of them") {
+				t.Errorf("on %v: %q", on, text)
+			}
 		}
 	}
 }

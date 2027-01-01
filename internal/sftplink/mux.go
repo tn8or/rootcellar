@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"sync"
 	"time"
 
@@ -292,14 +293,14 @@ func (m *mux) request(p []byte) error {
 	id := [4]byte(p[1:5])
 	switch p[0] {
 	case typeClose, typeRead, typeWrite, typeFstat, typeFsetstat, typeReaddir:
-		// The first byte of a handle is the number of its link.
+		// A handle starts with the number of its link.
 		handle, rest, ok := takeString(p[5:])
-		if !ok || len(handle) == 0 {
+		if !ok || len(handle) < 2 {
 			return errors.New("SFTP request without a handle")
 		}
 		m.mu.Lock()
 		var l *link
-		if n := int(handle[0]); n < len(m.links) && !m.links[n].lost {
+		if n := int(binary.BigEndian.Uint16(handle)); n < len(m.links) && !m.links[n].lost {
 			l = m.links[n]
 			l.asked[id] = p[0]
 		}
@@ -308,7 +309,7 @@ func (m *mux) request(p []byte) error {
 			return m.answer(status(id[:], statusConnectionLost, "connection lost"))
 		}
 		q := append(make([]byte, 0, len(p)), p[:5]...)
-		q = appendString(q, string(handle[1:]))
+		q = appendString(q, string(handle[2:]))
 		l.send(append(q, rest...))
 		return nil
 	}
@@ -358,8 +359,8 @@ func (m *mux) alive() (n int) {
 // holds mu.
 func (m *mux) grow() {
 	alive := m.alive()
-	// Handles have one byte for the number.
-	if m.dialing || alive >= m.max || len(m.links) > 255 || time.Now().Before(m.nextDial) {
+	// Handles have two bytes for the number.
+	if m.dialing || alive >= m.max || len(m.links) > math.MaxUint16 || time.Now().Before(m.nextDial) {
 		return
 	}
 	m.dialing = true
@@ -417,7 +418,7 @@ func (m *mux) answers(l *link) {
 				m.drop(l, errors.New("SFTP handle cut off"))
 				return
 			}
-			p = appendString(p[:5:5], string([]byte{byte(l.number)})+string(handle))
+			p = appendString(p[:5:5], string(binary.BigEndian.AppendUint16(nil, uint16(l.number)))+string(handle))
 		}
 		if m.answer(p) != nil {
 			return // the client is gone, so its requests end too

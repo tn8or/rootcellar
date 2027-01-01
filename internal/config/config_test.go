@@ -107,6 +107,13 @@ func TestParsePhotos(t *testing.T) {
 	}
 }
 
+func TestMisplacedSetting(t *testing.T) {
+	_, err := Parse([]byte("target: sftp://u@host.example/b\nfolders:\n  - path: ~/a\n  - photos:\n    enabled: true\n    portion: 10GB\n"), t.TempDir())
+	if err == nil || !strings.Contains(err.Error(), `line 4: "photos" is in the wrong place`) || strings.Contains(err.Error(), "enabled") {
+		t.Error(err)
+	}
+}
+
 func TestParseMailSettings(t *testing.T) {
 	c := mustParse(t, `
 target: sftp://u12345@host.example/backup
@@ -350,7 +357,7 @@ func TestLoad(t *testing.T) {
 func TestThreads(t *testing.T) {
 	const text = "target: sftp://u@h/b\nfolders: [{path: ~/a}]\n"
 	home := t.TempDir()
-	for setting, want := range map[string]int{"": 4, "threads: 1": 1, "threads: 64": 64} {
+	for setting, want := range map[string]int{"": 4, "threads: 1": 1, "threads: 1000": 1000} {
 		c, err := Parse([]byte(text+setting), home)
 		if err != nil || c.Threads != want {
 			t.Errorf("%q: %+v, %v, want %d", setting, c, err, want)
@@ -372,7 +379,7 @@ func TestThreads(t *testing.T) {
 	if old.Fingerprint() != without.Fingerprint() {
 		t.Error("the default changes older fingerprints")
 	}
-	for _, setting := range []string{"threads: 0", "threads: -1", "threads: 65", "threads: many"} {
+	for _, setting := range []string{"threads: 0", "threads: -1", "threads: many"} {
 		if _, err := Parse([]byte(text+setting), home); err == nil {
 			t.Errorf("%q was accepted", setting)
 		}
@@ -382,7 +389,7 @@ func TestThreads(t *testing.T) {
 func TestConnections(t *testing.T) {
 	const text = "target: sftp://u@h/b\nfolders: [{path: ~/a}]\n"
 	home := t.TempDir()
-	for setting, want := range map[string]int{"": 4, "connections: 1": 1, "connections: 10": 10} {
+	for setting, want := range map[string]int{"": 4, "connections: 1": 1, "connections: 23": 23, "connections: 1000": 1000} {
 		c, err := Parse([]byte(text+setting), home)
 		if err != nil || c.Connections != want {
 			t.Errorf("%q: %+v, %v, want %d", setting, c, err, want)
@@ -404,7 +411,7 @@ func TestConnections(t *testing.T) {
 	if old.Fingerprint() != without.Fingerprint() {
 		t.Error("the default changes older fingerprints")
 	}
-	for _, setting := range []string{"connections: 0", "connections: -1", "connections: 11", "connections: many"} {
+	for _, setting := range []string{"connections: 0", "connections: -1", "connections: many"} {
 		if _, err := Parse([]byte(text+setting), home); err == nil {
 			t.Errorf("%q was accepted", setting)
 		}

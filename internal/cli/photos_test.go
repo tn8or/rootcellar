@@ -77,7 +77,7 @@ func TestPhotosNote(t *testing.T) {
 		t.Fatal(err)
 	}
 	const text = "The Photos library is not backed up as such."
-	library := filepath.Join(home, "Pictures", "Photos Library.photoslibrary")
+	library := filepath.Join(home, "Pictures", "Fotos.photoslibrary")
 	if err := os.MkdirAll(library, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -127,12 +127,20 @@ func TestOverviewOfPhotos(t *testing.T) {
 		facts    []string
 		leftOut  string
 		details  string
+		runs     bool
 		percent  int
 	}{
 		"well":  {state: well, headline: "All folders are backed up", facts: []string{"In the backup: 400 of 1000 photos and videos (5.0 GB)"}},
 		"first": {headline: "The Photos library waits for its first backup", facts: []string{"In the backup: 400 of 1000 photos and videos (5.0 GB)"}},
-		"runs": {state: runs, report: func(r *photos.Report) { r.Ended, r.Doing = false, "fetching" }, headline: "Backing up the Photos library, 50%", percent: 50,
+		"runs": {state: runs, report: func(r *photos.Report) { r.Ended, r.Doing = false, photos.Uploading }, headline: "Backing up the Photos library, 50%", runs: true, percent: 50,
+			facts: []string{"In the backup: 400 of 1000 photos and videos (5.0 GB)", "Now: " + photos.Uploading}},
+		// What restic said is then about the portion before.
+		"fetches": {state: runs, report: func(r *photos.Report) { r.Ended, r.Doing = false, "fetching" }, headline: "Backing up the Photos library", runs: true, percent: -1,
 			facts: []string{"In the backup: 400 of 1000 photos and videos (5.0 GB)", "Now: fetching"}},
+		"many failed": {state: with(func(f *state.FolderState) {
+			f.FailingFiles, f.Unreadable = map[string]time.Time{"/a photo from 2024": now}, 1200
+		}), headline: "Some files in the Photos library cannot be read", leftOut: "Of the Photos library, 1200 that could not be fetched from Photos.",
+			facts: []string{"In the backup: 400 of 1000 photos and videos (5.0 GB)"}},
 		"some failed": {state: with(func(f *state.FolderState) { f.FailingFiles = map[string]time.Time{"/a photo from 2024": now} }), report: func(r *photos.Report) { r.Failed, r.Gone = 2, 3 },
 			headline: "Some files in the Photos library cannot be read", details: "a photo from 2024", leftOut: "Of the Photos library, 1 that could not be fetched from Photos.",
 			facts: []string{"In the backup: 400 of 1000 photos and videos (5.0 GB)", "Could not be fetched: 2", "No longer in Photos: 3. New backups leave them out 30 days after they disappeared"}},
@@ -164,13 +172,16 @@ func TestOverviewOfPhotos(t *testing.T) {
 			})
 			m.job.status = service.Status{Installed: true, Running: true}
 			m.job.takeLock("run"+datadir.Hosted, true)
-			if tc.percent > 0 {
+			if tc.runs {
 				w := progress.Writer{Path: m.dir.Progress(), Now: time.Now}
 				w.Update(folder, restic.Progress{BytesDone: 5, TotalBytes: 10, SecondsLeft: 1})
 			}
 			o := m.overview(m.app())
-			if !strings.HasPrefix(o.Headline, tc.headline) {
+			if !strings.HasPrefix(o.Headline, tc.headline) || tc.percent < 0 && o.Headline != tc.headline {
 				t.Errorf("headline %q, want %q", o.Headline, tc.headline)
+			}
+			if p := o.Folders[1].Progress; (p != nil) != tc.runs || tc.runs && (p.Percent != tc.percent || (p.Done != "") != (tc.percent > 0) || p.Running == "") {
+				t.Errorf("progress: %+v", p)
 			}
 			if len(o.Folders) != 2 || o.Folders[1].Path != "photos" || !slices.Equal(o.Folders[1].Photos, tc.facts) || len(o.Folders[0].Photos) > 0 {
 				t.Errorf("%+v", o.Folders)
@@ -236,6 +247,7 @@ func TestSaveFoldersKeepsPhotos(t *testing.T) {
 	}
 	other := m.withFolders()
 	m.withPhotos()
+	m.configure(m.text() + "connections: 20\n") // which only the server limits
 	a := m.app()
 	f := m.folders(a)
 	if f.Photos != "on" || len(f.Folders) != 2 || f.PhotosSaved != "Nothing of it is in the backup yet." {
@@ -258,7 +270,7 @@ func TestSaveFoldersKeepsPhotos(t *testing.T) {
 	if err := a.SaveFolders(t.Context(), change, f.Version); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(m.text(), photosOn) || !strings.Contains(m.text(), "*.tmp") {
+	if !strings.Contains(m.text(), photosOn) || !strings.Contains(m.text(), "*.tmp") || !strings.Contains(m.text(), "\nconnections: 20\n") {
 		t.Errorf("the settings are now\n%s", m.text())
 	}
 	m.configure(strings.Replace(m.text(), "enabled: true", "enabled: false", 1))
@@ -277,5 +289,131 @@ func TestPhotosOfAnotherMac(t *testing.T) {
 		if got := c.backedUpForApp(folder); got != want {
 			t.Errorf("%s is %s", folder, got)
 		}
+	}
+}
+
+// What restic said about one portion is not shown while the next one is fetched.
+func TestPhotosProgress(t *testing.T) {
+	m := newMachine(t)
+	config, err := os.ReadFile(m.dir.Config())
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.configure(string(config) + "photos: {enabled: true}\n")
+	m.program.Photos = func(context.Context, string) (photos.Source, error) { return nil, errors.New("no") }
+	now := time.Now()
+	folder := photos.Folder(m.dir.Photos())
+	st := &state.State{MachineID: "m", RecoveryConfirmed: true, Folders: map[string]state.FolderState{folder: {LastAttempt: now.Add(-time.Minute)}}}
+	if err := errors.Join(st.Save(m.dir.State()), os.MkdirAll(m.dir.Photos(), 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	w := progress.Writer{Path: m.dir.Progress(), Now: time.Now}
+	w.Update(folder, restic.Progress{FilesDone: 9, TotalFiles: 10, BytesDone: 90, TotalBytes: 100})
+	m.job.takeLock("run", true)
+	defer m.job.release()
+	for doing, shown := range map[string]bool{photos.Uploading: true, "Fetching photos from iCloud": false} {
+		b, err := json.Marshal(photos.Report{Started: now, At: now, Doing: doing})
+		if err := errors.Join(err, os.WriteFile(filepath.Join(m.dir.Photos(), "status.json"), b, 0o600)); err != nil {
+			t.Fatal(err)
+		}
+		m.want(0, "status", nil, "Now: "+doing)
+		if got := strings.Contains(m.out.String(), "  Done: "); got != shown {
+			t.Errorf("%s: progress shown %v\n%s", doing, got, &m.out)
+		}
+	}
+}
+
+// Someone who asks for a backup of a folder while it is backed up gets another one.
+func TestBackupWhileItRuns(t *testing.T) {
+	m := newMachine(t)
+	now := time.Now()
+	began := now.Add(-10 * time.Minute)
+	const again = "backed up once more when it has ended"
+	for name, tc := range map[string]struct {
+		folder state.FolderState
+		again  bool
+	}{
+		"runs":      {state.FolderState{LastAttempt: began}, true},
+		"has ended": {state.FolderState{LastAttempt: now, LastSuccess: began, NoSuccessSince: now}, false},
+		"never ran": {state.FolderState{}, false},
+	} {
+		st := &state.State{MachineID: "m", RecoveryConfirmed: true, Folders: map[string]state.FolderState{m.folder: tc.folder}}
+		if err := st.Save(m.dir.State()); err != nil {
+			t.Fatal(err)
+		}
+		m.job.takeLock("run", true)
+		m.want(0, "backup", nil, "has been asked to do it")
+		m.job.release()
+		if got := strings.Contains(m.out.String(), again); got != tc.again {
+			t.Errorf("%s: says %v that there is one more:\n%s", name, got, &m.out)
+		}
+		if tc.again && !strings.Contains(m.out.String(), "A backup of "+m.folder+" is running now. It began "+began.Format(timeFormat)) {
+			t.Errorf("%s:\n%s", name, &m.out)
+		}
+	}
+}
+
+// After a restart, a backup that was stopped is not one that runs.
+func TestOnlyOneRuns(t *testing.T) {
+	m := newMachine(t)
+	other := t.TempDir()
+	config, err := os.ReadFile(m.dir.Config())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, folders, _ := strings.Cut(string(config), "\n")
+	m.configure("target: sftp://u@host.example/backup\n" + strings.Replace(folders, "folders: [", "folders: [{path: '"+other+"'}, ", 1))
+	now := time.Now()
+	st := &state.State{MachineID: "m", RecoveryConfirmed: true, Folders: map[string]state.FolderState{
+		m.folder: {LastAttempt: now.Add(-10 * time.Minute)}, other: {LastAttempt: now.Add(-time.Minute)}}}
+	if err := st.Save(m.dir.State()); err != nil {
+		t.Fatal(err)
+	}
+	b, err := json.Marshal(progress.Traffic{At: now, Connections: 4, Speed: 5e6, SpeedKnown: true})
+	if err := errors.Join(err, os.WriteFile(m.dir.Traffic(), b, 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	m.job.takeLock("run", true)
+	defer m.job.release()
+	m.want(0, "status", nil, "\n\nNetwork\n  Throughput: 5.0 MB/s\n  Connections: 4\n", other+"\n  Last backup: never\n  A backup is running", m.folder+"\n  Last backup: never\n  Waiting for its turn. Running now: "+other+"\n  It was stopped before")
+	if n := strings.Count(m.out.String(), "A backup is running"); n != 1 {
+		t.Errorf("%d run", n)
+	}
+	a := m.app()
+	if f := m.overview(a).Folders; len(f) != 2 || f[0].Progress == nil || f[0].WaitsFor != "" || f[1].Progress != nil || f[1].WaitsFor != other || !f[1].CutOff || f[1].Next != "" {
+		t.Errorf("the window: %+v", f)
+	}
+	if got, err := a.RunningBackup(t.Context()); err != nil || !strings.HasSuffix(got, " "+other) {
+		t.Errorf("%q runs, %v", got, err)
+	}
+
+	// One that is done does not wait, and one that has not begun does.
+	for done, waits := range map[time.Time]bool{now.Add(-2 * time.Minute): false, now.Add(-48 * time.Hour): true} {
+		st.Folders[m.folder] = state.FolderState{LastAttempt: done, LastSuccess: done, NoSuccessSince: done}
+		if err := st.Save(m.dir.State()); err != nil {
+			t.Fatal(err)
+		}
+		m.want(0, "status", nil)
+		if got := strings.Contains(m.out.String(), "Waiting for its turn. "); got != waits || strings.Contains(m.out.String(), "It was stopped") {
+			t.Errorf("done at %v: waits %v\n%s", done, got, &m.out)
+		}
+		if f := m.overview(a).Folders[1]; (f.WaitsFor == other) != waits || f.CutOff || (f.Next == "") != waits {
+			t.Errorf("done at %v, the window: %+v", done, f)
+		}
+	}
+}
+
+// A backup from before the copy that runs was cut off, and is none that runs.
+func TestStatusAfterAPowerCut(t *testing.T) {
+	m := newMachine(t)
+	m.setFolder(state.FolderState{LastAttempt: time.Now().Add(-time.Hour)})
+	m.job.age = time.Minute // so the power went in between
+	m.job.takeLock("run", true)
+	m.want(0, "status", nil)
+	if strings.Contains(m.out.String(), "A backup is running") {
+		t.Errorf("it says\n%s", &m.out)
+	}
+	if f := m.overview(m.app()).Folders[0]; f.Progress != nil {
+		t.Errorf("the window: %+v", f)
 	}
 }

@@ -808,15 +808,17 @@ func TestAppRestart(t *testing.T) {
 	on := service.Status{Installed: true, Running: true}
 	recent := time.Now().Add(-time.Hour)
 	for name, tc := range map[string]struct {
-		job    service.Status
-		holder string
-		fails  map[string]error
-		anyway bool // it stops all the same
-		runs   bool // a backup
-		did    []string
-		code   string
-		asked  bool
+		job      service.Status
+		holder   string
+		fails    map[string]error
+		anyway   bool // it stops all the same
+		runs     bool // a backup
+		did      []string
+		code     string
+		asked    bool
+		settings string // that somebody has written since
 	}{
+		"bad settings":             {job: on, holder: "run" + datadir.Hosted, settings: "folders: nonsense\n", code: "not-restarted"},
 		"runs":                     {job: on, holder: "run" + datadir.Hosted, did: []string{stopped, "start"}},
 		"a backup runs":            {job: on, holder: "run" + datadir.Hosted, runs: true, did: []string{stopped, "start"}, asked: true},
 		"stopped with an error":    {job: on, holder: "run" + datadir.Hosted, fails: map[string]error{"stop": errors.New("no stop")}, anyway: true, did: []string{stopped, "start"}},
@@ -835,6 +837,9 @@ func TestAppRestart(t *testing.T) {
 			m.job.status, m.job.fails, m.job.stopsAnyway = tc.job, tc.fails, tc.anyway
 			if tc.holder != "" {
 				m.job.takeLock(tc.holder, true)
+			}
+			if tc.settings != "" {
+				m.configure(tc.settings)
 			}
 			if got := code(m.app().Restart(t.Context())); got != tc.code {
 				t.Errorf("%q, want %q", got, tc.code)

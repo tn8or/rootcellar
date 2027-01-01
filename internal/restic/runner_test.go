@@ -220,22 +220,34 @@ func TestRunCancel(t *testing.T) {
 }
 
 // On Windows, a program that has just started can miss an interrupt, so it is killed. A
-// little later, it must get one.
+// little later, it must get one. That counts from when it runs, as a busy computer can take
+// long to start it.
 func TestRunCancelWhileStarting(t *testing.T) {
-	for n := range 60 {
-		after, code := time.Duration(n+1)*time.Millisecond, 0
-		if n >= 40 {
-			after, code = 700*time.Millisecond+time.Duration(n)*time.Millisecond, 130
-		}
-		ctx, cancel := context.WithTimeout(t.Context(), after)
+	stop := func(after time.Duration, when string, run func(context.Context, context.CancelFunc) error) *Error {
+		t.Helper()
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
 		start := time.Now()
-		err := fakeRunner(t, "interrupt").Run(ctx, nil)
-		cancel()
-		if e := wantError(t, err, Interrupted); code != 0 && e.ExitCode != code {
-			t.Errorf("stopped after %v: exit code %d, want %d", after, e.ExitCode, code)
-		}
+		e := wantError(t, run(ctx, cancel), Interrupted)
 		if took := time.Since(start); took > 10*time.Second {
-			t.Fatalf("stopped after %v, it took %v", after, took)
+			t.Fatalf("stopped %v after %s, it took %v", after, when, took)
+		}
+		return e
+	}
+	for n := range 40 {
+		after := time.Duration(n+1) * time.Millisecond
+		stop(after, "the start", func(ctx context.Context, cancel context.CancelFunc) error {
+			defer time.AfterFunc(after, cancel).Stop()
+			return fakeRunner(t, "interrupt").Run(ctx, nil)
+		})
+	}
+	for n := range 20 {
+		after := time.Duration(n) * time.Millisecond
+		e := stop(after, "its first line", func(ctx context.Context, cancel context.CancelFunc) error {
+			return fakeRunner(t, "interrupt").Run(ctx, func([]byte) { time.AfterFunc(after, cancel) })
+		})
+		if e.ExitCode != 130 {
+			t.Errorf("stopped %v after its first line: exit code %d, want 130", after, e.ExitCode)
 		}
 	}
 }

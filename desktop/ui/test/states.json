@@ -11,7 +11,7 @@
     "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
     "began": "It began 1 January 2027 at 11:59, and took 5 minutes",
     "next": "today at 16:04",
-    "asked": false,
+    "waitsFor": "", "cutOff": false, "asked": false,
     "progress": null,
     "problem": "",
     "unread": 0, "photos": []
@@ -21,7 +21,7 @@
     "lastBackup": "1 January 2027 at 09:10 (3 hours ago)",
     "began": "It began 1 January 2027 at 09:10, and took less than a minute",
     "next": "tomorrow at 09:10",
-    "asked": false,
+    "waitsFor": "", "cutOff": false, "asked": false,
     "progress": null,
     "problem": "",
     "unread": 0, "photos": []
@@ -31,7 +31,7 @@
     "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
     "began": "It began 1 January 2027 at 11:59, and took 5 minutes",
     "next": "today at 16:04",
-    "asked": true,
+    "waitsFor": "", "cutOff": false, "asked": true,
     "progress": null,
     "problem": "",
     "unread": 0, "photos": []
@@ -39,7 +39,7 @@
   ],
   "problems": [],
   "leftOut": [
-   "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, set cloud_files to true in the configuration. Then they are fetched, and take up space on this computer.",
+   "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, turn on \"Back them up too\" on the page \"Change what is backed up…\". They stay on the disk, and there must be room for all of them, as Rootcellar does not free the space again yet.",
    "In all folders, what matches these rules: *.tmp, node_modules, .DS_Store",
    "In /Users/anna, the folder /Users/anna/Library/Application Support/Rootcellar, which holds the keys of Rootcellar."
   ],
@@ -58,7 +58,7 @@
     "lastBackup": "31 December 2026 at 12:04 (24 hours ago)",
     "began": "It began 31 December 2026 at 12:04, and took less than a minute",
     "next": "",
-    "asked": false,
+    "waitsFor": "", "cutOff": false, "asked": false,
     "progress": {
      "percent": 25,
      "done": "Done: 25.0 GB of 100.0 GB, and 1200 of 5000 files (25%)",
@@ -74,8 +74,8 @@
     "path": "/Users/anna/Pictures",
     "lastBackup": "never",
     "began": "",
-    "next": "soon",
-    "asked": false,
+    "next": "",
+    "waitsFor": "/Users/anna/Documents", "cutOff": true, "asked": false,
     "progress": null,
     "problem": "",
     "unread": 0, "photos": []
@@ -83,7 +83,7 @@
   ],
   "problems": [],
   "leftOut": [
-   "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, set cloud_files to true in the configuration. Then they are fetched, and take up space on this computer.",
+   "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, turn on \"Back them up too\" on the page \"Change what is backed up…\". They stay on the disk, and there must be room for all of them, as Rootcellar does not free the space again yet.",
    "In all folders, what matches these rules: *.tmp, node_modules, .DS_Store",
    "In /Users/anna, the folder /Users/anna/Library/Application Support/Rootcellar, which holds the keys of Rootcellar."
   ],
@@ -107,7 +107,7 @@
     "lastBackup": "never",
     "began": "",
     "next": "",
-    "asked": false,
+    "waitsFor": "", "cutOff": false, "asked": false,
     "progress": {
      "percent": -1,
      "done": "Done: 1.0 GB and 120 files. Still counting: 40.0 GB and 5000 files found so far",
@@ -122,7 +122,7 @@
   ],
   "problems": [],
   "leftOut": [
-   "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, set cloud_files to true in the configuration. Then they are fetched, and take up space on this computer.",
+   "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, turn on \"Back them up too\" on the page \"Change what is backed up…\". They stay on the disk, and there must be room for all of them, as Rootcellar does not free the space again yet.",
    "In all folders, what matches these rules: *.tmp, node_modules, .DS_Store",
    "In /Users/anna, the folder /Users/anna/Library/Application Support/Rootcellar, which holds the keys of Rootcellar."
   ],
@@ -141,7 +141,7 @@
     "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
     "began": "It began 1 January 2027 at 11:59, and took 5 minutes",
     "next": "today at 16:04",
-    "asked": false,
+    "waitsFor": "", "cutOff": false, "asked": false,
     "progress": null,
     "problem": "Some files in the folder \"/Users/anna/Documents\" cannot be read",
     "unread": 2, "photos": []
@@ -151,7 +151,7 @@
     "lastBackup": "27 December 2026 at 09:10 (5 days ago)",
     "began": "It began 27 December 2026 at 09:10, and took less than a minute",
     "next": "soon",
-    "asked": false,
+    "waitsFor": "", "cutOff": false, "asked": false,
     "progress": null,
     "problem": "The folder \"/Users/anna/Pictures\" has not been backed up for too long",
     "unread": 0, "photos": []
@@ -190,7 +190,7 @@
    }
   ],
   "leftOut": [
-   "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, set cloud_files to true in the configuration. Then they are fetched, and take up space on this computer.",
+   "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, turn on \"Back them up too\" on the page \"Change what is backed up…\". They stay on the disk, and there must be room for all of them, as Rootcellar does not free the space again yet.",
    "In all folders, what matches these rules: *.tmp, node_modules, .DS_Store",
    "In /Users/anna, the folder /Users/anna/Library/Application Support/Rootcellar, which holds the keys of Rootcellar."
   ],
@@ -214,7 +214,7 @@
     "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
     "began": "It began 1 January 2027 at 11:59, and took 5 minutes",
     "next": "today at 16:04",
-    "asked": false,
+    "waitsFor": "", "cutOff": false, "asked": false,
     "progress": null,
     "problem": "",
     "unread": 0, "photos": []
@@ -224,7 +224,7 @@
     "lastBackup": "27 December 2026 at 09:10 (5 days ago)",
     "began": "It began 27 December 2026 at 09:10, and took less than a minute",
     "next": "soon",
-    "asked": false,
+    "waitsFor": "", "cutOff": false, "asked": false,
     "progress": null,
     "problem": "",
     "unread": 0, "photos": []
@@ -243,7 +243,7 @@
    }
   ],
   "leftOut": [
-   "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, set cloud_files to true in the configuration. Then they are fetched, and take up space on this computer.",
+   "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, turn on \"Back them up too\" on the page \"Change what is backed up…\". They stay on the disk, and there must be room for all of them, as Rootcellar does not free the space again yet.",
    "In all folders, what matches these rules: *.tmp, node_modules, .DS_Store",
    "In /Users/anna, the folder /Users/anna/Library/Application Support/Rootcellar, which holds the keys of Rootcellar."
   ],
@@ -267,7 +267,7 @@
     "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
     "began": "It began 1 January 2027 at 11:59, and took 5 minutes",
     "next": "today at 16:04",
-    "asked": false,
+    "waitsFor": "", "cutOff": false, "asked": false,
     "progress": null,
     "problem": "",
     "unread": 0, "photos": []
@@ -277,7 +277,7 @@
     "lastBackup": "27 December 2026 at 09:10 (5 days ago)",
     "began": "It began 27 December 2026 at 09:10, and took less than a minute",
     "next": "soon",
-    "asked": false,
+    "waitsFor": "", "cutOff": false, "asked": false,
     "progress": null,
     "problem": "",
     "unread": 0, "photos": []
@@ -296,7 +296,7 @@
    }
   ],
   "leftOut": [
-   "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, set cloud_files to true in the configuration. Then they are fetched, and take up space on this computer.",
+   "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, turn on \"Back them up too\" on the page \"Change what is backed up…\". They stay on the disk, and there must be room for all of them, as Rootcellar does not free the space again yet.",
    "In all folders, what matches these rules: *.tmp, node_modules, .DS_Store",
    "In /Users/anna, the folder /Users/anna/Library/Application Support/Rootcellar, which holds the keys of Rootcellar."
   ],
@@ -320,7 +320,7 @@
     "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
     "began": "It began 1 January 2027 at 11:59, and took 5 minutes",
     "next": "today at 16:04",
-    "asked": false,
+    "waitsFor": "", "cutOff": false, "asked": false,
     "progress": null,
     "problem": "",
     "unread": 0, "photos": []
@@ -330,7 +330,7 @@
     "lastBackup": "27 December 2026 at 09:10 (5 days ago)",
     "began": "It began 27 December 2026 at 09:10, and took less than a minute",
     "next": "soon",
-    "asked": false,
+    "waitsFor": "", "cutOff": false, "asked": false,
     "progress": null,
     "problem": "The folder \"/Users/anna/Pictures\" has not been backed up for too long",
     "unread": 0, "photos": []
@@ -349,7 +349,7 @@
    }
   ],
   "leftOut": [
-   "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, set cloud_files to true in the configuration. Then they are fetched, and take up space on this computer.",
+   "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, turn on \"Back them up too\" on the page \"Change what is backed up…\". They stay on the disk, and there must be room for all of them, as Rootcellar does not free the space again yet.",
    "In all folders, what matches these rules: *.tmp, node_modules, .DS_Store",
    "In /Users/anna, the folder /Users/anna/Library/Application Support/Rootcellar, which holds the keys of Rootcellar."
   ],
@@ -373,7 +373,7 @@
     "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
     "began": "It began 1 January 2027 at 11:59, and took 5 minutes",
     "next": "",
-    "asked": false,
+    "waitsFor": "", "cutOff": false, "asked": false,
     "progress": null,
     "problem": "",
     "unread": 0, "photos": []
@@ -383,7 +383,7 @@
     "lastBackup": "1 January 2027 at 09:10 (3 hours ago)",
     "began": "It began 1 January 2027 at 09:10, and took less than a minute",
     "next": "",
-    "asked": false,
+    "waitsFor": "", "cutOff": false, "asked": false,
     "progress": null,
     "problem": "",
     "unread": 0, "photos": []
@@ -402,7 +402,7 @@
    }
   ],
   "leftOut": [
-   "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, set cloud_files to true in the configuration. Then they are fetched, and take up space on this computer.",
+   "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, turn on \"Back them up too\" on the page \"Change what is backed up…\". They stay on the disk, and there must be room for all of them, as Rootcellar does not free the space again yet.",
    "In all folders, what matches these rules: *.tmp, node_modules, .DS_Store",
    "In /Users/anna, the folder /Users/anna/Library/Application Support/Rootcellar, which holds the keys of Rootcellar."
   ],
@@ -421,7 +421,7 @@
     "lastBackup": "never",
     "began": "",
     "next": "",
-    "asked": false,
+    "waitsFor": "", "cutOff": false, "asked": false,
     "progress": null,
     "problem": "",
     "unread": 0, "photos": []
@@ -431,7 +431,7 @@
     "lastBackup": "never",
     "began": "",
     "next": "",
-    "asked": false,
+    "waitsFor": "", "cutOff": false, "asked": false,
     "progress": null,
     "problem": "",
     "unread": 0, "photos": []
@@ -450,7 +450,7 @@
    }
   ],
   "leftOut": [
-   "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, set cloud_files to true in the configuration. Then they are fetched, and take up space on this computer.",
+   "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, turn on \"Back them up too\" on the page \"Change what is backed up…\". They stay on the disk, and there must be room for all of them, as Rootcellar does not free the space again yet.",
    "In all folders, what matches these rules: *.tmp, node_modules, .DS_Store",
    "In /Users/anna, the folder /Users/anna/Library/Application Support/Rootcellar, which holds the keys of Rootcellar."
   ],
@@ -469,7 +469,7 @@
     "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
     "began": "It began 1 January 2027 at 11:59, and took 5 minutes",
     "next": "today at 16:04",
-    "asked": false,
+    "waitsFor": "", "cutOff": false, "asked": false,
     "progress": null,
     "problem": "",
     "unread": 0, "photos": []
@@ -488,7 +488,7 @@
    }
   ],
   "leftOut": [
-   "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, set cloud_files to true in the configuration. Then they are fetched, and take up space on this computer.",
+   "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, turn on \"Back them up too\" on the page \"Change what is backed up…\". They stay on the disk, and there must be room for all of them, as Rootcellar does not free the space again yet.",
    "In all folders, what matches these rules: *.tmp, node_modules, .DS_Store",
    "In /Users/anna, the folder /Users/anna/Library/Application Support/Rootcellar, which holds the keys of Rootcellar."
   ],
@@ -507,7 +507,7 @@
     "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
     "began": "It began 1 January 2027 at 11:59, and took 5 minutes",
     "next": "today at 16:04",
-    "asked": false,
+    "waitsFor": "", "cutOff": false, "asked": false,
     "progress": null,
     "problem": "",
     "unread": 0, "photos": []
@@ -526,7 +526,7 @@
    }
   ],
   "leftOut": [
-   "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, set cloud_files to true in the configuration. Then they are fetched, and take up space on this computer.",
+   "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, turn on \"Back them up too\" on the page \"Change what is backed up…\". They stay on the disk, and there must be room for all of them, as Rootcellar does not free the space again yet.",
    "In all folders, what matches these rules: *.tmp, node_modules, .DS_Store",
    "In /Users/anna, the folder /Users/anna/Library/Application Support/Rootcellar, which holds the keys of Rootcellar."
   ],
@@ -545,7 +545,7 @@
     "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
     "began": "It began 1 January 2027 at 11:59, and took 5 minutes",
     "next": "today at 16:04",
-    "asked": false,
+    "waitsFor": "", "cutOff": false, "asked": false,
     "progress": null,
     "problem": "",
     "unread": 0, "photos": []
@@ -564,7 +564,7 @@
    }
   ],
   "leftOut": [
-   "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, set cloud_files to true in the configuration. Then they are fetched, and take up space on this computer.",
+   "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, turn on \"Back them up too\" on the page \"Change what is backed up…\". They stay on the disk, and there must be room for all of them, as Rootcellar does not free the space again yet.",
    "In all folders, what matches these rules: *.tmp, node_modules, .DS_Store",
    "In /Users/anna, the folder /Users/anna/Library/Application Support/Rootcellar, which holds the keys of Rootcellar."
   ],
@@ -583,7 +583,7 @@
     "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
     "began": "It began 1 January 2027 at 11:59, and took 5 minutes",
     "next": "",
-    "asked": false,
+    "waitsFor": "", "cutOff": false, "asked": false,
     "progress": null,
     "problem": "",
     "unread": 0, "photos": []
@@ -591,7 +591,7 @@
   ],
   "problems": [],
   "leftOut": [
-   "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, set cloud_files to true in the configuration. Then they are fetched, and take up space on this computer.",
+   "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, turn on \"Back them up too\" on the page \"Change what is backed up…\". They stay on the disk, and there must be room for all of them, as Rootcellar does not free the space again yet.",
    "In all folders, what matches these rules: *.tmp, node_modules, .DS_Store",
    "In /Users/anna, the folder /Users/anna/Library/Application Support/Rootcellar, which holds the keys of Rootcellar."
   ],
@@ -610,7 +610,7 @@
     "lastBackup": "never",
     "began": "",
     "next": "",
-    "asked": false,
+    "waitsFor": "", "cutOff": false, "asked": false,
     "progress": null,
     "problem": "",
     "unread": 0, "photos": []
@@ -618,7 +618,7 @@
   ],
   "problems": [],
   "leftOut": [
-   "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, set cloud_files to true in the configuration. Then they are fetched, and take up space on this computer.",
+   "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, turn on \"Back them up too\" on the page \"Change what is backed up…\". They stay on the disk, and there must be room for all of them, as Rootcellar does not free the space again yet.",
    "In all folders, what matches these rules: *.tmp, node_modules, .DS_Store",
    "In /Users/anna, the folder /Users/anna/Library/Application Support/Rootcellar, which holds the keys of Rootcellar."
   ],
@@ -642,7 +642,7 @@
     "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
     "began": "It began 1 January 2027 at 11:59, and took 5 minutes",
     "next": "",
-    "asked": false,
+    "waitsFor": "", "cutOff": false, "asked": false,
     "progress": null,
     "problem": "",
     "unread": 0, "photos": []
@@ -650,7 +650,7 @@
   ],
   "problems": [],
   "leftOut": [
-   "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, set cloud_files to true in the configuration. Then they are fetched, and take up space on this computer.",
+   "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, turn on \"Back them up too\" on the page \"Change what is backed up…\". They stay on the disk, and there must be room for all of them, as Rootcellar does not free the space again yet.",
    "In all folders, what matches these rules: *.tmp, node_modules, .DS_Store",
    "In /Users/anna, the folder /Users/anna/Library/Application Support/Rootcellar, which holds the keys of Rootcellar."
   ],
@@ -721,7 +721,7 @@
     "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
     "began": "It began 1 January 2027 at 11:59, and took 5 minutes",
     "next": "today at 16:04",
-    "asked": false,
+    "waitsFor": "", "cutOff": false, "asked": false,
     "progress": null,
     "problem": "The folder \"/Users/anna/<img src=x onerror=\"document.title='ran'\">\" is missing",
     "unread": 0, "photos": []
@@ -731,7 +731,7 @@
     "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
     "began": "It began 1 January 2027 at 11:59, and took 5 minutes",
     "next": "today at 16:04",
-    "asked": false,
+    "waitsFor": "", "cutOff": false, "asked": false,
     "progress": null,
     "problem": "The folder \"/Users/anna/\"quotes\" & 'more' </li><script>document.title='ran'</script>\" is missing",
     "unread": 0, "photos": []
@@ -741,7 +741,7 @@
     "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
     "began": "It began 1 January 2027 at 11:59, and took 5 minutes",
     "next": "today at 16:04",
-    "asked": false,
+    "waitsFor": "", "cutOff": false, "asked": false,
     "progress": null,
     "problem": "The folder \"/Users/anna/👩‍👩‍👧‍👦 family 🥕\" is missing",
     "unread": 0, "photos": []
@@ -751,7 +751,7 @@
     "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
     "began": "It began 1 January 2027 at 11:59, and took 5 minutes",
     "next": "today at 16:04",
-    "asked": false,
+    "waitsFor": "", "cutOff": false, "asked": false,
     "progress": null,
     "problem": "The folder \"/Users/anna/a-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-name/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" is missing",
     "unread": 0, "photos": []
@@ -761,7 +761,7 @@
     "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
     "began": "It began 1 January 2027 at 11:59, and took 5 minutes",
     "next": "today at 16:04",
-    "asked": false,
+    "waitsFor": "", "cutOff": false, "asked": false,
     "progress": null,
     "problem": "The folder \"/Users/anna/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep\" is missing",
     "unread": 0, "photos": []
@@ -771,7 +771,7 @@
     "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
     "began": "It began 1 January 2027 at 11:59, and took 5 minutes",
     "next": "today at 16:04",
-    "asked": false,
+    "waitsFor": "", "cutOff": false, "asked": false,
     "progress": null,
     "problem": "The folder \"/Users/anna/{time} $& ‮gnp.exe\" is missing",
     "unread": 0, "photos": []
@@ -887,7 +887,7 @@
         "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
         "began": "It began 1 January 2027 at 11:59, and took 5 minutes",
         "next": "today at 16:04",
-        "asked": false,
+        "waitsFor": "", "cutOff": false, "asked": false,
         "progress": null,
         "problem": "",
         "unread": 0,
@@ -898,7 +898,7 @@
         "lastBackup": "1 January 2027 at 11:20 (1 hour ago)",
         "began": "It began 1 January 2027 at 10:20, and took 1 hour",
         "next": "today at 13:20",
-        "asked": false,
+        "waitsFor": "", "cutOff": false, "asked": false,
         "progress": null,
         "problem": "Not all photos are in the backup yet",
         "unread": 2,
@@ -922,7 +922,7 @@
       }
     ],
     "leftOut": [
-      "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, set cloud_files to true in the configuration. Then they are fetched, and take up space on this computer.",
+      "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, turn on \"Back them up too\" on the page \"Change what is backed up…\". They stay on the disk, and there must be room for all of them, as Rootcellar does not free the space again yet.",
       "In all folders, what matches these rules: *.tmp, node_modules, .DS_Store",
       "In /Users/anna, the folder /Users/anna/Library/Application Support/Rootcellar, which holds the keys of Rootcellar.",
       "Of the Photos library, 2 that could not be fetched from Photos."
@@ -942,7 +942,7 @@
         "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
         "began": "It began 1 January 2027 at 11:59, and took 5 minutes",
         "next": "today at 16:04",
-        "asked": false,
+        "waitsFor": "", "cutOff": false, "asked": false,
         "progress": null,
         "problem": "",
         "unread": 0,
@@ -962,7 +962,7 @@
       }
     ],
     "leftOut": [
-      "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, set cloud_files to true in the configuration. Then they are fetched, and take up space on this computer.",
+      "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, turn on \"Back them up too\" on the page \"Change what is backed up…\". They stay on the disk, and there must be room for all of them, as Rootcellar does not free the space again yet.",
       "In all folders, what matches these rules: *.tmp, node_modules, .DS_Store",
       "In /Users/anna, the folder /Users/anna/Library/Application Support/Rootcellar, which holds the keys of Rootcellar."
     ],
@@ -981,7 +981,7 @@
         "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
         "began": "It began 1 January 2027 at 11:59, and took 5 minutes",
         "next": "today at 16:04",
-        "asked": false,
+        "waitsFor": "", "cutOff": false, "asked": false,
         "progress": null,
         "problem": "The folder \"/Users/anna/Documents\" cannot be read",
         "unread": 0,
@@ -992,7 +992,7 @@
         "lastBackup": "27 December 2026 at 09:10 (5 days ago)",
         "began": "It began 27 December 2026 at 09:10, and took less than a minute",
         "next": "soon",
-        "asked": false,
+        "waitsFor": "", "cutOff": false, "asked": false,
         "progress": null,
         "problem": "",
         "unread": 0,
@@ -1032,7 +1032,7 @@
       }
     ],
     "leftOut": [
-      "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, set cloud_files to true in the configuration. Then they are fetched, and take up space on this computer.",
+      "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, turn on \"Back them up too\" on the page \"Change what is backed up…\". They stay on the disk, and there must be room for all of them, as Rootcellar does not free the space again yet.",
       "In all folders, what matches these rules: *.tmp, node_modules, .DS_Store",
       "In /Users/anna, the folder /Users/anna/Library/Application Support/Rootcellar, which holds the keys of Rootcellar."
     ],

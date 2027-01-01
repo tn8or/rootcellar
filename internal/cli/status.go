@@ -31,13 +31,14 @@ func (s *session) cloudNote() string {
 	case !restic.KnowsCloudFiles:
 		return ""
 	case s.cfg.CloudFiles:
-		return `Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are
-fetched and backed up too. They then take up space on this computer. To leave them
-out, set cloud_files to false in the configuration.`
+		return `cloud_files is true, so files that are only in the cloud, as OneDrive, iCloud and Dropbox
+can keep them, are to be fetched and backed up too.
+` + cloudWarning + `
+To leave them out, set cloud_files to false in the configuration.`
 	}
 	return `Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are
 not in the backups. To include them all, set cloud_files to true in the configuration.
-Then they are fetched, and take up space on this computer.`
+` + cloudWarning
 }
 
 func (c *call) status() error {
@@ -102,22 +103,31 @@ func (c *call) status() error {
 
 	issues := s.issues(b)
 	anyRuns := false
+	runsNow, waiting := s.turns(b, now)
+	network := "" // of the backup that runs
 	for _, f := range s.cfg.Folders {
 		st := s.state.Folders[f.Path]
 		c.say("\n%s\n%s", c.folderName(f.Path), lastBackupText(st, now))
 		c.sayOwnFiles(f.Path)
-		runs := b.backsUp(st)
+		runs := f.Path == runsNow
+		working := true // restic, and not only what comes before it
 		if c.isPhotos(f.Path) {
-			c.sayPhotos(runs, now)
+			working = c.sayPhotos(runs, now)
+		}
+		if slices.Contains(waiting, f.Path) {
+			c.say("  Waiting for its turn. Running now: %s", c.folderName(runsNow))
+			if unfinished(st) {
+				c.say("  It was stopped before it had ended, and then goes on with what is left")
+			}
 		}
 		if runs {
 			anyRuns = true
 			c.say("%s", runningText(st.LastAttempt, now))
-			if r, ok := progress.Read(c.dir.Progress(), f.Path, st.LastAttempt, now); ok {
+			if r, ok := progress.Read(c.dir.Progress(), f.Path, st.LastAttempt, now); ok && working {
 				c.say("%s", progressText(r))
 			}
-			if t, ok := progress.ReadTraffic(c.dir.Traffic(), st.LastAttempt, now); ok && s.cfg.Target.Host != "" {
-				c.say("%s", trafficText(t))
+			if t, ok := progress.ReadTraffic(c.dir.Traffic(), st.LastAttempt, now); ok && working && s.cfg.Target.Host != "" {
+				network = trafficText(t)
 			}
 			if note := resumes(st); note != "" {
 				c.say("  %s", note)
@@ -129,6 +139,9 @@ func (c *call) status() error {
 		}
 	}
 
+	if network != "" {
+		c.say("\nNetwork\n%s", network)
+	}
 	if note := s.photosNote(); note != "" {
 		c.say("\n%s", note)
 	}
@@ -295,10 +308,28 @@ func (b background) orphan() bool {
 	return b.running && b.holder.Hosted && b.unknown == nil && !b.job.Installed
 }
 
-// backsUp tells whether a backup of the folder runs now. One that began before the copy that
-// has the lock was cut off, as when the power went.
-func (b background) backsUp(f state.FolderState) bool {
-	return (b.running || b.held && b.holder.Command == "backup") && unfinished(f) && !f.LastAttempt.Before(b.holder.Since)
+// turns returns the folder whose backup runs, or "", and those that wait for it to end. Only
+// one runs at a time, so the others that have not ended were stopped. So was one that began
+// before the copy that has the lock, as when the power went.
+func (s *session) turns(b background, now time.Time) (runs string, waiting []string) {
+	if !b.running && !(b.held && b.holder.Command == "backup") {
+		return "", nil
+	}
+	var began time.Time
+	for _, f := range s.cfg.Folders {
+		if st := s.state.Folders[f.Path]; unfinished(st) && st.LastAttempt.After(began) && !st.LastAttempt.Before(b.holder.Since) {
+			runs, began = f.Path, st.LastAttempt
+		}
+	}
+	if runs == "" || !b.running { // as the command backup only does what it was told
+		return runs, nil
+	}
+	for _, f := range (&engine.Engine{Cfg: s.cfg, State: s.state}).Due(now) {
+		if f.Path != runs {
+			waiting = append(waiting, f.Path)
+		}
+	}
+	return runs, waiting
 }
 
 // issues returns what is wrong now.
@@ -453,9 +484,9 @@ func runningText(started, now time.Time) string {
 func trafficText(t progress.Traffic) string {
 	text := ""
 	if t.SpeedKnown {
-		text = fmt.Sprintf("  Network throughput: %s/s\n", size(t.Speed))
+		text = fmt.Sprintf("  Throughput: %s/s\n", size(t.Speed))
 	}
-	return text + fmt.Sprintf("  Network connections: %d", t.Connections)
+	return text + fmt.Sprintf("  Connections: %d", t.Connections)
 }
 
 // duration returns d as people say it.

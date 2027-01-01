@@ -329,12 +329,11 @@ func (a *App) RunningBackup(ctx context.Context) (_ string, err error) {
 		return "", Explain(err)
 	}
 	b := background{running: held && holder.Command == "run", held: held, holder: holder}
-	for path, f := range s.state.Folders { // one at a time
-		if b.backsUp(f) {
-			return f.LastAttempt.Format(time.RFC3339Nano) + " " + path, nil
-		}
+	path, _ := s.turns(b, a.now())
+	if path == "" {
+		return "", nil
 	}
-	return "", nil
+	return s.state.Folders[path].LastAttempt.Format(time.RFC3339Nano) + " " + path, nil
 }
 
 // UseSettings starts the background job again, so that it uses the settings that were saved.

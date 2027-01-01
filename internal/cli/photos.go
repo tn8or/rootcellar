@@ -159,11 +159,12 @@ func (r repoWithPhotos) Restore(ctx context.Context, snapshotID, item, targetDir
 		Message: fmt.Sprintf("%s in the snapshot %s is not as it was when it was fetched from Photos", item, snapshotID)}
 }
 
-// sayPhotos tells how far the backup of the Photos library is.
-func (c *call) sayPhotos(runs bool, now time.Time) {
+// sayPhotos tells how far the backup of the Photos library is. uploading tells whether
+// restic works on it now, and not only what it said about the portion before.
+func (c *call) sayPhotos(runs bool, now time.Time) (uploading bool) {
 	r, ok := photos.ReadReport(c.dir.Photos())
 	if !ok {
-		return
+		return false
 	}
 	if r.Total > 0 {
 		c.say("  %s", photosSaved(r))
@@ -186,7 +187,10 @@ func (c *call) sayPhotos(runs bool, now time.Time) {
 	if !runs && r.Waits == "space" {
 		c.say("  %s", photosWait(r))
 	}
+	return uploads(r)
 }
+
+func uploads(r photos.Report) bool { return !r.Ended && r.Doing == photos.Uploading }
 
 // What both status and the window tell about the photos.
 func photosSaved(r photos.Report) string {
@@ -214,11 +218,11 @@ func photosWait(r photos.Report) string {
 }
 
 // photosFacts is sayPhotos for the window, which has the files that failed in another place.
-func (c *call) photosFacts(runs bool) []string {
-	facts := []string{}
+func (c *call) photosFacts(runs bool) (facts []string, uploading bool) {
+	facts = []string{}
 	r, ok := photos.ReadReport(c.dir.Photos())
 	if !ok {
-		return facts
+		return facts, false
 	}
 	if r.Total > 0 {
 		facts = append(facts, photosSaved(r))
@@ -234,7 +238,7 @@ func (c *call) photosFacts(runs bool) []string {
 	} else if !runs && r.Waits == "space" {
 		facts = append(facts, photosWait(r))
 	}
-	return facts
+	return facts, uploads(r)
 }
 
 // photosNote tells that the Photos library is not backed up, or is "" if that is not so, or
@@ -243,7 +247,8 @@ func (s *session) photosNote() string {
 	if s.Photos == nil || s.cfg.Photos != nil {
 		return ""
 	}
-	if _, err := os.Stat(filepath.Join(s.home, "Pictures", "Photos Library.photoslibrary")); err != nil {
+	// It can have another name, such as one in the language of the person.
+	if found, _ := filepath.Glob(filepath.Join(s.home, "Pictures", "*.photoslibrary")); len(found) == 0 {
 		return ""
 	}
 	return `The Photos library is not backed up as such. If this Mac has "Optimize Mac Storage" turned

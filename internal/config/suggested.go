@@ -136,14 +136,17 @@ var anyDeveloper = []string{
 	"__pycache__",
 	"~/.gradle/caches",
 	"~/.cargo/registry",
+	"~/.kube/cache",
 }
 
 // CloudFilesSetting returns the setting cloud_files, as YAML with a comment, for a new
 // configuration.
 func CloudFilesSetting(include bool) string {
 	return fmt.Sprintf(`# OneDrive, iCloud and Dropbox can show files that are only in the cloud. false leaves
-# them out. true fetches and backs up all of them, which can take much time and fill
-# the disk.
+# them out. true fetches and backs up all of them, which can take a lot of time.
+# CAREFUL: they stay on the disk. Rootcellar does not free the space again yet, and does
+# not stop when the disk is nearly full, so there must be room for all of them.
+# On Windows, the service cannot fetch them. It lists them as files that cannot be read.
 cloud_files: %v
 `, include)
 }
@@ -155,7 +158,7 @@ func ThreadsSetting(threads int) string {
 		threads = defaultThreads
 	}
 	return fmt.Sprintf(`# How many files are read and processor cores used at a time. Less is gentler on the
-# computer, and more can be faster.
+# computer, and more can be faster. Each can take about 7 MB of memory.
 threads: %d
 `, threads)
 }
@@ -166,11 +169,12 @@ func ConnectionsSetting(connections int) string {
 	if connections == 0 {
 		connections = defaultConnections
 	}
-	return fmt.Sprintf(`# The most connections to a server at a time, from 1 to %d. More can be faster on a
-# fast line. A server may limit them: a Hetzner Storage Box allows 10, for all computers
-# that use it together.
+	return fmt.Sprintf(`# The most connections to a server at a time. More can be faster on a fast line, but
+# takes more memory. A server may allow fewer, and those are then used. If it counts all
+# computers together, one that takes them all keeps the others waiting. Hetzner says that
+# a Storage Box account has up to 10.
 connections: %d
-`, mostConnections, connections)
+`, connections)
 }
 
 // KeepAwakeSetting returns the setting keep_awake, as YAML with a comment, for a new

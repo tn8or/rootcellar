@@ -237,10 +237,11 @@ func (a *App) Restart(ctx context.Context) (err error) {
 	if held && holder.Command == "run" && !holder.Hosted {
 		return &AppError{"window", "Rootcellar runs in a window already.", leaveWindow}
 	}
-	again := ""
-	if s, err := c.loadSetUp(); err == nil { // or there is nothing to go on with
-		again = s.cutOff(holder, held, a.now())
+	s, err := c.loadSetUp()
+	if err != nil { // with which the job would end its backups
+		return &AppError{"not-restarted", "The settings cannot be used: " + err.Error(), "Rootcellar was not started again. If it runs, it goes on with the settings it has."}
 	}
+	again := s.cutOff(holder, held, a.now())
 	defer a.forgetJob()
 	if err := c.Service.Stop(c.ctx); err != nil && c.runsNow() {
 		return err
@@ -255,9 +256,10 @@ func (a *App) Restart(ctx context.Context) (err error) {
 // asked for again. One that is due is tried again by itself.
 func (s *session) cutOff(holder datadir.HeldError, held bool, now time.Time) (folder string) {
 	b := background{running: held && holder.Command == "run", held: held, holder: holder}
+	runs, _ := s.turns(b, now)
 	for _, f := range s.cfg.Folders {
-		if st := s.state.Folders[f.Path]; b.backsUp(st) && engine.NextBackup(f, st, now).After(now) {
-			folder = f.Path
+		if f.Path == runs && engine.NextBackup(f, s.state.Folders[runs], now).After(now) {
+			folder = runs
 		}
 	}
 	return folder

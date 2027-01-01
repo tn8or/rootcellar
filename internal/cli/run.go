@@ -9,6 +9,7 @@ import (
 	"io"
 	"log"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/tn8or/rootcellar/internal/access"
@@ -316,6 +317,10 @@ func (c *call) backup() error {
 			return nil
 		}
 		c.say(`Rootcellar is already running, and has been asked to do it. It sees that within a minute. "rootcellar status" shows how it goes.`)
+		if path, _ := s.turns(background{running: true, held: true, holder: *running}, time.Now()); slices.ContainsFunc(folders, func(f config.Folder) bool { return f.Path == path }) {
+			c.say("\nA backup of %s is running now. It began %s, and may miss what was changed\nsince then, so this folder is backed up once more when it has ended.",
+				c.folderName(path), s.state.Folders[path].LastAttempt.Local().Format(timeFormat))
+		}
 		return nil
 	}
 
