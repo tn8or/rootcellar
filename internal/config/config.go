@@ -94,9 +94,7 @@ const (
 	defaultNoSuccessFor = 3 * day
 	defaultSFTPPort     = 22
 	defaultThreads      = 4
-	mostThreads         = 64
 	defaultConnections  = 4
-	mostConnections     = 10 // what a Hetzner Storage Box allows, for all its sub-accounts together
 
 	gigabyte        = 1_000_000_000
 	defaultPortion  = 10 * gigabyte
@@ -202,15 +200,15 @@ func Parse(b []byte, home string) (*Config, error) {
 
 	c.Threads = defaultThreads
 	if n := f.Threads; n != nil {
-		if *n < 1 || *n > mostThreads {
-			return nil, fmt.Errorf("threads: must be from 1 to %d", mostThreads)
+		if *n < 1 {
+			return nil, errors.New("threads: must be at least 1")
 		}
 		c.Threads = *n
 	}
 	c.Connections = defaultConnections
 	if n := f.Connections; n != nil {
-		if *n < 1 || *n > mostConnections {
-			return nil, fmt.Errorf("connections: must be from 1 to %d", mostConnections)
+		if *n < 1 { // only the server knows what is too many
+			return nil, errors.New("connections: must be at least 1")
 		}
 		c.Connections = *n
 	}
