@@ -397,6 +397,32 @@ func TestInstallOfAJobThatCannotOpenTheBackups(t *testing.T) {
 	}
 }
 
+// The first start on Windows downloads restic, which can take longer than install waits.
+func TestInstallOfAJobThatIsStillStarting(t *testing.T) {
+	m := newMachine(t)
+	m.job.silent = true
+	m.want(0, "install", installedAnew, "is installed", "still starting", "\n  rootcellar status")
+	if said := m.out.String() + m.errOut.String(); strings.Contains(said, "cannot open") || strings.Contains(said, "keeps trying") {
+		t.Errorf("said:\n%s", said)
+	}
+}
+
+// c is a call for the setup of the machine.
+func (m *machine) c() *call {
+	return &call{Program: m.program, options: options{dataDir: string(m.dir)}, dir: m.dir}
+}
+
+func TestStatusBeforeTheDelayedStart(t *testing.T) {
+	m := newMachine(t)
+	m.job.status = service.Status{Installed: true, Soon: true}
+	m.want(0, "status", nil, "starts by itself a few minutes after the computer", `"rootcellar start"`)
+	if strings.Contains(m.out.String(), "stopped") {
+		t.Errorf("said:\n%s", &m.out)
+	}
+	m.job.takeLock("check", true)
+	m.want(0, "status", nil, "busy with another command", "starts by itself")
+}
+
 func TestInstallWaitIsCancelled(t *testing.T) {
 	m := newMachine(t)
 	m.job.broken = true
@@ -1146,7 +1172,7 @@ func TestStartRefusesAWindow(t *testing.T) {
 	m.job.takeLock("run", true)
 	for _, running := range []bool{false, true} { // launchd may be about to try again
 		m.job.status = service.Status{Installed: true, Running: running}
-		m.want(1, "start", nil, "It may be in another window. Stop it there, and run \"rootcellar start\" again. Nothing was changed")
+		m.want(1, "start", nil, "It may be in another window. Stop it there. Nothing was changed", "\n  "+m.c().commandHere("start")+"\n")
 	}
 	m.job.release()
 	m.want(0, "start", []string{"start"}, "started")

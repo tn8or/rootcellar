@@ -56,7 +56,7 @@ func (a *Alerter) Issues() []Issue {
 		if more := len(files) - filesListed; more > 0 && !a.AllFiles {
 			files = append(files[:filesListed], fmt.Sprintf(`and %d more. "rootcellar status --files" lists them all`, more))
 		}
-		todo := filesTodo
+		todo := a.filesTodo(f.Path)
 		if slices.ContainsFunc(names, func(name string) bool { return a.lockedByProgram(f.Path, name) }) {
 			todo += " Files in AppData belong to programs, which can keep them locked all the time. There is no mail about those."
 		}

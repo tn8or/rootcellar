@@ -593,7 +593,7 @@ func sentNothing(kind restic.Kind) bool {
 func concernsAll(kind restic.Kind) bool {
 	switch kind {
 	case restic.Offline, restic.AuthRejected, restic.HostKeyChanged, restic.TargetFull,
-		restic.WrongPassword, restic.NoRepository, restic.LocalDiskFull, restic.TargetRefused:
+		restic.WrongPassword, restic.NoRepository, restic.LocalDiskFull, restic.TargetRefused, restic.CannotStart:
 		return true
 	}
 	return false
@@ -773,7 +773,7 @@ func (p *pass) failed(f *state.Failures, job string, err error) {
 	}
 	problem := ""
 	switch kind {
-	case restic.Offline, restic.AuthRejected, restic.HostKeyChanged, restic.TargetRefused:
+	case restic.Offline, restic.AuthRejected, restic.HostKeyChanged, restic.TargetRefused, restic.CannotStart:
 		problem = TargetProblem
 		p.State.TargetDown = true
 	case restic.TargetFull:

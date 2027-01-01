@@ -163,6 +163,9 @@ func (c *call) install() error {
 		return c.ctx.Err()
 	case !runs:
 		return c.notStarted()
+	case now.Repository == "": // the first start on Windows downloads restic
+		c.say("\nRootcellar is installed and runs in the background, %s.\nIt is still starting, which can take some minutes the first time. %s", afterRestart, about)
+		return nil
 	}
 	c.say("\nRootcellar is installed and runs in the background, %s,\nbut has not opened the backups yet. It keeps trying. %s", afterRestart, about)
 	c.sayLog()
@@ -181,7 +184,7 @@ func (c *call) replace(job service.Job) (installed service.Installed, err error)
 	lock, err := c.dir.Lock("install")
 	var held *datadir.HeldError
 	if errors.As(err, &held) {
-		return installed, inTheWay(held, "install")
+		return installed, c.inTheWay(held, "install")
 	} else if err != nil {
 		return installed, err
 	}
@@ -231,12 +234,12 @@ func (s *session) approve(person string) error {
 }
 
 // inTheWay is the error when another copy keeps command from its work.
-func inTheWay(held *datadir.HeldError, command string) error {
+func (c *call) inTheWay(held *datadir.HeldError, command string) error {
 	todo := "Wait until it is done"
 	if held.Command == "run" {
 		todo = "It may be in another window. Stop it there"
 	}
-	return fmt.Errorf(`%w. %s, and run "rootcellar %s" again. Nothing was changed`, held, todo, command)
+	return notedError{fmt.Errorf("%w. %s. Nothing was changed", held, todo), "After that, run this again:\n\n  " + c.commandHere(command)}
 }
 
 // startAgain starts the job if install has stopped it, and returns err, which is why
@@ -472,7 +475,7 @@ func (c *call) startJob() error {
 		dir = datadir.Dir(other)
 	}
 	if holder, held := dir.Holder(); held && holder.Command == "run" && !holder.Hosted {
-		return inTheWay(&holder, "start")
+		return c.inTheWay(&holder, "start")
 	}
 	if err := c.Service.Start(c.ctx); err != nil {
 		return err

@@ -717,8 +717,11 @@ func TestMailAboutFilesOfProgramsWithShadowCopies(t *testing.T) {
 	cookies := `C:\Users\anna\AppData\Local\App\Cookies`
 	b.failingFiles(folderA, map[string]time.Time{cookies: start}).at(3*day - 1).want()
 	b.at(3 * day).want(aFiles)
-	b.wantText(cookies)
-	if issues := b.Issues(); len(issues) != 1 || !strings.Contains(issues[0].Message, cookies) || strings.Contains(issues[0].Todo, "no mail") {
+	b.wantText("is allowed to read the files", cookies)
+	if strings.Contains(b.mails[0].body, "Close the programs") {
+		t.Errorf("no program keeps it from us, but the mail says:\n%s", b.mails[0].body)
+	}
+	if issues := b.Issues(); len(issues) != 1 || !strings.Contains(issues[0].Message, cookies) || strings.Contains(issues[0].Todo, "no mail") || strings.Contains(issues[0].Todo, "Close the programs") {
 		t.Errorf("issues %+v", issues)
 	}
 }
@@ -734,7 +737,7 @@ func TestNoMailAboutFilesOfProgramsBeforeAShadowCopy(t *testing.T) {
 		f.NoSnapshot = reason
 		b.State.Folders[folderA] = f
 		b.at(4 * day).want()
-		if issues := b.Issues(); len(issues) != 1 || !strings.Contains(issues[0].Todo, "no mail") {
+		if issues := b.Issues(); len(issues) != 1 || !strings.Contains(issues[0].Todo, "no mail") || !strings.Contains(issues[0].Todo, "Close the programs") {
 			t.Errorf("%s: issues %+v", name, issues)
 		}
 	}

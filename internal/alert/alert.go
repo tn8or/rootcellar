@@ -312,7 +312,20 @@ func filesTitle(path string) string {
 	return "some files in the folder " + quote(path) + " cannot be read"
 }
 
-const filesTodo = "Close the programs that use the files, and check that Rootcellar is allowed to read them. If you do not need them in the backup, exclude them in the configuration."
+// filesTodo is what to do about files in folder that cannot be read. In a shadow copy, no
+// program keeps them open.
+func (a *Alerter) filesTodo(folder string) string {
+	todo := "Check that Rootcellar is allowed to read the files."
+	if !a.readsOpenFiles(folder) {
+		todo = "Close the programs that use the files, and check that Rootcellar is allowed to read them."
+	}
+	return todo + " If you do not need them in the backup, exclude them in the configuration."
+}
+
+// readsOpenFiles tells whether the newest backup of folder read from a shadow copy.
+func (a *Alerter) readsOpenFiles(folder string) bool {
+	return a.ReadsOpenFiles && a.State.Folders[folder].Shadowed
+}
 
 var appData = regexp.MustCompile(`(?i)^[a-z]:\\Users\\[^\\]+\\AppData\\`)
 
@@ -321,7 +334,7 @@ var appData = regexp.MustCompile(`(?i)^[a-z]:\\Users\\[^\\]+\\AppData\\`)
 // about them. If the newest backup of the folder read from a shadow copy, that is not why a
 // file cannot be read.
 func (a *Alerter) lockedByProgram(folder, path string) bool {
-	return !(a.ReadsOpenFiles && a.State.Folders[folder].Shadowed) && appData.MatchString(path)
+	return !a.readsOpenFiles(folder) && appData.MatchString(path)
 }
 
 // dueFiles returns the notices about files that could not be read for days, one
@@ -373,7 +386,7 @@ func (a *Alerter) dueFiles(now time.Time) []notice {
 			problem: key, order: orderOther, title: title,
 			text: fmt.Sprintf("%s.\n\nWhat happened: These files have failed for at least 3 days, so the backups do not have their newest content. The rest of the folder is backed up.\n\n"+
 				"Since: %s\n\nWhat to do: %s\n\nFiles:\n%s",
-				sentence(title), date(since, now), filesTodo, &list),
+				sentence(title), date(since, now), a.filesTodo(f.Path), &list),
 			sent: func() {
 				a.store(key, state.Problem{Since: since, MailedAt: now, Mailed: paths})
 			},

@@ -108,12 +108,15 @@ func TestTargetRefused(t *testing.T) {
 }
 
 func TestTargetRefusedEvents(t *testing.T) {
-	b := newBench(t, every4h("/a"), every4h("/b")).maintained()
-	b.repo.errs["backup /a"] = failure(restic.TargetRefused)
-	b.wantEvents(0, Event{Problem: TargetProblem, Kind: restic.TargetRefused})
-	if len(b.repo.calls) != 1 {
-		t.Errorf("the same would happen to the others: %q", b.repo.calls)
+	// CannotStart is when the target is not safe for the service on Windows.
+	for _, kind := range []restic.Kind{restic.TargetRefused, restic.CannotStart} {
+		b := newBench(t, every4h("/a"), every4h("/b")).maintained()
+		b.repo.errs["backup /a"] = failure(kind)
+		b.wantEvents(0, Event{Problem: TargetProblem, Kind: kind})
+		if len(b.repo.calls) != 1 {
+			t.Errorf("%s: the same would happen to the others: %q", kind, b.repo.calls)
+		}
+		clear(b.repo.errs)
+		b.wantEvents(time.Hour, Event{Problem: TargetProblem, Solved: true})
 	}
-	clear(b.repo.errs)
-	b.wantEvents(time.Hour, Event{Problem: TargetProblem, Solved: true})
 }
