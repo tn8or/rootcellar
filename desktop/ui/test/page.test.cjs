@@ -115,6 +115,23 @@ test("the Photos library has a name and how many are backed up, and no path", as
   assert.deepEqual(calls.find((c) => c.name === "backUpNow").args, { folder: "photos" });
 });
 
+test("the licences of what others made can be read", async (t) => {
+  const text = `<b>MIT</b>\n${"A long line. ".repeat(40)}\n`.repeat(40);
+  const { page } = await open(t, { overview: states.ok, licences: text });
+  await page.getByRole("button", { name: "Licences" }).click();
+  const box = page.getByRole("dialog", { name: "Licences" });
+  await box.waitFor();
+  assert.equal(await page.textContent("#licences-text"), text);
+  assert.equal(await page.evaluate(() => document.activeElement.id), "licences-text"); // so that the keys scroll it
+  await noneTooWide(page);
+  const place = await box.boundingBox();
+  assert.ok(place.y >= 0 && place.y + place.height <= 600);
+  if (process.env.PICTURES) await page.screenshot({ path: path.join(process.env.PICTURES, "licences.png") });
+  await page.keyboard.press("Escape");
+  assert.ok(await box.isHidden());
+  assert.equal(await page.evaluate(() => document.activeElement.id), "licences-open");
+});
+
 test("a backup that still counts has no percent", async (t) => {
   const { page } = await open(t, { overview: states.counting });
   assert.equal(await page.getByRole("progressbar").getAttribute("value"), null);
@@ -192,7 +209,7 @@ test("with the keyboard only", async (t) => {
     reached.push(at);
   }
   // Chromium stops at a list that scrolls too, which these do not.
-  assert.deepEqual(reached, ["Details", "Back up all now", "Get files back…", "Change what is backed up…", "Back up Documents now", "Back up Pictures now", "Details", "What is not backed up"]);
+  assert.deepEqual(reached, ["Details", "Back up all now", "Get files back…", "Change what is backed up…", "Back up Documents now", "Back up Pictures now", "Details", "What is not backed up", "Licences"]);
   await page.locator("#problems summary").first().focus();
   await page.keyboard.press("Enter");
   assert.ok(await page.locator("#problems pre").first().isVisible());

@@ -214,7 +214,8 @@ Rootcellar is under MPL-2.0. These are in the finished programs, and all may be 
 | `wailsapp/wails/v3` | MIT | Both |
 | Its `webviewloader` | ISC | Windows |
 | Its `go-common-file-dialog` | MIT | Windows |
-| Its `w32`, from the projects W32 and Winc | Names their authors, without a licence text in Wails. To be looked up before the release | Windows |
+| Its `w32`, from the projects W32, Winc and clipboard | Names their authors, without a licence text in Wails. To be looked up before the first release that is not for testing | Windows |
+| Its `ringqueue`, and parts of `nanoid`, `is-callable` and htmx in the JavaScript of Wails, which our page does not use | MIT, and BSD with 2 clauses | Both |
 | `go.yaml.in/yaml/v3` | MIT and Apache-2.0 | Both, as in `rootcellar` |
 | `filippo.io/age`, `filippo.io/hpke` | BSD, 3 clauses | Both, as in `rootcellar` |
 | `ebitengine/purego` | Apache-2.0 | Mac |
@@ -223,7 +224,8 @@ Rootcellar is under MPL-2.0. These are in the finished programs, and all may be 
 
 `tc-hib/winres` and what it needs are only used while building.
 
-**Notices:** nearly all of them ask that their text goes with the program. Nothing does that yet, and it must be there before the first release that is not for testing:
+**Notices:** nearly all of them ask that their text goes with the program. `desktop/internal/notices/THIRD-PARTY-NOTICES.txt` has them, for the window and the command on all systems.
 
-- CI collects the licence files of the modules that are linked in, with those inside Wails, into `THIRD-PARTY-NOTICES.txt`. It fails if a module has none, or if one is new with a licence that is not in the table.
-- The file goes in `Contents/Resources` on a Mac and beside the program on Windows, and the page about the app shows it. It also covers restic, which comes with Rootcellar.
+- **The test makes the file:** `go test ./internal/notices` in `desktop` asks Go which packages are linked in, and collects the licence files of each, with those inside Wails, and the notices in the source files that name somebody else. It fails if the file is out of date, if a package has no licence or one of a kind that is not known there, and if a source file names somebody whose licence is not there. After a change, `go test ./internal/notices -update` writes the file again. Look at what is new, and add it to the table.
+- **Where it is:** in the program itself, where "Licences" at the bottom of the window shows it, in `Contents/Resources` on a Mac, and as a file of its own on the release, as the programs for Windows are single files.
+- **restic** is not in it, as Rootcellar does not come with it: the first setup gets it from its makers.

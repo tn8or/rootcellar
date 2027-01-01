@@ -44,6 +44,7 @@ lipo -create -output "$app/Contents/MacOS/rootcellar" "$work/arm64" "$work/amd64
 lipo -create -output "$app/Contents/MacOS/rootcellar-app" "$work/app-arm64" "$work/app-amd64"
 lipo -create -output "$app/Contents/MacOS/rootcellar-photos" "$work/photos-arm64" "$work/photos-x86_64"
 cp assets/icon/rootcellar.icns "$app/Contents/Resources/"
+cp desktop/internal/notices/THIRD-PARTY-NOTICES.txt "$app/Contents/Resources/"
 cp packaging/macos/Info.plist "$app/Contents/"
 plutil -replace CFBundleShortVersionString -string "$version" "$app/Contents/Info.plist"
 plutil -replace CFBundleVersion -string "$version" "$app/Contents/Info.plist"

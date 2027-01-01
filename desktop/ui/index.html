@@ -138,7 +138,12 @@
           <ul class="plain copy" role="list"></ul>
         </details>
       </div>
-      <footer id="version" class="quiet copy"></footer>
+      <dialog id="licences" aria-labelledby="licences-title">
+        <h2 id="licences-title"></h2>
+        <pre id="licences-text" class="copy" tabindex="0" aria-labelledby="licences-title"></pre>
+        <button id="licences-close" type="button"></button>
+      </dialog>
+      <footer class="quiet"><span id="version" class="copy"></span> <button id="licences-open" class="link" type="button"></button></footer>
     </main>
   </body>
 </html>

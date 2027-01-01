@@ -7,6 +7,8 @@ export const texts = {
   name: "Rootcellar",
   version: "Version {version}",
   versionUnknown: "Version unknown",
+  licences: "Licences",
+  close: "Close",
   main: "How your backups are",
 
   level: {

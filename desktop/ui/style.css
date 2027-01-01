@@ -1106,6 +1106,35 @@ footer {
   text-align: center;
 }
 
+footer button {
+  min-height: 0;
+  margin-left: 0.6rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-decoration: underline;
+}
+
+footer button:hover,
+footer button:active {
+  background: none;
+  color: var(--text);
+}
+
+#licences {
+  max-width: min(46rem, calc(100vw - 2rem));
+}
+
+#licences-text {
+  max-height: calc(100vh - 13rem);
+  margin: 0.8rem 0 1.2rem;
+  overflow: auto;
+  font: 0.86em / 1.45 var(--mono);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
 @media (forced-colors: active) {
   :focus-visible {
     outline-color: Highlight;

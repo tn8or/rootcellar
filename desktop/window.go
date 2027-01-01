@@ -23,6 +23,7 @@ import (
 	"github.com/tn8or/rootcellar/desktop/internal/first"
 	"github.com/tn8or/rootcellar/desktop/internal/folders"
 	"github.com/tn8or/rootcellar/desktop/internal/getback"
+	"github.com/tn8or/rootcellar/desktop/internal/notices"
 	"github.com/tn8or/rootcellar/desktop/internal/quit"
 	"github.com/tn8or/rootcellar/desktop/internal/status"
 	"github.com/tn8or/rootcellar/desktop/ui"
@@ -76,6 +77,7 @@ func newShell(test *selfTest, hidden bool) *shell {
 	s.flow = s.newFlow()
 	funcs := map[string]bridge.Func{
 		"about":     bridge.Call(s.about),
+		"licences":  bridge.Call(func(context.Context, struct{}) (string, error) { return notices.Text, nil }),
 		"ready":     bridge.Call(s.ready),
 		"overview":  bridge.Call(s.overview),
 		"backUpNow": bridge.Call(s.backUpNow),

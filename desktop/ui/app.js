@@ -364,6 +364,19 @@ async function ask() {
   }
 }
 
+// showLicences shows what is in Rootcellar that others made.
+async function showLicences() {
+  let text;
+  try {
+    text = await bridge.call("licences");
+  } catch {
+    text = fill(texts.noAnswerDo, { place: own(texts.place) });
+  }
+  element("licences-text").textContent = text;
+  if (!element("licences").open) element("licences").showModal();
+  element("licences-text").focus();
+}
+
 // inlineIsRefused tells if the Content-Security-Policy works in this web view.
 function inlineIsRefused() {
   const script = document.createElement("script");
@@ -405,6 +418,10 @@ async function start() {
     // The state says that there is no answer.
   }
   element("version").textContent = about?.version ? fill(texts.version, about) : texts.versionUnknown;
+  element("licences-open").textContent = element("licences-title").textContent = texts.licences;
+  element("licences-close").textContent = texts.close;
+  element("licences-open").onclick = showLicences;
+  element("licences-close").onclick = () => element("licences").close();
   if (about?.setup) setup.finish();
   await Promise.race([refresh(), new Promise((done) => setTimeout(done, firstPatience))]);
   // The window is shown after this.

@@ -430,7 +430,7 @@ test("the app opens again in its new place", async (t) => {
   const { page, count } = await open(t, good({ install: { ...installed, restarts: true } }), { clock: true });
   await until(page, "start");
   await title(page, "Rootcellar opens again…");
-  assert.equal(await page.getByRole("button").count(), 0);
+  assert.equal(await page.locator("#setup").getByRole("button").count(), 0);
   const before = count("access");
   await page.clock.runFor(10000);
   assert.equal(count("access"), before);
