@@ -55,7 +55,7 @@ func forgetOrders() {
 	for _, variable := range os.Environ() {
 		name, _, _ := strings.Cut(variable, "=")
 		// Windows does not tell upper and lower case apart.
-		if strings.ToUpper(name) == "WAILS_UPDATER_HELPER_MODE" {
+		if upper := strings.ToUpper(name); strings.HasPrefix(upper, "WAILS_") || strings.HasPrefix(upper, "WEBVIEW2_") {
 			os.Unsetenv(name)
 		}
 	}

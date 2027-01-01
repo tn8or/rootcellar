@@ -15,7 +15,7 @@ The code is in `desktop/`, a Go module of its own, so that the command line and 
 
 The command `wails3` is not used. The tag `production` must be: without it, Wails builds the window with developer tools.
 
-`rootcellar-app --self-test <file>` opens the window, waits until the page has called Go, looks for the tray icon, tries to leave the page, and hides the window. It writes `{"window":true,"tray":true,"bridge":true}` and ends with 0. If anything fails, or after 30 seconds, it ends with 1, and `detail` in the file says why. CI runs it on both systems.
+`rootcellar-app --self-test <file>` opens the window, waits until the page has called Go, looks for the tray icon, tries to leave the page, and hides the window. The file must not be there before. It writes `{"window":true,"tray":true,"bridge":true}` and ends with 0. If anything fails, or after 30 seconds, it ends with 1, and `detail` in the file says why. CI runs it on both systems.
 
 The page can also be opened in any browser, without Go: `node desktop/ui/test/server.cjs attention` shows one of the states in `desktop/ui/test/states.json`. `node --test desktop/ui/test/page.test.cjs` tests the page so, with Playwright and its Chromium, and CI does too. With `PICTURES=<folder>`, it saves how each state looks in light and dark. Go checks that `states.json` has the same fields as what the program sends.
 
@@ -40,10 +40,10 @@ The page can also be opened in any browser, without Go: `node desktop/ui/test/se
 
 ## What the window may do
 
-- **Nothing from elsewhere:** the Content-Security-Policy allows only the files in the program. It does not stop the window itself from going to another page, and Wails has no setting for that. On a Mac we add the missing method to the class of Wails that decides it, and the program logs an error if Wails has changed so that this fails. On Windows, WebView2 is started so that it finds no other computer. On both, the window goes back if it ever shows another page. The self-test tries it.
+- **Nothing from elsewhere:** the Content-Security-Policy allows only the files in the program. It does not stop the window itself from going to another page, and Wails has no setting for that. On a Mac we add the missing method to the class of Wails that decides it, and the program logs an error if Wails has changed so that this fails. On Windows, WebView2 is started so that it finds no other computer and uses no proxy. A company's policy for Edge can still set a proxy. On both, the window goes back if it ever shows another page. The self-test tries it.
 - **No permissions:** camera, microphone, location, notifications and clipboard are refused. On Windows, Wails allows all of them if none is named.
 - **No Reload, no developer tools:** the context menu is off, and so is the menu bar of Wails on a Mac, which has Reload and a link to Wails.
-- **No updater:** Wails has one that replaces files when `WAILS_UPDATER_HELPER_MODE` is set, also in a program that does not use it. Another program could start the app that way, and use the access to files that macOS has given it. `main` removes the variable first.
+- **No updater:** Wails has one that replaces files when the variable `WAILS_UPDATER_HELPER` is `1`, also in a program that does not use it. `application.New` looks at it first of all. Another program could start the app that way, and use the access to files that macOS has given it. So `main` begins with `forgetOrders`, which removes all variables that begin with `WAILS_`, and also `WEBVIEW2_`, as they can make WebView2 open a port. A test starts the app with the variables of the updater and two files. Look for `os.Getenv` in Wails at each new version.
 - **No entitlements:** the window works with the hardened runtime and without any. The web page runs in processes of Apple, which have their own.
 
 ## On a Mac
@@ -54,7 +54,7 @@ The page can also be opened in any browser, without Go: `node desktop/ui/test/se
 - The icon in the menu bar cannot have a tooltip in Wails.
 - macOS asks the person about notifications the first time one is sent.
 - Wails tells the linker that the program is for macOS 10.13. `build.sh` corrects it to 13, and CI checks it.
-- An app that is open goes on when `install` replaces it. The new one is used when it is opened the next time.
+- An app that is open goes on when `install` replaces it. It looks every 10 seconds if it was replaced, and when the window is hidden, it ends and starts the new one with `--hidden`.
 
 ## On Windows
 

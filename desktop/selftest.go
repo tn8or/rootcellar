@@ -37,7 +37,7 @@ type selfTestResult struct {
 // newSelfTest makes the file, and never changes one that is there, as this may have access to
 // more files than the program that starts it.
 func newSelfTest(path string) (*selfTest, error) {
-	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return nil, err
 	}
