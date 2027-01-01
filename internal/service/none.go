@@ -13,3 +13,4 @@ func (None) Uninstall(context.Context) error                 { return ErrNotSupp
 func (None) Start(context.Context) error                     { return ErrNotSupported }
 func (None) Stop(context.Context) error                      { return ErrNotSupported }
 func (None) Query() (Status, error)                          { return Status{}, nil }
+func (None) Copies(string) (Copies, error)                   { return Copies{}, ErrNotSupported }

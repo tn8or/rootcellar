@@ -92,6 +92,25 @@ Unpack it, and use the program in it, as in
 	return filepath.Dir(contents), nil
 }
 
+// Copies has the app in the shared folder and the one in the user's own.
+func (a launchAgent) Copies(string) (Copies, error) {
+	app, err := a.app()
+	if err != nil {
+		return Copies{}, err
+	}
+	home, err := a.homeDir()
+	if err != nil {
+		return Copies{}, err
+	}
+	found := Copies{This: Copy{Path: app, Version: appVersion(app), Same: true}}
+	for _, folder := range []string{a.shared, filepath.Join(home, "Applications")} {
+		if path := filepath.Join(folder, appName); exists(path) {
+			found.Placed = append(found.Placed, Copy{path, appVersion(path), sameFile(app, path)})
+		}
+	}
+	return found, nil
+}
+
 // Install puts the app in the shared folder, or in the user's own if that is refused,
 // and writes the job. A job that is there is stopped first.
 func (a launchAgent) Install(ctx context.Context, j Job) (Installed, error) {

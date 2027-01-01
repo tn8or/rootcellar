@@ -90,6 +90,15 @@ func (w winService) Check() error {
 	return nil
 }
 
+// Copies has the one in the folder that the service uses.
+func (w winService) Copies(program string) (Copies, error) {
+	found := Copies{This: Copy{Path: program, Version: buildVersion(program), Same: true}}
+	if installed := w.program(); exists(installed) {
+		found.Placed = []Copy{{installed, buildVersion(installed), sameFile(program, installed)}}
+	}
+	return found, nil
+}
+
 func (w winService) Install(ctx context.Context, j Job) (Installed, error) {
 	if err := w.Check(); err != nil {
 		return Installed{}, err

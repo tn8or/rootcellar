@@ -16,12 +16,14 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/tn8or/rootcellar/internal/access"
 	"github.com/tn8or/rootcellar/internal/alert"
 	"github.com/tn8or/rootcellar/internal/config"
 	"github.com/tn8or/rootcellar/internal/datadir"
 	"github.com/tn8or/rootcellar/internal/elevate"
+	"github.com/tn8or/rootcellar/internal/paths"
 	"github.com/tn8or/rootcellar/internal/restic"
 	"github.com/tn8or/rootcellar/internal/service"
 	"github.com/tn8or/rootcellar/internal/transfer"
@@ -85,11 +87,20 @@ type OtherBackups struct {
 // Installed is how Install went.
 type Installed struct {
 	// State is "opened" if the job runs and has opened the backups, "starting" if it runs but
-	// has not told yet, or "waiting" if it cannot open them now and keeps trying.
+	// has not told yet, or "waiting" if it cannot open them now and keeps trying. It is "kept"
+	// if nothing was installed, as App is newer and can do that itself.
 	State        string `json:"state"`
 	NoFullAccess bool   `json:"noFullAccess"` // macOS keeps files from it
 	NoShare      bool   `json:"noShare"`      // a folder on the network cannot be opened
-	App          string `json:"-"`            // the app that was put in place, on a Mac
+	App          string `json:"app"`          // the app that was put in place, on a Mac
+	Version      string `json:"-"`            // that was installed, in words; "" if it is not known
+	Before       string `json:"-"`            // the one that it has replaced; "" if there was none
+}
+
+// Places are the apps on a Mac.
+type Places struct {
+	App   string `json:"app"`   // that makes the backups; "" if there is none, as on Windows
+	Other string `json:"other"` // another copy, which the person could open by mistake; "" if there is none
 }
 
 // Access is whether the background job can read all files, which a person must allow on a
@@ -130,19 +141,32 @@ func (a *App) OpenSetupFile(ctx context.Context, f SetupFile, password string) (
 	if err != nil {
 		return Preview{}, Explain(err)
 	}
-	b, err := transfer.Open(f.sealed, password)
-	if err != nil {
-		return Preview{}, openError(err)
+	type answer struct {
+		bundle  transfer.Bundle
+		preview Preview
+		err     error
 	}
-	p, err := c.preview(b)
-	if err == nil {
-		err = ctx.Err()
+	// It changes nothing, so nobody has to wait for it, such as for a disk that does not answer.
+	answers := make(chan answer, 1)
+	go func() {
+		b, err := transfer.Open(f.sealed, password)
+		if err != nil {
+			answers <- answer{err: openError(err)}
+			return
+		}
+		p, err := c.preview(b)
+		answers <- answer{b, p, err}
+	}()
+	select {
+	case <-ctx.Done():
+		return Preview{}, importError(ctx, ctx.Err())
+	case got := <-answers:
+		if got.err != nil {
+			return Preview{}, importError(ctx, got.err)
+		}
+		a.opened = &got.bundle
+		return got.preview, nil
 	}
-	if err != nil {
-		return Preview{}, importError(ctx, err)
-	}
-	a.opened = &b
-	return p, nil
 }
 
 // ForgetSetup removes what OpenSetup has kept.
@@ -157,7 +181,7 @@ func openError(err error) *AppError {
 	switch {
 	case errors.Is(err, transfer.ErrPassword):
 		return &AppError{"wrong-password", "The password does not open the file.",
-			"Check it and try again. It is not the recovery code. If it does not help, the file may be damaged: ask the person who made it to send it once more, or to make a new one."}
+			"Check it and try again. It is not the recovery code."}
 	case errors.Is(err, transfer.ErrNewer):
 		return &AppError{"not-a-setup", "The file is from a newer version of Rootcellar.", "Install the newest version on this computer, and open the file again."}
 	case errors.Is(err, transfer.ErrNotOurs):
@@ -243,13 +267,13 @@ func (c *call) preview(b transfer.Bundle) (Preview, error) {
 	if len(others) > 0 {
 		p.LeftOut = append(p.LeftOut, "What has these names: "+strings.Join(others, ", "))
 	}
+	looks := c.lookAt(cfg.Folders)
 	for _, f := range cfg.Folders {
-		_, err := os.Stat(f.Path)
-		p.Folders = append(p.Folders, PreviewFolder{f.Path, errors.Is(err, fs.ErrNotExist)})
+		p.Folders = append(p.Folders, PreviewFolder{f.Path, looks[f.Path].missing})
 		if len(f.Exclude) > 0 {
 			p.LeftOut = append(p.LeftOut, fmt.Sprintf("In %s, what has these names: %s", f.Path, strings.Join(f.Exclude, ", ")))
 		}
-		if c.holdsOwnFiles(f.Path) {
+		if looks[f.Path].ownFiles {
 			p.LeftOut = append(p.LeftOut, "Rootcellar's own files, as they hold the keys to the backups")
 		}
 	}
@@ -257,6 +281,47 @@ func (c *call) preview(b transfer.Bundle) (Preview, error) {
 		p.LeftOut = append(p.LeftOut, "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them")
 	}
 	return p, nil
+}
+
+// folderLook is what a disk says about a folder.
+type folderLook struct{ missing, ownFiles bool }
+
+// lookLimit is how long the preview waits for the disks. Tests change it, and statFolder.
+var (
+	lookLimit  = 2 * time.Second
+	statFolder = os.Stat
+)
+
+// lookAt looks at all folders at once. Nothing is said about one whose disk does not answer
+// soon. A share that cannot be reached now looks the same as one that is not there, so it is
+// never called missing.
+func (c *call) lookAt(folders []config.Folder) map[string]folderLook {
+	type answer struct {
+		path string
+		folderLook
+	}
+	answers := make(chan answer, len(folders)) // for those that come too late
+	for _, f := range folders {
+		share, stat := isShare(f.Path), statFolder
+		go func() {
+			look := folderLook{ownFiles: c.holdsOwnFiles(f.Path)}
+			if !share {
+				_, err := stat(f.Path)
+				look.missing = errors.Is(err, fs.ErrNotExist)
+			}
+			answers <- answer{f.Path, look}
+		}()
+	}
+	looks, late := map[string]folderLook{}, time.After(lookLimit)
+	for range folders {
+		select {
+		case a := <-answers:
+			looks[a.path] = a.folderLook
+		case <-late:
+			return looks
+		}
+	}
+	return looks
 }
 
 // inWords is a target for someone who knows no addresses.
@@ -341,9 +406,53 @@ func (a *App) imported(s *session, others *restic.Snapshot) Imported {
 }
 
 // Install makes the setup on this computer run in the background, and waits until it does.
-// On Windows, that asks for an administrator. What it does is finished also if ctx ends.
+// On Windows, that asks for an administrator. What it does is finished also if ctx ends. If
+// a newer version is installed, it does nothing but return the error "newer-installed".
 func (a *App) Install(ctx context.Context) (Installed, error) {
-	version, err := a.installJob(ctx)
+	return a.install(ctx, func(found service.Copies) (string, error) {
+		newer, ok := found.Newer()
+		if !ok {
+			return a.tool, nil
+		}
+		return "", &AppError{"newer-installed", fmt.Sprintf("%s of Rootcellar is installed on this computer, and this one is %s.",
+			sentence(service.VersionInWords(newer.Version)), service.VersionInWords(found.This.Version)), ""}
+	})
+}
+
+// Replace is Install, also if the version that is installed is newer.
+func (a *App) Replace(ctx context.Context) (Installed, error) {
+	return a.install(ctx, func(service.Copies) (string, error) { return a.tool, nil })
+}
+
+// Keep is for when a newer version is installed, which makes the backups then. On a Mac, the
+// person must open it, as it also shows how they are. Without a newer one, it is Install.
+func (a *App) Keep(ctx context.Context) (Installed, error) {
+	if onWindows {
+		return a.install(ctx, func(found service.Copies) (string, error) {
+			if newer, ok := found.Newer(); ok {
+				return newer.Path, nil
+			}
+			return a.tool, nil
+		})
+	}
+	c, err := a.call(ctx)
+	if err != nil {
+		return Installed{}, Explain(err)
+	}
+	found, err := c.Service.Copies(a.tool)
+	if err != nil {
+		return Installed{}, Explain(err)
+	}
+	if newer, ok := found.Newer(); ok {
+		return Installed{State: "kept", App: newer.Path}, nil
+	}
+	return a.Install(ctx)
+}
+
+// install does it. choose gets what is there before, and returns the program to start as an
+// administrator on Windows.
+func (a *App) install(ctx context.Context, choose func(service.Copies) (program string, err error)) (Installed, error) {
+	placed, err := a.installJob(ctx, choose)
 	a.forgetJob()
 	if err != nil {
 		return Installed{}, err
@@ -352,9 +461,12 @@ func (a *App) Install(ctx context.Context) (Installed, error) {
 	if err != nil {
 		return Installed{}, Explain(err)
 	}
-	now, runs := c.started(version, hasOpened)
+	now, runs := c.started(placed.config, hasOpened)
 	job, _, _ := c.job()
-	done := Installed{NoFullAccess: now.NoFullAccess, NoShare: now.NoShare, App: job.App}
+	done := Installed{NoFullAccess: now.NoFullAccess, NoShare: now.NoShare, App: job.App, Version: service.VersionInWords(placed.version)}
+	if placed.before != placed.version {
+		done.Before = service.VersionInWords(placed.before)
+	}
 	switch {
 	case hasOpened(now):
 		done.State = "opened"
@@ -368,47 +480,105 @@ func (a *App) Install(ctx context.Context) (Installed, error) {
 	return done, nil
 }
 
-// installJob installs and starts the job. It returns the version of the configuration that
-// the job must use.
-func (a *App) installJob(ctx context.Context) (version string, err error) {
+// HasJob tells whether the setup on this computer is installed to run in the background.
+func (a *App) HasJob(ctx context.Context) (bool, error) {
+	c, err := a.call(ctx)
+	if err != nil {
+		return false, err
+	}
+	job, other, err := c.job()
+	return job.Installed && other == "", err
+}
+
+// Places tells where the app is that makes the backups, and if there is another copy of it.
+func (a *App) Places(ctx context.Context) (Places, error) {
+	if onWindows {
+		return Places{}, nil // where nobody opens the one that is installed
+	}
+	c, err := a.call(ctx)
+	if err != nil {
+		return Places{}, Explain(err)
+	}
+	job, _, err := c.job()
+	if err != nil {
+		return Places{}, Explain(err)
+	}
+	found, err := c.Service.Copies(a.tool)
+	if err != nil {
+		return Places{}, Explain(err)
+	}
+	p := Places{App: job.App}
+	for _, copy := range found.Placed {
+		if p.App != "" && !paths.Same(copy.Path, p.App) {
+			p.Other = copy.Path
+		}
+	}
+	return p, nil
+}
+
+// placedJob is what installJob has put in place.
+type placedJob struct {
+	config          string // the version of the configuration, which the job must use
+	version, before string // of the program, as in service.Installed
+}
+
+// installJob installs and starts the job. choose is as in install.
+func (a *App) installJob(ctx context.Context, choose func(service.Copies) (string, error)) (placed placedJob, err error) {
+	none := placedJob{}
 	c, err := a.call(context.WithoutCancel(ctx))
 	if err != nil {
-		return "", Explain(err)
+		return none, Explain(err)
 	}
 	if onWindows && a.tool == "" {
-		return "", &AppError{"no-program", "The program rootcellar.exe is not beside this one, so nothing can be installed.", "Unpack the whole file that you have downloaded, and open Rootcellar from there."}
+		return none, &AppError{"no-program", "The program rootcellar.exe is not beside this one, so nothing can be installed.", "Unpack the whole file that you have downloaded, and open Rootcellar from there."}
 	} else if !onWindows {
 		if err := c.Service.Check(); err != nil {
-			return "", Explain(err)
+			return none, Explain(err)
 		}
 	}
 	switch job, other, err := c.job(); {
 	case err != nil:
-		return "", Explain(err)
+		return none, Explain(err)
 	case other != "":
-		return "", &AppError{"other-setup", fmt.Sprintf(otherSetup, other), "Ask the person who made the file what to do. To end the backups of the other setup: " + a.inTerminal(c, "uninstall")}
+		return none, &AppError{"other-setup", fmt.Sprintf(otherSetup, other), "Ask the person who made the file what to do. To end the backups of the other setup: " + a.inTerminal(c, "uninstall")}
 	default:
 		holder, held := c.dir.Holder()
 		if held && holder.Command != "run" {
-			return "", busyWith(holder.Command)
+			return none, busyWith(holder.Command)
 		} else if held && !holder.Hosted && !job.Running {
-			return "", &AppError{"window", "Rootcellar runs in a window already.", `Stop the command "rootcellar run" in its window first. Then try again.`}
+			return none, &AppError{"window", "Rootcellar runs in a window already.", `Stop the command "rootcellar run" in its window first. Then try again.`}
 		}
 	}
 	p, err := c.plannedForApp()
 	if err != nil {
-		return "", installError(err)
+		return none, installError(err)
 	}
+	found, err := c.Service.Copies(a.tool)
+	if err != nil {
+		return none, installError(err)
+	}
+	program, err := choose(found)
+	if err != nil {
+		return none, err
+	}
+	placed = placedJob{config: p.s.version, version: found.This.Version}
 	if onWindows {
-		return p.s.version, a.installElevated(ctx, c)
+		if program != a.tool {
+			placed.version = "" // it was there
+		} else if len(found.Placed) > 0 && !found.Placed[0].Same {
+			placed.before = found.Placed[0].Version
+		}
+		return placed, a.installElevated(ctx, c, program)
 	}
 	if err := p.allow(); err != nil {
-		return "", installError(err)
+		return none, installError(err)
 	}
-	if _, err := p.carryOut(); err != nil {
-		return "", installError(err)
+	installed, err := p.carryOut()
+	if err != nil {
+		return none, installError(err)
 	}
-	return p.s.version, nil
+	placed.version, placed.before = installed.Version, installed.Before
+	return placed, nil
 }
 
 // plannedForApp is planInstall where nobody can be asked.
@@ -442,9 +612,8 @@ func installError(err error) *AppError {
 	return &e
 }
 
-// installElevated runs the command install of the program beside this one as an
-// administrator, who may be someone else than the person. See installForApp.
-func (a *App) installElevated(ctx context.Context, c *call) error {
+// installElevated runs the command install of program as an administrator, who may be someone else than the person. See installForApp.
+func (a *App) installElevated(ctx context.Context, c *call, program string) error {
 	run := c.elevate
 	if run == nil {
 		run = elevate.Run
@@ -457,7 +626,7 @@ func (a *App) installElevated(ctx context.Context, c *call) error {
 		args = append(args, "--data-dir", a.dataDir)
 	}
 	// It goes on also if nobody waits for it, and so it is waited for.
-	code, err := run(context.WithoutCancel(ctx), a.tool, args)
+	code, err := run(context.WithoutCancel(ctx), program, args)
 	switch {
 	case errors.Is(err, elevate.ErrRefused):
 		return &AppError{"cancelled", "Windows was not allowed to install Rootcellar. Nothing was changed.", "Press the button again, and answer Yes when Windows asks. If Windows wants a password that you do not have, ask the person who takes care of this computer."}

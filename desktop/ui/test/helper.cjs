@@ -22,6 +22,7 @@ async function open(t, answers, options = {}) {
   const own = `http://127.0.0.1:${server.address().port}`;
   const context = await browser.newContext({ viewport: { width: 860, height: 600 }, ...options });
   const page = await context.newPage();
+  page.setDefaultTimeout(10000);
   const wrong = [];
   page.on("pageerror", (error) => wrong.push(String(error)));
   page.on("console", (message) => {
@@ -76,4 +77,10 @@ const tooPale = (page) => page.evaluate(() => {
   return found;
 });
 
-module.exports = { noneTooWide, open, tooPale };
+// seen shows or hides the window, as the page is told it.
+const seen = (page, state) => page.evaluate((state) => {
+  Object.defineProperty(document, "visibilityState", { value: state, configurable: true });
+  document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
+}, state);
+
+module.exports = { noneTooWide, open, seen, tooPale };

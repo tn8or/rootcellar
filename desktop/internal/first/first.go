@@ -5,6 +5,7 @@ package first
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"log/slog"
@@ -12,6 +13,7 @@ import (
 	"path/filepath"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/tn8or/rootcellar/desktop/internal/bridge"
 	"github.com/tn8or/rootcellar/internal/cli"
@@ -24,6 +26,10 @@ type Engine interface {
 	UseSetup(ctx context.Context) (cli.Imported, error)
 	ResumeSetup(ctx context.Context) (cli.Imported, error)
 	Install(ctx context.Context) (cli.Installed, error)
+	Replace(ctx context.Context) (cli.Installed, error)
+	Keep(ctx context.Context) (cli.Installed, error)
+	HasJob(ctx context.Context) (bool, error)
+	Places(ctx context.Context) (cli.Places, error)
 	Access(ctx context.Context, again bool) (cli.Access, error)
 	OpenAccessSettings() error
 }
@@ -38,11 +44,13 @@ type Flow struct {
 	Restart func(app string) bool
 	Quiet   *atomic.Bool // set while the background job is started again, which is no news
 	// Marker is a file that is there from the install until the person has seen the last page.
+	// It has what was replaced.
 	Marker string
 
 	choosing sync.Mutex
 	mu       sync.Mutex
 	file     cli.SetupFile      // that the person has chosen
+	away     *time.Timer        // while the window is hidden, or nil
 	stop     context.CancelFunc // ends what can be cancelled and is being done, or nil
 	active   atomic.Bool
 }
@@ -50,17 +58,19 @@ type Flow struct {
 // Funcs returns what the page can call.
 func (f *Flow) Funcs() map[string]bridge.Func {
 	return map[string]bridge.Func{
-		"chooseFile":  bridge.Call(f.chooseFile),
-		"dropFile":    bridge.Call(f.dropFile),
-		"openSetup":   bridge.Call(f.openSetup),
-		"useSetup":    bridge.Call(f.useSetup),
-		"resumeSetup": bridge.Call(f.resumeSetup),
-		"install":     bridge.Call(f.install),
-		"cancel":      bridge.Call(f.cancel),
-		"access":      bridge.Call(f.access),
-		"openAccess":  bridge.Call(f.openAccess),
-		"leaveSetup":  bridge.Call(f.leave),
-		"finish":      bridge.Call(f.finish),
+		"chooseFile":   bridge.Call(f.chooseFile),
+		"dropFile":     bridge.Call(f.dropFile),
+		"openSetup":    bridge.Call(f.openSetup),
+		"useSetup":     bridge.Call(f.useSetup),
+		"resumeSetup":  bridge.Call(f.resumeSetup),
+		"install":      bridge.Call(f.install),
+		"placed":       bridge.Call(f.placed),
+		"forgetOpened": bridge.Call(f.forgetOpened),
+		"cancel":       bridge.Call(f.cancel),
+		"access":       bridge.Call(f.access),
+		"openAccess":   bridge.Call(f.openAccess),
+		"leaveSetup":   bridge.Call(f.leave),
+		"finish":       bridge.Call(f.finish),
 	}
 }
 
@@ -70,8 +80,57 @@ func (f *Flow) Active() bool { return f.active.Load() }
 
 // Unfinished tells whether the app ended between the install and the last page.
 func (f *Flow) Unfinished() bool {
-	_, err := os.Stat(f.Marker)
-	return err == nil
+	if _, err := os.Stat(f.Marker); err != nil {
+		return false
+	}
+	if f.Active() {
+		return true
+	}
+	has, err := f.Engine.HasJob(context.Background())
+	if err != nil {
+		slog.Warn("it is not known if the setup was finished", "error", err)
+		return false
+	}
+	if !has { // it ended before the install did, and the state offers to install
+		f.removeMarker()
+	}
+	return has
+}
+
+func (f *Flow) removeMarker() {
+	if err := os.Remove(f.Marker); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		slog.Warn("the last page of the setup will be shown again", "error", err)
+	}
+}
+
+// Away is for when the window is hidden, or shown again.
+func (f *Flow) Away(away bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.away != nil {
+		f.away.Stop()
+		f.away = nil
+	}
+	if away {
+		f.away = time.AfterFunc(forgetAfter, f.forget)
+	}
+}
+
+// forgetAfter is how long what a password has opened is kept while nobody can see the window.
+// setup.js has the same.
+const forgetAfter = 5 * time.Minute
+
+// forget removes what a password has opened, with the keys to the backups. What is being
+// done ends first.
+func (f *Flow) forget() {
+	f.Work.Lock()
+	defer f.Work.Unlock()
+	f.Engine.ForgetSetup()
+}
+
+func (f *Flow) forgetOpened(context.Context, struct{}) (any, error) {
+	f.forget()
+	return nil, nil
 }
 
 // chosen is a file for the page. Without a name, none was chosen.
@@ -154,22 +213,70 @@ type installed struct {
 	Restarts bool `json:"restarts"` // the app opens again in its new place, and goes on there
 }
 
-// install is finished also if the page goes away or the app is about to end.
-func (f *Flow) install(context.Context, struct{}) (installed, error) {
-	f.active.Store(true)
-	f.Work.Lock()
-	defer f.Work.Unlock()
-	done, err := f.Engine.Install(context.Background())
+// replaced is what an install has put in place of what, in words.
+type replaced struct {
+	Version string `json:"version"`
+	Before  string `json:"before"`
+}
+
+// placed tells the page where the app is, and what the install has replaced.
+func (f *Flow) placed(ctx context.Context, _ struct{}) (any, error) {
+	p, err := f.Engine.Places(ctx)
 	if err != nil {
-		return installed{}, Shown(err)
+		return nil, Shown(err)
 	}
-	// Without it, only the last page is not shown again after a restart.
-	err = os.MkdirAll(filepath.Dir(f.Marker), 0o700)
+	var r replaced
+	if b, err := os.ReadFile(f.Marker); err == nil {
+		_ = json.Unmarshal(b, &r) // it is empty if the app ended too early
+	}
+	return struct {
+		cli.Places
+		replaced
+	}{p, r}, nil
+}
+
+// mark writes the marker. Without it, only the last page is not shown again after a restart.
+func (f *Flow) mark(r replaced) {
+	b, err := json.Marshal(r)
 	if err == nil {
-		err = os.WriteFile(f.Marker, nil, 0o600)
+		err = os.MkdirAll(filepath.Dir(f.Marker), 0o700)
+	}
+	if err == nil {
+		err = os.WriteFile(f.Marker, b, 0o600)
 	}
 	if err != nil {
 		slog.Warn("the last page of the setup will not be shown after a restart", "error", err)
+	}
+}
+
+// install is finished also if the page goes away or the app is about to end.
+// Newer is "keep" or "replace" if a newer version is installed and the person has chosen.
+func (f *Flow) install(_ context.Context, args struct{ Newer string }) (installed, error) {
+	do := map[string]func(context.Context) (cli.Installed, error){"": f.Engine.Install, "keep": f.Engine.Keep, "replace": f.Engine.Replace}[args.Newer]
+	if do == nil {
+		return installed{}, &bridge.Error{Code: "bad-arguments", Text: "The window asked for something that there is not."}
+	}
+	f.active.Store(true)
+	f.Work.Lock()
+	defer f.Work.Unlock()
+	// The marker is there first, as the computer can be turned off at any time after the job
+	// was installed. Unfinished looks if it was.
+	_, err := os.Stat(f.Marker)
+	before := err == nil
+	had, _ := f.Engine.HasJob(context.Background())
+	if !before {
+		f.mark(replaced{})
+	}
+	done, err := do(context.Background())
+	if err != nil || done.State == "kept" {
+		if has, asked := f.Engine.HasJob(context.Background()); !before && asked == nil && (had || !has) {
+			f.removeMarker() // as nothing was installed
+		}
+	} else {
+		f.mark(replaced{done.Version, done.Before})
+	}
+	if err != nil {
+		return installed{}, Shown(err)
 	}
 	return installed{done, done.App != "" && f.Restart(done.App)}, nil
 }
@@ -249,9 +356,7 @@ func (f *Flow) leave(context.Context, struct{}) (any, error) {
 // finish is for when the person has seen the last page.
 func (f *Flow) finish(context.Context, struct{}) (any, error) {
 	f.active.Store(false)
-	if err := os.Remove(f.Marker); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		slog.Warn("the last page of the setup will be shown again", "error", err)
-	}
+	f.removeMarker()
 	return nil, nil
 }
 

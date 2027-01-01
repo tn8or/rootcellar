@@ -237,7 +237,24 @@ main {
   color: var(--attention);
 }
 
+#setup-body > .problem {
+  margin-top: 0.5rem;
+  color: var(--attention);
+}
+
 #setup-body details {
+  margin-top: 0.6rem;
+}
+
+#setup-body > div > .note {
+  margin-top: 0.9rem;
+}
+
+#setup-body > details {
+  margin-top: 1.5rem;
+}
+
+#setup-body > details > ul {
   margin-top: 0.6rem;
 }
 

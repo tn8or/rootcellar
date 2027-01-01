@@ -16,6 +16,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/tn8or/rootcellar/desktop/internal/bridge"
 	"github.com/tn8or/rootcellar/internal/cli"
@@ -28,6 +30,9 @@ type fake struct {
 	did     []string
 	busy    chan struct{} // closed when UseSetup has begun, if it is not nil
 	install cli.Installed
+	during  func() // called while something is installed
+	job     bool
+	places  cli.Places
 	err     error
 }
 
@@ -46,7 +51,18 @@ func (e *fake) UseSetup(ctx context.Context) (cli.Imported, error) {
 	return cli.Imported{}, e.err
 }
 func (e *fake) ResumeSetup(context.Context) (cli.Imported, error) { return cli.Imported{}, e.err }
-func (e *fake) Install(context.Context) (cli.Installed, error)    { return e.install, e.err }
+func (e *fake) Install(context.Context) (cli.Installed, error)    { return e.installs("install") }
+func (e *fake) Replace(context.Context) (cli.Installed, error)    { return e.installs("replace") }
+func (e *fake) Keep(context.Context) (cli.Installed, error)       { return e.installs("keep") }
+func (e *fake) HasJob(context.Context) (bool, error)              { return e.job, nil }
+func (e *fake) Places(context.Context) (cli.Places, error)        { return e.places, e.err }
+func (e *fake) installs(how string) (cli.Installed, error) {
+	e.did = append(e.did, how)
+	if e.during != nil {
+		e.during()
+	}
+	return e.install, e.err
+}
 func (e *fake) Access(_ context.Context, again bool) (cli.Access, error) {
 	return cli.Access{Known: again}, e.err
 }
@@ -169,18 +185,19 @@ func TestInstall(t *testing.T) {
 	var into []string
 	f.Restart = func(app string) bool { into = append(into, app); return true }
 	f.engine.err = &cli.AppError{Code: "cancelled", Text: "no", Do: "yes"}
-	f.want("install", "{}", `"code":"cancelled"`)
+	f.want("install", `{"newer":""}`, `"code":"cancelled"`)
 	if f.Unfinished() || into != nil {
 		t.Error("it goes on after an error")
 	}
 	f.engine.err = nil
 	f.engine.install = cli.Installed{State: "opened", App: "/Applications/Rootcellar.app"}
-	f.want("install", "{}", `"state":"opened"`, `"restarts":true`, `"noFullAccess":false`)
+	f.engine.during = func() { f.engine.job = true }
+	f.want("install", `{"newer":""}`, `"state":"opened"`, `"restarts":true`, `"noFullAccess":false`)
 	if !f.Unfinished() || len(into) != 1 || into[0] != f.engine.install.App {
 		t.Errorf("restarted into %q", into)
 	}
 	f.engine.install.App = "" // as on Windows
-	f.want("install", "{}", `"restarts":false`)
+	f.want("install", `{"newer":""}`, `"restarts":false`)
 	f.want("access", `{"again":true}`, `"known":true`)
 	f.want("openAccess", "{}", "null")
 	f.want("finish", "{}", "null")
@@ -188,4 +205,90 @@ func TestInstall(t *testing.T) {
 	if f.Unfinished() || f.Active() || f.log.Len() > 0 {
 		t.Errorf("after the last page: %s", &f.log)
 	}
+}
+
+// The last page comes also if the computer was turned off while the install went on.
+func TestUnfinished(t *testing.T) {
+	gone := func(f *flow) *flow { // the same files, for a program that starts
+		f.Flow = &Flow{Engine: f.engine, Work: &sync.Mutex{}, Quiet: &atomic.Bool{}, Marker: f.Marker}
+		return f
+	}
+	for name, tc := range map[string]struct {
+		had, has bool // a job, before and after
+		during   bool // it ends while the install goes on
+		err      error
+		state    string
+		want     bool
+	}{
+		"ended after the job was installed": {has: true, during: true, want: true},
+		"ended before that":                 {during: true},
+		"does not start":                    {has: true, err: errors.New("does not start"), want: true},
+		"not installed":                     {err: errors.New("no")},
+		"refused, with an older job":        {had: true, has: true, err: errors.New("no")},
+		"the newer one is kept":             {state: "kept"},
+		"done":                              {has: true, state: "opened", want: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFlow(t)
+			f.engine.job, f.engine.err, f.engine.install.State = tc.had, tc.err, tc.state
+			checked := false
+			f.engine.during = func() {
+				f.engine.job = tc.has
+				if tc.during {
+					after := *f
+					checked = true
+					if got := gone(&after).Unfinished(); got != tc.want {
+						t.Errorf("unfinished: %v", got)
+					}
+				}
+			}
+			f.call("install", `{"newer":""}`)
+			if checked {
+				return
+			}
+			if got := gone(f).Unfinished(); got != tc.want {
+				t.Errorf("unfinished: %v", got)
+			}
+		})
+	}
+}
+
+func TestNewer(t *testing.T) {
+	f := newFlow(t)
+	f.engine.install = cli.Installed{State: "opened", Version: "version 0.1.42", Before: "version 0.1.50"}
+	f.engine.places = cli.Places{App: "/a", Other: "/b"}
+	f.want("placed", "{}", `"before":""`)
+	for _, how := range []string{"keep", "replace"} {
+		f.want("install", `{"newer":"`+how+`"}`, `"state":"opened"`)
+	}
+	f.want("install", `{"newer":"other"}`, `"code":"bad-arguments"`)
+	if got := strings.Join(f.engine.did, " "); got != "keep replace" {
+		t.Errorf("did %s", got)
+	}
+	f.want("placed", "{}", `"app":"/a"`, `"other":"/b"`, `"version":"version 0.1.42"`, `"before":"version 0.1.50"`)
+}
+
+// The keys to the backups do not stay in a window that nobody looks at.
+func TestAway(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFlow(t)
+		f.Away(true)
+		time.Sleep(forgetAfter - time.Second)
+		f.Away(false)
+		time.Sleep(2 * forgetAfter)
+		if len(f.engine.did) > 0 {
+			t.Errorf("did %q while the person was there", f.engine.did)
+		}
+		f.Away(true)
+		f.Away(true)
+		time.Sleep(forgetAfter + time.Second)
+		synctest.Wait()
+		if len(f.engine.did) != 1 || f.engine.did[0] != "forget" {
+			t.Errorf("did %q", f.engine.did)
+		}
+		f.call("forgetOpened", "{}") // as Back does
+		if len(f.engine.did) != 2 {
+			t.Errorf("did %q", f.engine.did)
+		}
+	})
 }

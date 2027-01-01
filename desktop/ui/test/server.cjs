@@ -54,6 +54,8 @@ if (require.main === module) {
   // Any password opens the file, and the access is there when it is asked for.
   const answers = { about, overview: state, chooseFile: { name: "for anna.rootcellar" }, dropFile: { name: "for anna.rootcellar" },
     openSetup: setup.preview, useSetup: setup.others, resumeSetup: setup.others,
-    install: { state: "opened", noFullAccess: true, noShare: false, restarts: false }, access: { known: true, granted: false } };
+    install: { state: "opened", noFullAccess: true, noShare: false, app: "", restarts: false },
+    placed: { app: "/Applications/Rootcellar.app", other: "", version: "version 0.1.42", before: "" },
+    access: { known: true, granted: false } };
   serve((name, args) => (name === "access" && args.again ? { known: true, granted: true } : answers[name]), 8080).then(() => console.log("http://127.0.0.1:8080/"));
 }

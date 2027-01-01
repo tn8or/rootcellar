@@ -11,8 +11,10 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/tn8or/rootcellar/internal/access"
+	"github.com/tn8or/rootcellar/internal/config"
 	"github.com/tn8or/rootcellar/internal/datadir"
 	"github.com/tn8or/rootcellar/internal/elevate"
 	"github.com/tn8or/rootcellar/internal/engine"
@@ -30,7 +32,7 @@ func TestAppInstall(t *testing.T) {
 	m.job.app = "/Applications/Rootcellar.app"
 	a := m.app()
 	got, err := a.Install(t.Context())
-	if want := (Installed{State: "opened", App: m.job.app}); err != nil || got != want {
+	if want := (Installed{State: "opened", App: m.job.app, Version: "version 0.1.42"}); err != nil || got != want {
 		t.Errorf("%+v, %v, want %+v", got, err, want)
 	}
 	if !slices.Equal(m.job.did, installedByApp) {
@@ -74,6 +76,7 @@ func TestAppInstallTellsHowItWent(t *testing.T) {
 			m.save(nil)
 			tc.change(m)
 			got, err := m.app().Install(t.Context())
+			got.Version = ""
 			if code(err) != tc.code || got != tc.want {
 				t.Errorf("%+v, %q, want %+v, %q", got, code(err), tc.want, tc.code)
 			}
@@ -112,6 +115,112 @@ func TestAppInstallIsNotCutOff(t *testing.T) {
 	}
 	if !m.job.status.Running {
 		t.Errorf("it is left stopped: %q", m.job.did)
+	}
+}
+
+// An older one never takes the place of a newer one without a word, and the page can tell
+// what was replaced.
+func TestAppInstallOverAnother(t *testing.T) {
+	const older, newer = "/Applications/Old.app", "/Applications/Rootcellar.app"
+	mine := service.Copy{Path: "/Downloads/Rootcellar.app", Version: "0.1.42", Same: true}
+	for name, tc := range map[string]struct {
+		windows bool
+		placed  service.Copy
+		do      func(*App, context.Context) (Installed, error)
+		want    Installed
+		code    string
+		ran     string // on Windows
+	}{
+		"older":             {false, service.Copy{Path: older, Version: "0.1.9"}, (*App).Install, Installed{State: "opened", Version: "version 0.1.42", Before: "version 0.1.9"}, "", ""},
+		"the same":          {false, service.Copy{Path: older, Version: "0.1.42"}, (*App).Install, Installed{State: "opened", Version: "version 0.1.42"}, "", ""},
+		"newer":             {false, service.Copy{Path: newer, Version: "0.1.50"}, (*App).Install, Installed{}, "newer-installed", ""},
+		"replace it":        {false, service.Copy{Path: newer, Version: "0.1.50"}, (*App).Replace, Installed{State: "opened", Version: "version 0.1.42", Before: "version 0.1.50"}, "", ""},
+		"keep it":           {false, service.Copy{Path: newer, Version: "0.1.50"}, (*App).Keep, Installed{State: "kept", App: newer}, "", ""},
+		"nothing to keep":   {false, service.Copy{Path: older, Version: "0.1.9"}, (*App).Keep, Installed{State: "opened", Version: "version 0.1.42", Before: "version 0.1.9"}, "", ""},
+		"Windows, older":    {true, service.Copy{Path: older, Version: "0.1.9"}, (*App).Install, Installed{State: "opened", Version: "version 0.1.42", Before: "version 0.1.9"}, "", "tool"},
+		"Windows, newer":    {true, service.Copy{Path: newer, Version: "0.1.50"}, (*App).Install, Installed{}, "newer-installed", ""},
+		"Windows, keep it":  {true, service.Copy{Path: newer, Version: "0.1.50"}, (*App).Keep, Installed{State: "opened"}, "", newer},
+		"Windows, replaced": {true, service.Copy{Path: newer, Version: "0.1.50"}, (*App).Replace, Installed{State: "opened", Version: "version 0.1.42", Before: "version 0.1.50"}, "", "tool"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			setOnWindows(t, tc.windows)
+			m := newMachine(t)
+			m.save(nil)
+			m.job.copies = service.Copies{This: mine, Placed: []service.Copy{tc.placed}}
+			m.job.before = tc.placed.Version
+			a, ran := m.app(), ""
+			if tc.windows {
+				m.elevated(a, nil)
+				run := a.program.elevate
+				a.program.elevate = func(ctx context.Context, program string, args []string) (int, error) {
+					if ran = program; program == a.tool {
+						ran = "tool"
+					}
+					return run(ctx, a.tool, args)
+				}
+			}
+			got, err := tc.do(a, t.Context())
+			if got != tc.want || code(err) != tc.code || ran != tc.ran {
+				t.Errorf("%+v, %v, ran %q", got, err, ran)
+			}
+			if tc.code != "" {
+				if text := Explain(err).Text; text != "Version 0.1.50 of Rootcellar is installed on this computer, and this one is version 0.1.42." {
+					t.Error(text)
+				}
+			}
+			if done := got.State == "opened"; m.job.status.Installed != done {
+				t.Errorf("did %q", m.job.did)
+			}
+			if has, err := a.HasJob(t.Context()); err != nil || has != m.job.status.Installed {
+				t.Errorf("has a job: %v, %v", has, err)
+			}
+		})
+	}
+}
+
+func TestAppPlaces(t *testing.T) {
+	setOnWindows(t, false)
+	m := newMachine(t)
+	m.save(nil)
+	own, shared := "/Users/anna/Applications/Rootcellar.app", "/Applications/Rootcellar.app"
+	m.job.copies.Placed = []service.Copy{{Path: shared}, {Path: own}}
+	a := m.app()
+	want := func(want Places) {
+		t.Helper()
+		if got, err := a.Places(t.Context()); err != nil || got != want {
+			t.Errorf("%+v, %v, want %+v", got, err, want)
+		}
+	}
+	want(Places{}) // nobody knows yet which one it will be
+	m.job.status = service.Status{Installed: true, App: own}
+	want(Places{App: own, Other: shared})
+	m.job.copies.Placed = m.job.copies.Placed[1:]
+	want(Places{App: own})
+	setOnWindows(t, true)
+	want(Places{})
+}
+
+// A disk or a share that does not answer does not keep the person, and is not called missing.
+func TestPreviewOfSlowFolders(t *testing.T) {
+	m := newMachine(t)
+	wasLimit, wasStat, wasShare := lookLimit, statFolder, isShare
+	stuck := make(chan struct{})
+	t.Cleanup(func() { close(stuck); lookLimit, statFolder, isShare = wasLimit, wasStat, wasShare })
+	lookLimit = 200 * time.Millisecond
+	isShare = func(path string) bool { return path == "share" }
+	statFolder = func(path string) (os.FileInfo, error) {
+		if path == "slow" {
+			<-stuck
+		}
+		return nil, os.ErrNotExist
+	}
+	c, err := m.app().call(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	looks := c.lookAt([]config.Folder{{Path: "slow"}, {Path: "share"}, {Path: "gone"}})
+	if looks["slow"].missing || looks["share"].missing || !looks["gone"].missing {
+		t.Errorf("%+v", looks)
 	}
 }
 

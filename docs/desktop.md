@@ -69,6 +69,7 @@ The errors of what the person asks for have a code too. Those for the first star
 | `other-setup`, `running` | This computer has a setup already. Nothing was changed |
 | `not-reachable` | The setup is in place, but the backups could not be opened. The same can be tried again |
 | `cancelled` | The person has cancelled, or said no to Windows |
+| `newer-installed` | A newer version is installed. Nothing was changed, and the page asks which one to use |
 | `busy`, `window`, `not-set-up`, `no-program`, `does-not-start`, `other` | The text says it all |
 
 `fix` of a problem names a button: `start` and `restart` do it at once, and `install` and `access` open a page.
@@ -78,22 +79,25 @@ The errors of what the person asks for have a code too. Those for the first star
 `desktop/ui/setup.js` has the pages, `desktop/internal/first` what they can ask Go for, and `internal/cli/app_import.go` does the work. It uses the same steps as the commands `import` and `install`: those ask and print, and the steps do not.
 
 - **The file:** the page cannot name a file that Go then opens. Go shows the dialog of the system and keeps what was chosen, and the page gets only its name. A file that is dropped on the window is read by the page, which a browser allows for that file alone, and its content goes to Go. Go opens no path then. The content is encrypted.
-- **The password** goes from the field through the bridge to Go, which opens the file with it. Neither keeps it: the page empties the field, and Go keeps what was in the file, in memory, until it is in place or the person leaves.
+- **The password** goes from the field through the bridge to Go, which opens the file with it. Neither keeps it: the page empties the field, and Go keeps what was in the file, in memory, until it is in place, the person goes back or leaves, or nobody has seen the window for 5 minutes. The field is emptied after that time too.
 - **Nothing is changed** before "Use this setup". Another setup on this computer is found before that, when the file is opened.
-- **Cancel** works while the setup is put in place and the backups are opened, as the same import again goes on from there. What is being installed cannot be cancelled. To quit the app cancels the first and waits for the second.
-- **Closed halfway:** before the setup is in place, one begins again with the file. After that, the state says that nothing is backed up by itself, and its button goes on. It opens the backups again first, as it must be known whether another computer has backups there. After the install, the file `setup-unfinished` in the app's own folder makes the next start go on with the access and the last page. It is removed when the person has seen that.
+- **The preview** waits 2 seconds for the disks. A folder whose disk does not answer, or that is on a network share, is not called missing, as that is not known.
+- **Cancel** works while the file is opened, and while the setup is put in place and the backups are opened, as the same import again goes on from there. What is being installed cannot be cancelled. To quit the app cancels the first and waits for the second.
+- **Closed halfway:** before the setup is in place, one begins again with the file. After that, the state says that nothing is backed up by itself, and its button goes on. It opens the backups again first, as it must be known whether another computer has backups there. The file `setup-unfinished` in the app's own folder makes the next start go on with the access and the last page. It is written before the install, as the computer can be turned off at any time, and counts only if the background job is installed. It is removed when the person has seen the last page.
+- **The last page** says that the backups have started only if a backup runs or the level is `ok`. Otherwise it says that Rootcellar is starting, that not all is well, or that it is not known.
+- **Another version that is installed:** an older one is replaced, and the last page tells which. For a newer one, the page asks first, with "Keep the newer one" as the main button. On a Mac, the newer app then opens, and the person goes on there. On Windows, the installed program is told to run the backups. The command `install` replaces it without a question, as before. Programs on Windows have no number, so the time of their commit is compared.
 - **Backups of another computer:** the page offers to get files back first. Until the app can do that, it shows the commands.
 
 ### Installing on a Mac
 
 - The app installs by itself, as the person has the rights that it needs.
 - An app that is opened where it was downloaded runs from a folder that macOS makes up, `/private/var/folders/…/AppTranslocation/…/d/Rootcellar.app`, and that only can be read. `os.Executable` gives that path, and the bundle there is complete, so `install` copies the right one. The copy lacks the mark of a download, so macOS runs it where it is. A test in CI opens an app with the mark of a download, so that macOS does this.
-- After that, the app ends, and the one in the Applications folder opens and goes on.
+- After that, the app ends, and the one in the Applications folder opens and goes on. If the person may not write to `/Applications`, it is the one in `~/Applications`. The pages about the access and the end show its path, and that of another copy, which does not make the backups.
 - **Full Disk Access:** only the background job can tell if it has it, and it must be started again to get it. The app starts it again when the person comes back from System Settings, and once by itself when it sees that it can read the protected folders, which it asks every 3 seconds and when it starts. macOS may quit the app and open it again when the access is given, and the last point is for that.
 
 ### Installing on Windows
 
-`rootcellar.exe install` needs an administrator. The app starts the one beside itself, by its full path, with `ShellExecuteEx` and the verb `runas`, without a window, and waits for it. `internal/elevate` does that. Before Windows asks the person, the app has checked all that needs no rights.
+`rootcellar.exe install` needs an administrator. The app starts the one beside itself, by its full path, with `ShellExecuteEx` and the verb `runas`, without a window, and waits for it. `internal/elevate` does that. It keeps the program open until the end, so that nobody can put another one in its place after the person has said yes. One that was swapped before the question is not seen. Before Windows asks the person, the app has checked all that needs no rights.
 
 - Whoever gives the password may be another person, with another home folder. The import has saved the right one. With the flag `--report`, which only the app uses, `install` asks nothing, and ends with an error if it would have to.
 - **How it went:** the exit code is 0, or the program writes why it failed to `%ProgramFiles%\Rootcellar\last-install.json`. Only administrators can write in that folder, so nobody can put a link there that makes the program write somewhere else, or show a text of their own in the window. Everybody can read it. The app gives the program a random number, and reads only a file with that number, as one from before may be there. The path of the file is never on the command line.

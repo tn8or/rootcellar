@@ -5,6 +5,7 @@ package elevate
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -54,5 +55,47 @@ func TestRun(t *testing.T) {
 	}
 	if _, err := Run(t.Context(), "rootcellar.exe", nil); err == nil {
 		t.Error("a program without its folder was started")
+	}
+}
+
+// What was allowed is what runs until the end, also if it is read again by its path.
+func TestRunKeepsTheProgram(t *testing.T) {
+	own, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(own)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(t.TempDir(), "app")
+	program, moved := filepath.Join(dir, "program.exe"), filepath.Join(filepath.Dir(dir), "moved")
+	if err := errors.Join(os.Mkdir(dir, 0o700), os.WriteFile(program, b, 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("ELEVATE_TEST", filepath.Join(t.TempDir(), "arguments"))
+	done := make(chan error)
+	go func() {
+		code, err := run(t.Context(), "open", program, []string{"sleep"})
+		if code != 7 {
+			err = errors.Join(err, fmt.Errorf("exit code %d", code))
+		}
+		done <- err
+	}()
+	time.Sleep(2 * time.Second) // it sleeps for 5
+	if err := os.Rename(program, moved); err == nil {
+		t.Error("the program was moved while it ran")
+	}
+	if err := os.Rename(dir, moved); err == nil {
+		t.Error("its folder was moved while it ran")
+	}
+	if _, err := os.ReadFile(program); err != nil {
+		t.Errorf("it cannot be read: %v", err)
+	}
+	if err := <-done; err != nil {
+		t.Error(err)
+	}
+	if err := os.Rename(program, moved); err != nil {
+		t.Errorf("it is still held after the end: %v", err)
 	}
 }

@@ -5,7 +5,7 @@
 const assert = require("node:assert/strict");
 const path = require("node:path");
 const { test } = require("node:test");
-const { noneTooWide, open, tooPale } = require("./helper.cjs");
+const { noneTooWide, open, seen, tooPale } = require("./helper.cjs");
 const { about, states } = require("./server.cjs");
 
 const levels = { ok: "All is well", working: "Working", attention: "Needs attention", stopped: "Not backing up", unknown: "Not known" };
@@ -208,12 +208,6 @@ test("an update leaves alone what the person does", async (t) => {
   assert.equal(await page.evaluate(() => String(getSelection())), selected);
   assert.ok(selected.length > 10);
 });
-
-// seen shows or hides the window, as the page is told it.
-const seen = (page, state) => page.evaluate((state) => {
-  Object.defineProperty(document, "visibilityState", { value: state, configurable: true });
-  document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
-}, state);
 
 test("an old answer is not shown when the window is opened again", async (t) => {
   let answer = () => states.ok;

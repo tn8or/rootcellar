@@ -60,35 +60,64 @@ func run(ctx context.Context, verb, program string, args []string) (code int, er
 			return 0, err
 		}
 	}
+	// The program reads itself again by its path, to install it. So nobody can put another one
+	// there after the person has said yes.
+	held, err := hold(program)
+	if err != nil {
+		return 0, fmt.Errorf("%s was not started: %w", program, err)
+	}
+	release := func() { windows.CloseHandle(held) }
 	info := shellExecuteInfo{mask: maskNoCloseProcess | maskNoAsync | maskNoUI, window: ownWindow(),
 		verb: texts[0], file: texts[1], parameters: texts[2], directory: texts[3], show: windows.SW_HIDE}
 	info.size = uint32(unsafe.Sizeof(info))
 	if err := execute(&info); errors.Is(err, windows.ERROR_CANCELLED) {
+		release()
 		return 0, ErrRefused
 	} else if err != nil {
+		release()
 		return 0, fmt.Errorf("%s was not started: %w", program, err)
 	}
 	if info.process == 0 {
+		release()
 		return 0, fmt.Errorf("%s was not started", program)
 	}
-	defer windows.CloseHandle(info.process)
+	end := func() {
+		release()
+		windows.CloseHandle(info.process)
+	}
 	for {
 		event, err := windows.WaitForSingleObject(info.process, 200)
 		if err != nil {
+			end()
 			return 0, err
 		}
 		if event == windows.WAIT_OBJECT_0 {
 			break
 		}
 		if err := ctx.Err(); err != nil {
+			go func() { // the program goes on
+				windows.WaitForSingleObject(info.process, windows.INFINITE)
+				end()
+			}()
 			return 0, err
 		}
 	}
+	defer end()
 	var exit uint32
 	if err := windows.GetExitCodeProcess(info.process, &exit); err != nil {
 		return 0, err
 	}
 	return int(exit), nil
+}
+
+// hold opens the file so that others can read and run it, and not write, move or remove it,
+// until the handle is closed. The folders that it is in cannot be moved either.
+func hold(path string) (windows.Handle, error) {
+	name, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return 0, err
+	}
+	return windows.CreateFile(name, windows.GENERIC_READ, windows.FILE_SHARE_READ, nil, windows.OPEN_EXISTING, windows.FILE_ATTRIBUTE_NORMAL, 0)
 }
 
 // execute calls ShellExecuteEx on a thread with COM, as Microsoft asks for.

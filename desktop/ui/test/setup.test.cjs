@@ -4,12 +4,12 @@
 const assert = require("node:assert/strict");
 const path = require("node:path");
 const { test } = require("node:test");
-const { noneTooWide, open, tooPale } = require("./helper.cjs");
+const { noneTooWide, open, seen, tooPale } = require("./helper.cjs");
 const { about, setup, states } = require("./server.cjs");
 
 const password = "abcd-efgh-2345-6723";
 const file = "for anna.rootcellar";
-const installed = { state: "opened", noFullAccess: false, noShare: false, restarts: false };
+const installed = { state: "opened", noFullAccess: false, noShare: false, app: "", restarts: false };
 
 // good has what Go answers when all is well. The state is ok when it was installed.
 function good(more = {}) {
@@ -22,6 +22,7 @@ function good(more = {}) {
     useSetup: { others: null },
     install: () => { overview = states.ok; return installed; },
     access: { known: true, granted: false },
+    placed: { app: "", other: "", version: "", before: "" },
     ...more,
   };
 }
@@ -54,6 +55,8 @@ test("from the file to the backups", async (t) => {
   await steps.password(page);
   assert.ok((await page.innerText("#setup-body")).includes(file));
   await steps.preview(page);
+  assert.equal(await page.getByText("Caches, which").isVisible(), false);
+  await page.getByText("Not backed up: 5 kinds of files").click();
   const text = await page.innerText("#setup");
   for (const part of ["/Users/anna/Documents", "the server example.com, with the account u12345", "Caches", "*.iso"]) assert.ok(text.includes(part), part);
   assert.ok((await page.locator("#setup .card li").nth(1).innerText()).includes("Not on this computer"));
@@ -64,11 +67,11 @@ test("from the file to the backups", async (t) => {
   await steps.start(page);
   await title(page, "Your backups have started");
   const last = await page.innerText("#setup");
-  for (const part of ["recovery code", "Delete it", file]) assert.ok(last.includes(part), part);
+  for (const part of ["recovery code", "Delete it", `“${file}”`]) assert.ok(last.includes(part), part);
   await button(page, "Show my backups").click();
   await title(page, states.ok.headline);
   const did = calls.map((c) => c.name).filter((name) => !["about", "ready", "overview"].includes(name));
-  assert.deepEqual(did, ["chooseFile", "openSetup", "useSetup", "install", "finish"]);
+  assert.deepEqual(did, ["chooseFile", "openSetup", "useSetup", "install", "placed", "finish"]);
   assert.deepEqual(calls.find((c) => c.name === "openSetup").args, { password });
 });
 
@@ -108,6 +111,9 @@ test("a wrong password, and a file that is none", async (t) => {
   await button(page, "Open").click();
   await page.getByRole("alert").getByText("Check it and try again.").waitFor();
   assert.deepEqual(await page.evaluate(() => [document.activeElement.id, document.activeElement.selectionStart, document.activeElement.selectionEnd]), ["password", 0, 5]);
+  assert.equal(await page.getByLabel("Password").getAttribute("aria-invalid"), "true");
+  const [box, told] = await Promise.all([page.locator("#password").boundingBox(), page.getByRole("alert").boundingBox()]);
+  assert.ok(told.y - (box.y + box.height) < 30, "it is not just below the field");
   assert.equal(count("openSetup"), 1);
   answer = fail("not-a-setup", "The file is damaged or not complete.", "Ask the person who made the file.");
   await button(page, "Open").click();
@@ -189,10 +195,25 @@ test("what takes long shows it, and can be cancelled", async (t) => {
   assert.equal(await page.evaluate(() => document.activeElement.id), "setup-main"); // as Cancel is gone
 });
 
+test("opening the file can be cancelled", async (t) => {
+  let stop;
+  const { page } = await open(t, good({
+    openSetup: () => new Promise((_, no) => { stop = () => no({ code: "cancelled", text: "stopped", do: "" }); }),
+    cancel: () => stop(),
+  }));
+  await until(page, "password");
+  await page.getByLabel("Password").fill(password);
+  await button(page, "Open").click();
+  await button(page, "Cancel").click();
+  await page.getByRole("progressbar").waitFor({ state: "hidden" });
+  await title(page, "Type the password of the file");
+  assert.equal(await page.getByRole("alert").isVisible(), false);
+});
+
 test("another computer has backups", async (t) => {
   const { page } = await open(t, good({ useSetup: setup.others }));
   await until(page, "use");
-  await title(page, "Another computer has backups here");
+  await title(page, "Does this computer replace another one?");
   assert.ok((await page.innerText("#setup")).includes("1 January 2027 at 12:04"));
   await button(page, "Get files back first").click();
   await title(page, "Get your files back");
@@ -215,23 +236,129 @@ test("Windows is not allowed to install, and then is", async (t) => {
   assert.ok((await page.innerText("#setup")).includes("Your whole home folder is backed up instead"));
   await steps.use(page);
   await title(page, "Ready to start");
-  assert.ok((await page.innerText("#setup")).includes("can read every file"));
+  assert.ok((await page.innerText("#setup")).includes("can read all files on this computer"));
   await steps.start(page);
   await page.getByRole("alert").getByText("Nothing was changed").waitFor();
   answer = () => { overview = states.starting; return { ...installed, state: "starting", noFullAccess: true }; };
   await button(page, "Try again").click();
-  await title(page, "Your backups have started"); // as only a Mac has the page about the access
+  await title(page, "Rootcellar is set up"); // as only a Mac has the page about the access
+  assert.ok((await page.innerText("#setup")).includes("The first backup begins by itself"));
 });
 
 test("the last page does not say that all is well when it is not", async (t) => {
-  for (const state of [states.rejected, states.stopped, states.unknown]) {
+  for (const [state, said] of [[states.rejected, "not all is well yet"], [states.stopped, "not all is well yet"], [states.offline, "not all is well yet"],
+    [states.unknown, "cannot tell yet"], [states.starting, "The first backup begins by itself"]]) {
     let overview = states.none;
     const { page } = await open(t, good({ overview: () => overview, install: () => { overview = state; return { ...installed, state: "waiting" }; } }));
     await until(page, "start");
     await title(page, "Rootcellar is set up");
-    assert.ok((await page.innerText("#setup")).includes("not all is well yet"));
-    assert.ok(!(await page.innerText("#setup")).includes("have started"));
+    const text = await page.innerText("#setup");
+    assert.ok(text.includes(said), text);
+    assert.ok(!/have started|is made now/.test(text), text);
   }
+  // "ok" means that there is a backup, so the first one is not made now.
+  for (const [state, now] of [[states.working, true], [states.ok, false]]) {
+    const { page } = await open(t, { overview: state, about: { ...about, setup: true }, access: { known: true, granted: true } });
+    await title(page, "Your backups have started");
+    assert.equal((await page.innerText("#setup")).includes("is made now"), now);
+  }
+});
+
+test("back from the start, when the setup is in place", async (t) => {
+  for (const refused of [false, true]) {
+    let overview = states.none;
+    const { page, count } = await open(t, good({ overview: () => overview, useSetup: () => { overview = states.missing; return { others: null }; }, resumeSetup: { others: null },
+      install: fail("cancelled", "Windows was not allowed to install Rootcellar. Nothing was changed.", "Press the button again.") }));
+    await until(page, refused ? "start" : "use");
+    await title(page, "Ready to start");
+    if (refused) await page.getByRole("alert").getByText("Nothing was changed").waitFor();
+    await button(page, "Back").click();
+    await title(page, states.missing.headline);
+    await button(page, "Start backups").click(); // without the file and its password
+    await title(page, "Ready to start");
+    assert.deepEqual([count("resumeSetup"), count("openSetup")], [1, 1]);
+  }
+});
+
+const applications = "/Applications/Rootcellar.app";
+const ownApplications = "/Users/anna/Applications/Rootcellar.app";
+
+test("where the app is, and another copy that is not used", async (t) => {
+  const placed = { app: ownApplications, other: applications, version: "version 0.1.42", before: "version 0.1.40" };
+  const answers = { about: { ...about, setup: true }, access: { known: true, granted: false }, placed };
+  const { page } = await open(t, { ...answers, overview: states.working });
+  await title(page, "Let Rootcellar read all your files");
+  await page.getByText(`choose ${ownApplications}`).waitFor();
+  const other = `There is another copy, which does not make your backups: ${applications}`;
+  await page.getByText(other).waitFor();
+  assert.ok(!(await page.innerText("#setup")).includes("the Applications folder"));
+  await button(page, "Later").click();
+  await title(page, "Your backups have started");
+  await page.getByText(other).waitFor();
+  await page.getByText("Version 0.1.42 was installed in place of version 0.1.40").waitFor();
+  // From the state too, and without an answer nothing is said about it.
+  for (const [answer, seen] of [[placed, 1], [fail("other", "no", ""), 0]]) {
+    const { page } = await open(t, { overview: states.access, placed: answer });
+    await button(page, "Give access").click();
+    await title(page, "Let Rootcellar read all your files");
+    if (seen) await page.getByText(other).waitFor();
+    await page.waitForTimeout(200);
+    assert.equal(await page.getByText(other).count(), seen);
+  }
+  const again = await open(t, good({ install: { ...installed, app: ownApplications, restarts: true } }));
+  await until(again.page, "start");
+  await again.page.getByText(`It is now ${ownApplications}`).waitFor();
+});
+
+test("a newer one is installed", async (t) => {
+  const text = "Version 0.1.50 of Rootcellar is installed on this computer, and this one is version 0.1.42.";
+  const kept = { ...installed, state: "kept", app: applications };
+  for (const [name, newer, answer, next] of [["Keep the newer one", "keep", { ...kept, restarts: true }, "Rootcellar opens again…"],
+    ["Keep the newer one", "keep", kept, "Open the newer Rootcellar"], ["Keep the newer one", "keep", installed, "Your backups have started"],
+    ["Use this one instead", "replace", installed, "Your backups have started"]]) {
+    let overview = states.none;
+    const { page, calls } = await open(t, good({ overview: () => overview, install: (args) => {
+      if (!args.newer) fail("newer-installed", text, "")();
+      overview = states.ok;
+      return answer;
+    } }));
+    await until(page, "start");
+    await title(page, "A newer Rootcellar is here already");
+    assert.ok((await page.innerText("#setup")).includes(text));
+    assert.equal(await page.locator("#setup-main").innerText(), "Keep the newer one");
+    await button(page, name).click();
+    await title(page, next);
+    assert.deepEqual(calls.filter((c) => c.name === "install").map((c) => c.args.newer), ["", newer]);
+  }
+});
+
+test("what the file and its password open is not kept", async (t) => {
+  const { page, count } = await open(t, good(), { clock: true });
+  await until(page, "preview");
+  await button(page, "Back").click();
+  await title(page, "Type the password of the file");
+  await page.waitForTimeout(100);
+  assert.equal(count("forgetOpened"), 1);
+  const field = page.getByLabel("Password");
+  await field.fill(password);
+  await seen(page, "hidden"); // as to look it up in a mail
+  await page.clock.runFor(60000);
+  await seen(page, "visible");
+  await page.clock.runFor(600000);
+  assert.equal(await field.inputValue(), password);
+  await seen(page, "hidden");
+  await page.clock.runFor(301000);
+  assert.equal(await field.inputValue(), "");
+  await seen(page, "visible");
+  await page.getByRole("alert").getByText("Type it again").waitFor();
+  await field.fill(password);
+  await button(page, "Open").click();
+  await title(page, "This will be backed up");
+  await seen(page, "hidden");
+  await page.clock.runFor(301000);
+  await title(page, "Type the password of the file");
+  await seen(page, "visible");
+  assert.equal(count("forgetOpened"), 2);
 });
 
 const comeBack = (page) => page.evaluate(() => dispatchEvent(new Event("focus")));
@@ -242,6 +369,7 @@ test("the access on a Mac", async (t) => {
   const { page, calls, count } = await open(t, good({ overview: () => overview, install: () => { overview = states.access; return { ...installed, noFullAccess: true }; }, access: () => access }), { clock: true });
   await until(page, "start");
   await title(page, "Let Rootcellar read all your files");
+  assert.ok(!/have started|Everything else/.test(await page.innerText("#setup"))); // which is not known here
   await comeBack(page); // from elsewhere, so the background job is left alone
   await button(page, "Open System Settings").click();
   await page.waitForTimeout(200);
@@ -265,7 +393,7 @@ test("the access is for later", async (t) => {
   const { page } = await open(t, good({ overview: () => overview, install: () => { overview = states.access; return { ...installed, noFullAccess: true }; } }));
   await until(page, "start");
   await button(page, "Later").click();
-  await title(page, "Your backups have started");
+  await title(page, "Rootcellar is set up");
   assert.ok((await page.innerText("#setup")).includes("macOS still keeps some files"));
   await button(page, "Show my backups").click();
   await title(page, states.access.headline);
@@ -300,7 +428,7 @@ test("the app was closed before the start", async (t) => {
   let answer = () => setup.others;
   const { page, count } = await open(t, { ...good(), overview: states.missing, resumeSetup: () => answer() });
   await button(page, "Start backups").click();
-  await title(page, "Another computer has backups here");
+  await title(page, "Does this computer replace another one?");
   await page.reload();
   await title(page, states.missing.headline);
   answer = fail("not-a-setup", "The setup on this computer can no longer open the backups.", "Open the setup file that you were given once more.");
@@ -321,6 +449,7 @@ test("names are text on these pages too", async (t) => {
   await none();
   await steps.preview(page);
   await none();
+  await page.getByText("Not backed up: 1 kind of files").click();
   await page.getByText("The exact rules").click();
   await noneTooWide(page);
   await steps.use(page);
@@ -364,17 +493,22 @@ const pages = {
     { chooseFile: fail("not-a-setup", "This is not a setup file from Rootcellar.", "Choose the file that you were given. If this is the one, ask the person who made it to send it once more.") }],
   "3-password": [(page) => until(page, "password")],
   "3-password-wrong": [async (page) => { await until(page, "password"); await page.getByLabel("Password").fill("abcd"); await button(page, "Open").click(); await page.getByRole("alert").waitFor(); },
-    { openSetup: fail("wrong-password", "The password does not open the file.", "Check it and try again. It is not the recovery code. If it does not help, the file may be damaged: ask the person who made it to send it once more, or to make a new one.") }],
+    { openSetup: fail("wrong-password", "The password does not open the file.", "Check it and try again. It is not the recovery code.") }],
   "4-preview": [(page) => until(page, "preview")],
   "4-preview-windows": [(page) => until(page, "preview"), { openSetup: setup.converted, about: windows }],
   "4-preview-works": [async (page) => { await until(page, "use"); await page.getByRole("progressbar").waitFor(); }, { useSetup: () => new Promise(() => {}) }],
   "4-preview-offline": [async (page) => { await until(page, "use"); await page.getByRole("alert").waitFor(); },
     { useSetup: fail("not-reachable", "The setup is in place, but this computer cannot reach the place for the backups.", "Check the network. Then try again.") }],
-  "5-others": [async (page) => { await until(page, "use"); await title(page, "Another computer has backups here"); }, { useSetup: setup.others }],
+  "5-others": [async (page) => { await until(page, "use"); await title(page, "Does this computer replace another one?"); }, { useSetup: setup.others }],
   "5-restore": [async (page) => { await until(page, "use"); await button(page, "Get files back first").click(); }, { useSetup: setup.others }],
   "6-start": [async (page) => { await until(page, "use"); await title(page, "Ready to start"); }],
   "6-start-windows": [async (page) => { await until(page, "use"); await title(page, "Ready to start"); }, { about: windows }],
   "7-access": [async (page) => { await until(page, "start"); await title(page, "Let Rootcellar read all your files"); }, { install: { ...installed, noFullAccess: true } }],
+  "6-newer": [async (page) => { await until(page, "start"); await title(page, "A newer Rootcellar is here already"); },
+    { install: fail("newer-installed", "Version 0.1.50 of Rootcellar is installed on this computer, and this one is version 0.1.42.", "") }],
+  "7-access-other": [async (page) => { await until(page, "start"); await page.getByText("There is another copy").waitFor(); },
+    { install: { ...installed, noFullAccess: true }, placed: { app: ownApplications, other: applications, version: "", before: "" } }],
+  "8-done-offline": [(page) => title(page, "Rootcellar is set up"), { overview: states.offline, about: { ...windows, setup: true } }],
   "8-done": [async (page) => { await until(page, "start"); await title(page, "Your backups have started"); }],
 };
 

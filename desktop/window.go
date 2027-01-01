@@ -229,6 +229,7 @@ func (s *shell) open() {
 	s.window.Show()
 	s.window.UnMinimise()
 	s.window.Focus()
+	s.flow.Away(false)
 }
 
 // openWhenStarted is for what can come from outside while the app still starts.
@@ -243,6 +244,7 @@ func (s *shell) hide() {
 	s.moving.Lock()
 	defer s.moving.Unlock()
 	s.window.Hide()
+	s.flow.Away(true)
 	s.dock.HideAppIcon()
 }
 

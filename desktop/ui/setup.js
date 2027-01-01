@@ -9,6 +9,7 @@ import { fill, texts } from "./texts.js";
 const words = texts.setup;
 const largest = 1 << 20; // as transfer.MaxSize; a larger file is no setup
 const lookEvery = 3000; // for the access, while the person is in System Settings
+const forgetAfter = 5 * 60000; // in a window that nobody sees; as in first.go
 const restartPatience = 20000; // before the page goes on without the app in its new place
 
 const element = (id) => document.getElementById(id);
@@ -20,6 +21,7 @@ function make(name, className, ...children) {
   return made;
 }
 
+const upper = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 const paragraph = (text, className = "") => make("p", className, text);
 
 // Setup shows the pages in place of the state. leave is called when the person has left them,
@@ -37,6 +39,8 @@ export class Setup {
   #installed = null;
   #onlyAccess = false; // the person came for that, from the state
   #timer = 0;
+  #away = 0; // since when nobody can see the window; 0 if somebody can
+  #awayTimer = 0;
   #settings = false; // System Settings was opened, and the person has not been back
 
   constructor({ leave, system, announce }) {
@@ -56,6 +60,7 @@ export class Setup {
       bridge.call("cancel").catch(() => {});
     };
     addEventListener("focus", () => this.#cameBack());
+    addEventListener("visibilitychange", () => this.#seen());
     this.#acceptDrops();
   }
 
@@ -139,6 +144,38 @@ export class Setup {
     return undefined;
   }
 
+  // seen is for when the window is hidden or shown. What a password opens, or the password
+  // itself, is not kept for long where nobody sees it. A hidden page may get no time for
+  // that, so it is also done when it is seen again. Go forgets by itself too.
+  #seen() {
+    clearTimeout(this.#awayTimer);
+    if (document.visibilityState !== "visible") {
+      this.#away ||= Date.now();
+      this.#awayTimer = setTimeout(() => this.#forget(), forgetAfter);
+      return;
+    }
+    if (this.#away && Date.now() - this.#away >= forgetAfter) this.#forget();
+    this.#away = 0;
+  }
+
+  #forget() {
+    if (this.#working) return;
+    const field = document.getElementById("password");
+    if (this.#step === "preview") {
+      this.#close();
+    } else if (this.#step !== "password" || field.value === "") {
+      return;
+    }
+    this.#password(this.#file);
+    this.#say(words.passwordGone, words.passwordGoneDo);
+  }
+
+  // close makes Go forget what the password has opened. The file itself is still chosen.
+  #close() {
+    this.#preview = null;
+    bridge.call("forgetOpened").catch(() => {});
+  }
+
   // file asks for the file. A problem with one that was dropped elsewhere is shown here.
   file(problem) {
     this.#preview = this.#others = this.#installed = null;
@@ -207,20 +244,33 @@ export class Setup {
     };
     const hint = paragraph(words.passwordHint, "quiet");
     hint.id = "password-hint";
+    const wrong = paragraph("", "problem");
+    wrong.id = "password-problem";
+    wrong.role = "alert";
+    wrong.hidden = true;
+    const mark = (text) => {
+      wrong.textContent = text;
+      wrong.hidden = text === "";
+      field.setAttribute("aria-invalid", String(text !== ""));
+      field.setAttribute("aria-describedby", text === "" ? "password-hint" : "password-problem password-hint");
+    };
     const file = make("p", "chosen", make("span", "sheet small"), this.#path(name));
     const open = async () => {
+      mark("");
       const preview = await this.#work(words.opening, "openSetup", { password: field.value }, {
+        cancel: true,
         failed: (error) => {
           if (error.code === "not-a-setup" || error.code === "no-file") {
             field.value = "";
             this.file(error);
             return true;
           }
-          if (error.code === "wrong-password") {
-            field.focus();
-            field.select();
-          }
-          return false;
+          if (error.code === "cancelled") return true;
+          if (error.code !== "wrong-password") return false;
+          mark([error.message, error.do].filter(Boolean).join(" "));
+          field.focus();
+          field.select();
+          return true;
         },
       });
       if (!preview) return;
@@ -228,7 +278,7 @@ export class Setup {
       this.#preview = preview;
       this.#showPreview();
     };
-    this.#page("password", { title: words.passwordTitle, body: [file, label, make("div", "field", field, show), hint],
+    this.#page("password", { title: words.passwordTitle, body: [file, label, make("div", "field", field, show), wrong, hint],
       main: [words.open, open], back: [words.back, () => { field.value = ""; this.file(); }], focus: field });
   }
 
@@ -257,7 +307,8 @@ export class Setup {
     body.push(make("section", "", make("h2", "", words.to), paragraph(fill(words.toText, { target: p.target }), "copy")));
     if (p.network.length) body.push(make("section", "", make("h2", "", words.network), paragraph(fill(words.networkText, { folders: p.network.join("\n") }), "copy lines")));
     if (p.leftOut.length) {
-      const section = make("section", "", make("h2", "", words.leftOut), left);
+      const count = p.leftOut.length;
+      const section = make("details", "", make("summary", "", count === 1 ? words.leftOut.one : fill(words.leftOut.more, { count })), left);
       if (p.rules.length) section.append(make("details", "", make("summary", "", words.rules), make("pre", "message copy", p.rules.join("\n"))));
       body.push(section);
     }
@@ -280,7 +331,7 @@ export class Setup {
       });
       if (imported) this.#imported(imported);
     };
-    this.#page("preview", { title: words.previewTitle, text: words.previewText, body, main: [words.use, use], back: [words.back, () => this.#password(this.#file)] });
+    this.#page("preview", { title: words.previewTitle, text: words.previewText, body, main: [words.use, use], back: [words.back, () => { this.#close(); this.#password(this.#file); }] });
   }
 
   #imported(imported) {
@@ -331,26 +382,45 @@ export class Setup {
   #start() {
     const windows = this.#system() === "windows";
     const body = windows ? [paragraph(words.startWindows), paragraph(words.startWindowsReads, "note")] : [paragraph(words.startText)];
-    const install = async () => {
-      const installed = await this.#work(windows ? words.installingWindows : words.installing, "install", {}, {
-        failed: () => { element("setup-main").textContent = words.again; return false; },
-      });
-      if (!installed) return;
-      this.#installed = installed;
-      if (installed.restarts) this.#restarts();
-      else this.#afterInstall(installed.noFullAccess);
-    };
-    const back = this.#others ? () => this.#showOthers() : this.#preview ? () => this.#showPreview() : () => this.leave();
+    const install = () => this.#install("");
+    // The setup is in place by now, so the pages before have nothing more to do. The state
+    // offers to go on from here.
+    const back = this.#others ? () => this.#showOthers() : () => this.leave();
     this.#page("start", { title: words.startTitle, body, main: [words.start, install], back: [words.back, back] });
+  }
+
+  // install starts the backups. newer is "keep" or "replace" if a newer one is installed and
+  // the person has chosen, or "".
+  async #install(newer) {
+    const installed = await this.#work(this.#system() === "windows" ? words.installingWindows : words.installing, "install", { newer }, {
+      failed: (error) => {
+        if (error.code === "newer-installed") {
+          this.#newer(error);
+          return true;
+        }
+        if (this.#step === "start") element("setup-main").textContent = words.again;
+        return false;
+      },
+    });
+    if (!installed) return;
+    this.#installed = installed;
+    if (installed.restarts) this.#restarts();
+    else this.#afterInstall();
+  }
+
+  // newer asks before an older one takes the place of a newer one.
+  #newer(error) {
+    this.#page("newer", { title: words.newerTitle, text: error.message, body: [paragraph(words.newerText)],
+      main: [words.keepNewer, () => this.#install("keep")], other: [words.useThis, () => this.#install("replace")], back: [words.back, () => this.#start()] });
   }
 
   // restarts is for the moment before the app opens again in its new place, where finish goes on.
   #restarts() {
-    this.#page("restarts", { title: words.restartsTitle, text: words.restartsText });
+    this.#page("restarts", { title: words.restartsTitle, body: [paragraph(fill(this.#installed.state === "kept" ? words.restartsKept : words.restartsText, { app: this.#installed.app }), "copy")] });
     element("setup-work-text").textContent = words.restartsTitle;
     element("setup-work").hidden = false;
     element("setup-cancel").hidden = true;
-    this.#timer = setTimeout(() => this.#afterInstall(this.#installed.noFullAccess), restartPatience);
+    this.#timer = setTimeout(() => this.#afterInstall(), restartPatience);
   }
 
   // finish goes on after the install, when the app was closed or has opened again since.
@@ -359,10 +429,16 @@ export class Setup {
     this.#page("finish", { title: words.finishTitle });
     const access = await this.#work(words.finishing, "access", { again: false }, { failed: () => true });
     if (this.#step !== "finish") return;
-    await this.#afterInstall(!!access?.known && !access.granted);
+    await this.#next(!!access?.known && !access.granted);
   }
 
-  #afterInstall(noAccess) {
+  #afterInstall() {
+    const { state, app, noFullAccess } = this.#installed;
+    if (state !== "kept") return this.#next(noFullAccess);
+    return this.#page("kept", { title: words.keptTitle, body: [paragraph(fill(words.keptText, { app }), "copy")], back: [words.back, () => this.leave()] });
+  }
+
+  #next(noAccess) {
     if (noAccess && this.#system() === "darwin") return this.access(false);
     return this.#done();
   }
@@ -380,9 +456,33 @@ export class Setup {
       if (!opened || visit !== this.#visit) return;
       this.#look();
     };
-    this.#page("access", { title: words.accessTitle, text: words.accessText, body: [steps, paragraph(words.accessMissing, "quiet")],
+    const missing = paragraph(fill(words.accessMissing, { app: words.accessApp }), "quiet copy");
+    const places = make("div");
+    this.#page("access", { title: words.accessTitle, text: words.accessText, body: [steps, missing, places],
       main: [words.accessOpen, open], other: [words.later, next] });
+    const visit = this.#visit;
+    this.#placed().then((placed) => {
+      if (visit !== this.#visit || !placed) return;
+      if (placed.app) missing.textContent = fill(words.accessMissing, { app: placed.app });
+      places.append(...this.#otherCopy(placed));
+    });
     this.#look();
+  }
+
+  // placed asks where the app is that makes the backups, and returns null if that is not known.
+  async #placed() {
+    try {
+      return await bridge.call("placed");
+    } catch {
+      return null;
+    }
+  }
+
+  #otherCopy({ app, other }) {
+    if (!other) return [];
+    const note = paragraph(fill(words.otherCopy, { other }), "note copy lines");
+    if (app) note.append(`\n${fill(words.openThis, { app })}`);
+    return [note];
   }
 
   // look asks now and then if the access is there. To ask costs little.
@@ -424,25 +524,33 @@ export class Setup {
   // done is the last page. It only says what is known.
   async #done() {
     const visit = this.#visit;
-    let overview = null;
-    try {
-      overview = await bridge.call("overview");
-    } catch {
-      // So nothing is said about how it goes.
-    }
+    // Without an answer, nothing is said about how it goes.
+    const [overview, placed] = await Promise.all([bridge.call("overview").catch(() => null), this.#placed()]);
     if (visit !== this.#visit) return;
     const isAccess = (problem) => problem.fix === "access"; // which the person knows by now
-    const wrong = !overview || overview.level === "stopped" || overview.level === "unknown" || !overview.problems.every(isAccess);
+    const [title, how, note] = this.#how(overview, isAccess);
     const body = [
-      paragraph(wrong ? words.doneWrong : words.doneText, wrong ? "note" : ""),
+      paragraph(how, note ? "note" : ""),
       ...(overview?.problems.some(isAccess) ? [paragraph(words.doneAccess, "note")] : []),
+      ...(placed ? this.#otherCopy(placed) : []),
+      ...(placed?.version && placed.before ? [paragraph(upper(fill(words.replaced, placed)), "quiet")] : []),
       make("section", "", make("h2", "", words.codeTitle), paragraph(words.codeText)),
       make("section", "", make("h2", "", words.deleteTitle), paragraph(this.#file ? fill(words.deleteNamed, { file: this.#file }) : words.deleteText, "copy")),
     ];
-    this.#page("done", { title: wrong ? words.doneWrongTitle : words.doneTitle, body, main: [words.showState, () => {
+    this.#page("done", { title, body, main: [words.showState, () => {
       bridge.call("finish").catch(() => {});
       this.#hide();
     }] });
+  }
+
+  // how returns the title and the text of the last page, and if the text is a warning.
+  #how(overview, isKnown) {
+    if (!overview || overview.level === "unknown") return [words.doneWrongTitle, words.doneUnknown, true];
+    const offline = overview.notes.some((note) => note.code === "started-offline");
+    if (overview.level === "stopped" || offline || !overview.problems.every(isKnown)) return [words.doneWrongTitle, words.doneWrong, true];
+    if (overview.folders.some((folder) => folder.progress)) return [words.doneTitle, words.doneText, false];
+    if (overview.level === "ok") return [words.doneTitle, words.doneOk, false];
+    return [words.doneWrongTitle, words.doneStarting, false];
   }
 
   leave() {
