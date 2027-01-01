@@ -529,7 +529,7 @@ func (r *run) keep(got fetchedAsset, had []string) error {
 // whole is false if the snapshot lacked files. It is then removed, and what it lacked is
 // fetched again.
 func (r *run) backup(ctx context.Context) (whole bool, err error) {
-	r.tell("Backing up what was fetched")
+	r.tell(Uploading)
 	if err := r.writeIndex(ctx); err != nil {
 		return false, err
 	}

@@ -115,16 +115,17 @@ func (c *call) status() error {
 		c.say("\n%s\n%s", c.folderName(f.Path), lastBackupText(st, now))
 		c.sayOwnFiles(f.Path)
 		runs := (running || held && holder.Command == "backup") && unfinished(st)
+		working := true // restic, and not only what comes before it
 		if c.isPhotos(f.Path) {
-			c.sayPhotos(runs, now)
+			working = c.sayPhotos(runs, now)
 		}
 		if runs {
 			anyRuns = true
 			c.say("%s", runningText(st.LastAttempt, now))
-			if r, ok := progress.Read(c.dir.Progress(), f.Path, st.LastAttempt, now); ok {
+			if r, ok := progress.Read(c.dir.Progress(), f.Path, st.LastAttempt, now); ok && working {
 				c.say("%s", progressText(r))
 			}
-			if t, ok := progress.ReadTraffic(c.dir.Traffic(), st.LastAttempt, now); ok && s.cfg.Target.Host != "" {
+			if t, ok := progress.ReadTraffic(c.dir.Traffic(), st.LastAttempt, now); ok && working && s.cfg.Target.Host != "" {
 				c.say("%s", trafficText(t))
 			}
 			if st.Failures.Count+st.Failures.Offline > 0 {

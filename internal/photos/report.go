@@ -30,6 +30,9 @@ type Report struct {
 	Waits    string // for "space" or "iCloud", when it ended before all was fetched
 }
 
+// Uploading is Report.Doing while restic works. Only then is its own progress about now.
+const Uploading = "Backing up this portion of what was fetched"
+
 const tellEvery = 2 * time.Second
 
 // tell writes the report. Only status reads it, so a failure does no harm.

@@ -13,6 +13,9 @@ import (
 	"time"
 
 	"github.com/tn8or/rootcellar/internal/photos"
+	"github.com/tn8or/rootcellar/internal/progress"
+	"github.com/tn8or/rootcellar/internal/restic"
+	"github.com/tn8or/rootcellar/internal/state"
 )
 
 func TestPhotos(t *testing.T) {
@@ -79,4 +82,35 @@ func TestPhotosNote(t *testing.T) {
 	}
 	m.program.Photos = func(context.Context, string) (photos.Source, error) { return nil, errors.New("no") }
 	m.want(0, "status", nil, text)
+}
+
+// What restic said about one portion is not shown while the next one is fetched.
+func TestPhotosProgress(t *testing.T) {
+	m := newMachine(t)
+	config, err := os.ReadFile(m.dir.Config())
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.configure(string(config) + "photos: {enabled: true}\n")
+	m.program.Photos = func(context.Context, string) (photos.Source, error) { return nil, errors.New("no") }
+	now := time.Now()
+	folder := photos.Folder(m.dir.Photos())
+	st := &state.State{MachineID: "m", RecoveryConfirmed: true, Folders: map[string]state.FolderState{folder: {LastAttempt: now.Add(-time.Minute)}}}
+	if err := errors.Join(st.Save(m.dir.State()), os.MkdirAll(m.dir.Photos(), 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	w := progress.Writer{Path: m.dir.Progress(), Now: time.Now}
+	w.Update(folder, restic.Progress{FilesDone: 9, TotalFiles: 10, BytesDone: 90, TotalBytes: 100})
+	m.job.takeLock("run", true)
+	defer m.job.release()
+	for doing, shown := range map[string]bool{photos.Uploading: true, "Fetching photos from iCloud": false} {
+		b, err := json.Marshal(photos.Report{Started: now, At: now, Doing: doing})
+		if err := errors.Join(err, os.WriteFile(filepath.Join(m.dir.Photos(), "status.json"), b, 0o600)); err != nil {
+			t.Fatal(err)
+		}
+		m.want(0, "status", nil, "Now: "+doing)
+		if got := strings.Contains(m.out.String(), "9 of 10 files"); got != shown {
+			t.Errorf("%s: progress shown %v\n%s", doing, got, &m.out)
+		}
+	}
 }
