@@ -382,6 +382,9 @@ func (a *Alerter) dueFiles(now time.Time) []notice {
 		if more := len(paths) - filesListed; more > 0 {
 			fmt.Fprintf(&list, "  and %d more\n", more)
 		}
+		if all := a.State.Folders[f.Path].Unreadable; all > len(failing) {
+			fmt.Fprintf(&list, "The newest backup could not read %d files. Rootcellar only keeps a list of %d of them.\n", all, len(failing))
+		}
 		due = append(due, notice{
 			problem: key, order: orderOther, title: title,
 			text: fmt.Sprintf("%s.\n\nWhat happened: These files have failed for at least 3 days, so the backups do not have their newest content. The rest of the folder is backed up.\n\n"+

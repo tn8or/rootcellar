@@ -76,6 +76,7 @@ type FolderState struct {
 	// one, when the first could have begun. LastSuccess is when it began.
 	NoSuccessSince time.Time
 	FailingFiles   map[string]time.Time
+	Unreadable     int    // how many files the newest backup could not read; FailingFiles may hold fewer
 	NoSnapshot     string // why the newest backup was made without a shadow copy, if it should have had one
 	Shadowed       bool   // whether the newest backup read from a shadow copy
 	Asked          bool   // a person asked for a backup, and none has ended since
