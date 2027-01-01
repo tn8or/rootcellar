@@ -73,6 +73,7 @@ func (c *call) runAllTheTime() error {
 	if err != nil {
 		return err
 	}
+	lock.ReportVersion(s.Version)
 	if err := lock.UseConfig(s.version); err != nil {
 		return err
 	}

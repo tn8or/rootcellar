@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/tn8or/rootcellar/internal/alert"
+	"github.com/tn8or/rootcellar/internal/datadir"
 	"github.com/tn8or/rootcellar/internal/paths"
 	"github.com/tn8or/rootcellar/internal/progress"
 	"github.com/tn8or/rootcellar/internal/restic"
@@ -67,6 +68,8 @@ func (c *call) status() error {
 		c.say("Rootcellar runs in the background, but cannot start the backups. What is wrong is told below.")
 	case running && holder.Hosted && unknown == nil:
 		c.say("Rootcellar runs in the background.")
+	case running && !holder.Hosted:
+		c.say("Rootcellar runs in a window, and not in the background, so it stops when that is closed.")
 	case running:
 		c.say("Rootcellar is running.")
 	case !held && job.Running:
@@ -89,6 +92,7 @@ func (c *call) status() error {
 		}
 	}
 
+	c.say("%s", versionText(c.Version, holder, running))
 	if unknown != nil {
 		c.say("Rootcellar cannot tell whether it runs in the background: %v", unknown)
 	} else if other != "" {
@@ -108,7 +112,7 @@ func (c *call) status() error {
 	anyRuns := false
 	for _, f := range s.cfg.Folders {
 		st := s.state.Folders[f.Path]
-		c.say("\n%s\n  Last backup: %s", f.Path, lastTime(st.LastSuccess, now))
+		c.say("\n%s\n%s", f.Path, lastBackupText(st, now))
 		c.sayOwnFiles(f.Path)
 		runs := (running || held && holder.Command == "backup") && unfinished(st)
 		if runs {
@@ -159,6 +163,35 @@ func (c *call) status() error {
 		c.say("\n%s", warning)
 	}
 	return nil
+}
+
+// versionText tells which version this program is, and which one runs if that is another.
+func versionText(own string, holder datadir.HeldError, running bool) string {
+	if !running || holder.Version == own {
+		return "Version: " + own
+	}
+	where, other := "in the window", holder.Version
+	if holder.Hosted {
+		where = "in the background"
+	}
+	if other == "" {
+		other = "not known, as it is from before this was told"
+	}
+	return fmt.Sprintf("Version that runs %s: %s\nVersion of this command, which is another: %s", where, other, own)
+}
+
+// lastBackupText tells when the last backup of a folder was done, and when it began, as
+// what was changed after that may not be in it.
+func lastBackupText(st state.FolderState, now time.Time) string {
+	began, done := st.LastSuccess, st.NoSuccessSince
+	if began.IsZero() || done.Before(began) { // or the clock was set back
+		return "  Last backup: " + lastTime(began, now)
+	}
+	took := "less than a minute"
+	if d := done.Sub(began); d >= time.Minute {
+		took = duration(d)
+	}
+	return fmt.Sprintf("  Last backup: done %s\n  It began %s, and took %s", lastTime(done, now), began.Local().Format(timeFormat), took)
 }
 
 func lower(s string) string { return strings.ToLower(s[:1]) + s[1:] }

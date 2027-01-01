@@ -54,7 +54,7 @@ func TestInstallAsksWhoseFoldersTheyAre(t *testing.T) {
 			m.want(tc.code, "install", did, "  "+filepath.Join(anna, "Documents")+"\n", "  "+anna+"\n", question)
 			if tc.code != 0 {
 				m.wantHome("")
-				if said := m.errOut.String(); !strings.Contains(said, "Nothing was changed") && !strings.Contains(said, "othing was changed") || !strings.Contains(said, "full paths") || strings.Contains(said, m.dir.HomeFile()) {
+				if said := m.errOut.String(); !strings.Contains(said, "Nothing was changed") && !strings.Contains(said, "othing was changed") || !strings.Contains(said, "full paths") || !strings.Contains(said, "Rootcellar was NOT installed") || !strings.Contains(said, m.c().commandHere("install")) || strings.Contains(said, m.dir.HomeFile()) {
 					t.Errorf("said:\n%s", said)
 				}
 				return
