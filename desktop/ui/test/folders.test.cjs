@@ -124,6 +124,19 @@ test("removing a folder tells what becomes of its backups", async (t) => {
   assert.deepEqual(saved().change, { ...nothing, remove: ["~/Pictures"] });
 });
 
+test("a removed folder that is chosen again is the one that was there", async (t) => {
+  const settings = structuredClone(folders.settings);
+  settings.folders[1].path = "/Users/anna/Pictures"; // not as the app would write it
+  const { page, count } = await start(t, { folders: settings, pickFolder: { path: "~/Pictures", full: "/Users/anna/Pictures", notes: [] } });
+  await button(page, "Remove Pictures").click();
+  await button(page, "Add a folder…").click();
+  await button(page, "Remove Pictures").waitFor();
+  assert.equal(await page.locator("#edit-folders > li").count(), 2);
+  await button(page, "Save").click();
+  await page.locator("#headline").waitFor();
+  assert.equal(count("saveFolders"), 0);
+});
+
 test("a removed folder within another one is still backed up", async (t) => {
   const settings = structuredClone(folders.settings);
   settings.folders.push({ path: "~/Documents/Work", full: "/Users/anna/Documents/Work", every: "1h", everyText: "1 hour", rules: [], missing: false });

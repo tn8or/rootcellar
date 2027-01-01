@@ -206,7 +206,7 @@ export class FoldersPage {
     const picked = await this.#work(words.dialog, "pickFolder", { there: this.#there() });
     if (!picked) return;
     const list = element("edit-folders");
-    const old = this.#folders.findIndex((f) => f.path === picked.path);
+    const old = this.#folders.findIndex((f) => f.full === picked.full);
     if (old >= 0) { // which was removed before
       this.#folders[old].removed = false;
       this.#fillRow(list.children[old], this.#folders[old]);
