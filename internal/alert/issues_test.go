@@ -5,6 +5,7 @@ package alert
 import (
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -84,9 +85,9 @@ func TestPhotosHaveAName(t *testing.T) {
 	b.backup(folderB, engine.FolderProblem+folderB, restic.SourceMissing).want(missing)
 	b.solve(engine.FolderProblem+folderB).backup(folderB, "", 0).want(solved + missing)
 	// The mail about the files has the folders that a person sees, and not where they are kept.
-	b.at(hour).backup(folderA, "", 0).failingFiles(folderB, map[string]time.Time{folderB + "/2024/05/a photo": b.now.Add(-3 * day)})
+	b.at(hour).backup(folderA, "", 0).failingFiles(folderB, map[string]time.Time{folderB + filepath.FromSlash("/2024/05/a photo"): b.now.Add(-3 * day)})
 	b.want("some files in the Photos library cannot be read")
-	b.wantText("The rest of the library is backed up", "Files:\n  2024/05/a photo\n")
+	b.wantText("The rest of the library is backed up", "Files:\n  "+filepath.FromSlash("2024/05/a photo")+"\n")
 	if mail := b.mails[len(b.mails)-1]; strings.Contains(mail.body, folderB) {
 		t.Errorf("the mail tells the folder:\n%s", mail.body)
 	}
