@@ -246,7 +246,8 @@ main {
   margin-top: 0.9rem;
 }
 
-#setup-body .card .problem {
+#setup-body .card .problem,
+#past-body .card .problem {
   margin-top: 0.2rem;
   color: var(--attention);
 }

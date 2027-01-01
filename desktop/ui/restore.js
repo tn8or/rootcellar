@@ -46,6 +46,9 @@ function list(className, ...rows) {
   return made;
 }
 
+// details has what the system or restic said, for a person who helps.
+const details = (text) => (text ? [make("details", "", make("summary", "", texts.details), make("pre", "message copy", text))] : []);
+
 function symbol(kind) {
   const space = "http://www.w3.org/2000/svg";
   const made = document.createElementNS(space, "svg");
@@ -83,6 +86,14 @@ function within(time, weekday) {
   return [words.today, words.yesterday].includes(dayOf(time)) ? text.charAt(0).toLowerCase() + text.slice(1) : text;
 }
 
+// What says "today" is written again the day after. The rest of the page stays.
+const dated = new WeakMap();
+function date(at, write) {
+  write(at);
+  dated.set(at, write);
+  return at;
+}
+
 // RestorePages is shown in place of the state, or of the pages for the first start.
 export class RestorePages {
   #announce;
@@ -99,6 +110,7 @@ export class RestorePages {
   #got = false; // something was restored in this visit
   #day = ""; // when the page was made, as it says "today"
   #timer = 0;
+  #finding = 0; // the timer after something was typed
   #main = null;
   #other = null;
   #back = null;
@@ -165,12 +177,14 @@ export class RestorePages {
     this.#working = false;
     this.#day = new Date().toDateString();
     clearTimeout(this.#timer);
+    clearTimeout(this.#finding);
     for (const id of ["begin", "status", "setup"]) element(id).hidden = true;
     const page = element("past");
     page.hidden = false;
     page.dataset.step = step;
     if (element("past-title").textContent !== title) element("past-title").textContent = title;
     element("past-title").title = title;
+    dated.delete(element("past-text"));
     element("past-text").textContent = text;
     element("past-text").hidden = text === "";
     element("past-body").replaceChildren(...body);
@@ -239,9 +253,9 @@ export class RestorePages {
     return undefined;
   }
 
-  // whose tells of another computer, and nothing for this one.
+  // whose tells which computer made the backups, and nothing if it is this one.
   #whose(source) {
-    if (!source.other) return "";
+    if (!source.other) return source.computer ? fill(words.computer, { computer: source.computer }) : "";
     return source.computer ? fill(words.otherNamed, { computer: source.computer }) : words.other;
   }
 
@@ -249,10 +263,10 @@ export class RestorePages {
     const rows = this.#history.folders.map((source) => {
       const name = nameOf(source.folder);
       const head = make("span", "line", pathIn("span", "strong", name));
-      if (source.other) head.append(make("span", "tag", this.#whose(source)));
+      if (this.#whose(source)) head.append(make("span", "tag", this.#whose(source)));
       const choose = make("button", "row", head);
       if (name !== source.folder) choose.append(pathIn("span", "quiet where", source.folder, name));
-      choose.append(make("span", "", fill(words.newest, { time: within(source.backups[0].began) })));
+      choose.append(date(make("span"), (at) => { at.textContent = fill(words.newest, { time: within(source.backups[0].began) }); }));
       choose.type = "button";
       choose.onclick = () => { if (!this.#working) this.#times(source); };
       return make("li", "", choose);
@@ -283,7 +297,8 @@ export class RestorePages {
     };
     add();
     const body = [pathIn("p", "strong copy", source.folder, nameOf(source.folder))];
-    if (source.other) body.push(paragraph(source.computer ? fill(words.madeByNamed, { computer: source.computer }) : words.madeBy, "quiet"));
+    const made = source.other ? [words.madeBy, words.madeByNamed] : ["", words.madeByComputer];
+    if (this.#whose(source)) body.push(paragraph(source.computer ? fill(made[1], { computer: source.computer }) : made[0], "quiet"));
     if (this.#history.partly) body.push(paragraph(words.partly, "note"));
     body.push(all, older);
     const back = this.#history.folders.length === 1 ? () => this.#close() : () => this.#folders();
@@ -294,15 +309,17 @@ export class RestorePages {
     const times = day.map((backup) => {
       const twice = day.some((other) => other !== backup && clock(other.began) === clock(backup.began));
       const time = clock(backup.began, twice);
-      let ended = "";
-      if (backup.ended - backup.began >= longBackup) {
-        ended = sameDay(backup.began, backup.ended) ? fill(words.endedAt, { time: clock(backup.ended) }) : fill(words.endedOn, { time: within(backup.ended) });
-      }
-      return button(time + ended, fill(words.at, { day: dayOf(backup.began), time }) + ended, () => {
-        if (!this.#working) this.#choose(backup);
+      const choose = button("", "", () => { if (!this.#working) this.#choose(backup); });
+      return date(choose, () => {
+        let ended = "";
+        if (backup.ended - backup.began >= longBackup) {
+          ended = sameDay(backup.began, backup.ended) ? fill(words.endedAt, { time: clock(backup.ended) }) : fill(words.endedOn, { time: within(backup.ended) });
+        }
+        choose.textContent = time + ended;
+        choose.ariaLabel = fill(words.at, { day: dayOf(backup.began), time }) + ended;
       });
     });
-    return make("li", "", make("h2", "", dayOf(day[0].began)), make("div", "controls", ...times));
+    return make("li", "", date(make("h2"), (at) => { at.textContent = dayOf(day[0].began); }), make("div", "controls", ...times));
   }
 
   #choose(backup) {
@@ -319,8 +336,11 @@ export class RestorePages {
     if (!listing) return;
     this.#trail = trail;
     const { began, ended } = this.#backup;
-    const done = sameDay(began, ended) ? fill(words.doneAt, { time: clock(ended) }) : fill(words.doneOn, { time: within(ended) });
-    const text = ended ? fill(words.browseText, { began: within(began), done }) : fill(words.browseUnknown, { began: within(began) });
+    const text = () => {
+      if (!ended) return fill(words.browseUnknown, { began: within(began) });
+      const done = sameDay(began, ended) ? fill(words.doneAt, { time: clock(ended) }) : fill(words.doneOn, { time: within(ended) });
+      return fill(words.browseText, { began: within(began), done });
+    };
 
     const body = [];
     if (trail.length > 1) {
@@ -335,7 +355,8 @@ export class RestorePages {
     if (listing.total === 0) body.push(paragraph(words.empty));
     else body.push(...this.#files(trail, listing));
     const back = trail.length > 1 ? () => this.#browse(trail.slice(0, -1)) : () => this.#times(this.#source);
-    this.#page("browse", { title: here.name, text, body, main: [words.all, () => this.#place(here)], back: [words.back, back] });
+    this.#page("browse", { title: here.name, text: text(), body, main: [words.all, () => this.#place(here)], back: [words.back, back] });
+    date(element("past-text"), (at) => { at.textContent = text(); });
   }
 
   // files is the list, in parts, as a folder can have a million.
@@ -371,12 +392,17 @@ export class RestorePages {
     field.setAttribute("autocapitalize", "none");
     const label = make("label", "strong", words.find);
     label.htmlFor = field.id;
-    // An answer for what was typed before is not used. The field stays as it is meanwhile.
+    // An answer for what was typed before is not used. The field stays as it is meanwhile. Go
+    // does one thing at a time, so this waits for what the person has pressed, and is done
+    // again if that came in between.
     let asked = 0;
-    field.oninput = () => {
-      const mine = ++asked;
-      clearTimeout(this.#timer);
-      this.#timer = setTimeout(async () => {
+    const look = (mine) => {
+      clearTimeout(this.#finding);
+      this.#finding = setTimeout(async () => {
+        if (this.#working) {
+          look(mine);
+          return;
+        }
         const visit = this.#visit;
         const wanted = field.value.trim();
         try {
@@ -387,10 +413,13 @@ export class RestorePages {
           this.#say("");
           show(found);
         } catch (error) {
-          if (visit === this.#visit && mine === asked && error.code !== "cancelled") this.#fault(error);
+          if (visit !== this.#visit || mine !== asked) return;
+          if (error.code === "cancelled") look(mine);
+          else this.#fault(error);
         }
       }, typingPause);
     };
+    field.oninput = () => look(++asked);
     return [label, make("div", "field", field), ...all];
   }
 
@@ -403,9 +432,11 @@ export class RestorePages {
       name.ariaLabel = fill(words.open, { name: entry.name });
       name.onclick = () => this.#browse([...trail, entry]);
     }
-    const facts = [words.kinds[entry.kind] ?? entry.size, entry.changed ? fill(words.changed, { time: within(entry.changed, false) }) : ""];
+    const facts = date(make("p", "quiet"), (at) => {
+      at.textContent = [words.kinds[entry.kind] ?? entry.size, entry.changed ? fill(words.changed, { time: within(entry.changed, false) }) : ""].filter(Boolean).join(" · ");
+    });
     const get = button(words.get, fill(words.getOne, { name: entry.name }), () => this.#place(entry), "get");
-    return make("li", "", symbol(entry.kind), make("div", "words", name, paragraph(facts.filter(Boolean).join(" · "), "quiet")), get);
+    return make("li", "", symbol(entry.kind), make("div", "words", name, facts), get);
   }
 
   // place shows where the files will be. Go suggests a new folder, or the person chooses in
@@ -434,8 +465,8 @@ export class RestorePages {
       choose.textContent = place ? words.otherPlace : words.choosePlace;
       this.#buttons(place ? [words.getIt, () => this.#start()] : null, null, [words.back, () => this.#browse(this.#trail)]);
     };
-    const what = make("div", "", pathIn("p", "strong copy", item.name), paragraph(fill(words.from, { time: within(this.#backup.began) }), "quiet"));
-    this.#page("place", { title: words.placeTitle, body: [what, where, paragraph(words.safe)] });
+    const what = make("div", "", pathIn("p", "strong copy", item.name), date(make("p", "quiet"), (at) => { at.textContent = fill(words.from, { time: within(this.#backup.began) }); }));
+    this.#page("place", { title: words.placeTitle, body: [what, where, paragraph(words.safe), ...details(problem?.details)] });
     show(suggested?.place ?? "");
     if (wrong) this.#fault(wrong);
   }
@@ -541,7 +572,7 @@ export class RestorePages {
     if (went.folder) this.#got = true;
     const nothing = !went.folder && went.failed.length === 0;
     if (nothing && went.problem && this.#item && this.#backup) {
-      this.#place(this.#item, { code: "nothing", message: went.problem.text, do: went.problem.do });
+      this.#place(this.#item, { code: "nothing", message: went.problem.text, do: went.problem.do, details: went.details });
       return;
     }
     const open = went.folder ? [words.openFolder, () => this.#work(words.openingFolder, "openRestored")] : null;
@@ -549,31 +580,31 @@ export class RestorePages {
     if (!went.problem) {
       const none = went.files === 0;
       this.#page("ended", { title: none ? words.noneTitle : words.doneTitle, text: none ? words.noneText : count(words.doneText, went.files),
-        body: none ? where : [...where, paragraph(words.move)], main: open, other: [words.getMore, () => this.#again()], back: [words.done, () => this.#close()] });
+        body: [...where, ...(went.oldName ? [paragraph(words.oldName, "note")] : []), paragraph(none ? words.notIn : words.move)], main: open, other: [words.getMore, () => this.#again()], back: [words.done, () => this.#close()] });
       return;
     }
     const body = [];
     if (went.failed.length) {
-      const names = went.failed.map((name) => pathIn("li", "copy", name));
+      const names = went.failed.map(({ name, folder }) => make("li", "", pathIn("p", "copy", name), ...(folder ? [paragraph(words.allInIt, "problem")] : [])));
       if (went.more) names.push(make("li", "", fill(words.andMore, { count: number(went.more) })));
       body.push(make("section", "", make("h2", "", words.failed), list("card names", ...names)));
     }
     if (where.length) body.push(make("section", "", make("h2", "", words.there), ...where));
-    if (went.details) body.push(make("details", "", make("summary", "", texts.details), make("pre", "message copy", went.details)));
-    this.#page("ended", { title: nothing ? words.nothingTitle : words.partlyTitle, body, main: open, other: [words.otherTime, () => this.#again(true)], back: [words.close, () => this.#close()] });
+    body.push(...details(went.details));
+    // Only another backup can help where this one is damaged.
+    const same = went.problem.code !== "damaged" && this.#item && this.#backup;
+    const other = same ? [words.again, () => this.#place(this.#item)] : [words.otherTime, () => this.#again(true)];
+    this.#page("ended", { title: nothing ? words.nothingTitle : words.partlyTitle, body, main: open, other, back: [words.close, () => this.#close()] });
     this.#say(went.problem.text, went.problem.do);
   }
 
-  // again is for more files, or for another time of the same folder.
-  #again(sameFolder = false) {
-    if (!this.#history) this.#loadAnew();
+  // again is for more files, or for another time of the same folder. How the last restore went
+  // is forgotten, or it would be shown again.
+  async #again(sameFolder = false) {
+    if (await this.#work(words.looking, "forgetOutcome") === undefined) return;
+    if (!this.#history) this.#load();
     else if (sameFolder && this.#source) this.#times(this.#source);
     else this.#first();
-  }
-
-  // loadAnew forgets how the last restore went, which would be shown again.
-  async #loadAnew() {
-    if (await this.#work(words.looking, "leaveRestore") !== undefined) this.#load();
   }
 
   // seen is for when the window is hidden or shown.
@@ -583,9 +614,9 @@ export class RestorePages {
       if (document.visibilityState === "visible") this.#look();
       return;
     }
-    if (document.visibilityState !== "visible" || !this.shown) return;
-    // What says "today" is no longer true the day after.
-    if (!this.#working && this.#step !== "ended" && this.#day !== new Date().toDateString()) this.#load();
+    if (document.visibilityState !== "visible" || !this.shown || this.#day === new Date().toDateString()) return;
+    this.#day = new Date().toDateString();
+    for (const at of element("past").querySelectorAll("*")) dated.get(at)?.(at);
   }
 
   // confirm shows a question in front of the page, and returns the number of the button that
@@ -612,6 +643,7 @@ export class RestorePages {
     this.#visit++;
     this.#working = false;
     clearTimeout(this.#timer);
+    clearTimeout(this.#finding);
     this.#history = this.#source = this.#backup = this.#item = null;
     element("past").hidden = true;
     element("past-body").replaceChildren();

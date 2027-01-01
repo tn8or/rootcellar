@@ -87,6 +87,9 @@ func TestStatesOfThePage(t *testing.T) {
 		Looking     getback.State   `json:"looking"`
 		Fetching    getback.State   `json:"fetching"`
 		RoomUnknown getback.State   `json:"roomUnknown"`
+		Cleanup     getback.State   `json:"cleanup"`
+		OldName     getback.State   `json:"oldName"`
+		Refused     getback.State   `json:"refused"`
 		Checking    getback.State   `json:"checking"`
 		Done        getback.State   `json:"done"`
 		NoFiles     getback.State   `json:"noFiles"`

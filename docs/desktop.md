@@ -86,13 +86,15 @@ Those for old backups and getting files back:
 
 | Code | What it means for the page |
 |---|---|
-| `partly` | Some files could not be restored. Their names are in the answer |
+| `damaged` | The backup is damaged. What could not be restored is in the answer, if it is known. Only another backup can help |
+| `partly` | Some of it could not be restored, for another reason. The same can be tried again |
+| `cleanup` | Data was missing, and there was no lock to keep a cleanup from removing it. So it is not called damage. The same can be tried again later |
 | `disk-full` | The disk got full on the way. What is there may be wrong |
 | `cancelled` | The person has stopped it. The text says what is left on the disk |
 | `no-room`, `taken`, `place` | The place cannot be used, so another one is chosen |
 | `no-place` | No place was chosen, so the page asks for one again |
 | `not-listed` | The page asked for something that Go has not shown. It must begin again |
-| `not-there`, `damaged`, `not-reachable`, `no-backups`, `no-key`, `not-set-up`, `busy`, `other` | The text says it all |
+| `not-there`, `not-reachable`, `no-backups`, `no-key`, `not-set-up`, `busy`, `other` | The text says it all |
 
 `fix` of a problem names a button: `start` and `restart` do it at once, and `install` and `access` open a page.
 
@@ -130,11 +132,11 @@ Those for old backups and getting files back:
 
 ### Quit
 
-While files are restored, Quit in the menu of the icon and in the menu of the app asks first, as that stops the restore. The Dock and a logout do not ask about that. Then, restic is stopped and gets 3 seconds to remove its lock.
+While files are restored, Quit in the menu of the icon and in the menu of the app asks first, as that stops the restore, and says that the files that are left cannot be trusted. On a Mac, the Dock and a logout ask too. Windows does not wait for an answer when the person logs out. The restore is stopped only when the app really ends. Then restic gets what is left of 4 seconds to remove its lock, and at least 1.
 
 Changes to the folders that are not saved are asked about too. The page tells Go when it has some. On a Mac, the Dock and a logout ask as well, and a logout is called off by that, as in other programs. Windows does not wait for an answer when the person logs out, so they are lost then. To close the window only hides it, and the changes are there when it is opened again.
 
-Each way to quit asks `quit.Gate`: the icon, the menu, the Dock, and the system when the person logs out. If Rootcellar is just being installed, or stopped and started again, the app waits for that, so that the backups are not left stopped. It waits 4 seconds without a word, then shows a text, and quits by itself when it is done or after a minute. On a Mac, a logout is then called off, and the person must log out again. Windows ends the app after about 5 seconds.
+Each way to quit asks `quit.Gate`: the icon, the menu, the Dock, and the system when the person logs out. If Rootcellar is just being installed, or stopped and started again, the app waits for that, so that the backups are not left stopped. It waits 3 seconds without a word, then shows a text, and quits by itself when it is done or after a minute. On a Mac, a logout is then called off, and the person must log out again. Windows ends the app after about 5 seconds.
 
 ## Folders and exclude rules
 
@@ -158,14 +160,16 @@ Each way to quit asks `quit.Gate`: the icon, the menu, the Dock, and the system 
 - **The page names no place.** Go suggests a new folder on the Desktop, or makes one in the folder that the person chooses in the dialog of the system. Both are called such as "Files from 30 December 2026", by the day of the backup, and "(2)" if that is taken. `restorePlace` tells the page where, and `restore` has no argument for it. Only Go opens the folder afterwards.
 - **Only what was shown:** `App.List` and `App.Restore` refuse a backup or a path that Go has not listed since the pages were opened. What is listed is kept in memory until the person leaves, so that going back costs nothing.
 - **Nothing is overwritten:** it is always a folder that was not there, as the command demands. If it has come meanwhile, nothing is restored.
-- **No lock of ours:** nothing here takes the lock of the background job. restic has its own, with which it can read while a backup runs. If not even that can be written, as the target is full, the app reads without it. The command `restore` does not do that.
+- **"(not finished)"** ends the name of the folder until restic has checked all in it. So also after a crash or a power cut, the folder tells by itself that its files cannot be trusted. After an error, a stop or a full disk, it keeps that name. `paths.MoveNew` gives it the final name, and never replaces anything: if that name is taken by then, it gets a number. If the name cannot be changed, the page says so.
+- **No lock of ours:** nothing here takes the lock of the background job. restic has its own, with which it can read while a backup runs. If a cleanup has the backups locked, or the target is full or lets this person write nothing, the app reads without it. A target that did not answer is no reason for that. Without a lock, a cleanup can remove what is being read, so data that is missing then is not called damage. Data that is there and wrong is. The command `restore` goes on without a lock only during a cleanup.
 - **With the person's own rights:** nothing asks for an administrator, also on Windows.
 - **Very many files:** the page gets 200 at a time, and Go searches by name in the folder that is shown. There is no search in all of a backup.
 - **Room:** restic adds up the size first, which reads only the folders. If that is more than what is free, nothing begins. If it cannot be told, the page says so, and what happens when the disk gets full.
-- **A restore goes on by itself** in Go, and the page asks every second how it goes. So it goes on when the window is hidden, and is found again. There is a notification at the end if nobody sees the window. The computer is kept awake meanwhile.
+- **A restore goes on by itself** in Go, and the page asks every second how it goes. So it goes on when the window is hidden, and is found again. There is a notification at the end if the window is not in front. The computer is kept awake meanwhile.
 - **Stopped or cut off:** restic makes each file as large as it will be before it fills it, so files that are left can have the right size and wrong content. The text says not to trust them. A new restore starts from the beginning, in another folder.
-- **"Your files are back"** is said only if restic has checked each file and reported nothing. Otherwise the names of what failed are listed.
-- **Times** are written by the page itself, in the time of the computer, as it says "today" and "yesterday". It asks again when it is seen the day after.
+- **"Your files are back"** is said only if restic has checked each file and reported nothing. Otherwise what failed is listed. restic names only the folder if the list of what is in it is lost, so the text says that all in it may be missing, and never how many files. "All other files are there" is said only if restic has come to its end: exit code 1 after a summary. A file of which only the rights or the time could not be set is in the list too, as restic does not check the content after any error.
+- **What a backup lacks:** files that were excluded, only in the cloud or could not be read. The pages say so, and never how the folder itself was. Which rules there were at that time is not known.
+- **Times** are written by the page itself, in the time of the computer, as it says "today" and "yesterday". When it is seen the day after, it writes only these again.
 - On a Mac, macOS can ask if Rootcellar may use the Desktop. `Info.plist` has the reason that it shows.
 
 ## What the window may do

@@ -711,7 +711,8 @@
    "failed": [],
    "more": 0,
    "details": "",
-   "problem": null
+   "problem": null,
+   "oldName": false
   }
  },
  "noFiles": {
@@ -731,7 +732,8 @@
    "failed": [],
    "more": 0,
    "details": "",
-   "problem": null
+   "problem": null,
+   "oldName": false
   }
  },
  "partly": {
@@ -745,21 +747,31 @@
    "roomUnknown": false
   },
   "outcome": {
-   "folder": "/Users/anna/Desktop/Files from 1 January 2027",
+   "folder": "/Users/anna/Desktop/Files from 1 January 2027 (not finished)",
    "name": "Documents",
    "files": 1231,
    "failed": [
-    "Documents/Work/offer.pdf",
-    "Documents/letter to the bank.docx",
-    "Documents/<b>odd</b>.txt"
+    {
+     "name": "Documents/Work",
+     "folder": true
+    },
+    {
+     "name": "Documents/letter to the bank.docx",
+     "folder": false
+    },
+    {
+     "name": "Documents/<b>odd</b>.txt",
+     "folder": false
+    }
    ],
    "more": 12,
    "details": "restic: Fatal: There were 15 errors (exit code 1)",
    "problem": {
-    "code": "partly",
-    "text": "15 files could not be restored.",
-    "do": "The backup is damaged there. The others are there. These may be missing, or have the right size but wrong content. Another backup may have a good copy, so go back and choose another time."
-   }
+    "code": "damaged",
+    "text": "Some of it could not be restored, as the backup is damaged there.",
+    "do": "The files in the list may be missing, or have the right size but wrong content. If a folder is in the list, all that was in it may be missing. All other files are there. Another backup may have a good copy, so go back and choose another time."
+   },
+   "oldName": false
   }
  },
  "stopped": {
@@ -773,7 +785,7 @@
    "roomUnknown": false
   },
   "outcome": {
-   "folder": "/Users/anna/Desktop/Files from 1 January 2027",
+   "folder": "/Users/anna/Desktop/Files from 1 January 2027 (not finished)",
    "name": "Documents",
    "files": 310,
    "failed": [],
@@ -782,8 +794,9 @@
    "problem": {
     "code": "cancelled",
     "text": "This was stopped before all was there.",
-    "do": "Do not trust the files that are there now: some may be missing, and others have the right size but wrong content. Delete that folder when you do not need it."
-   }
+    "do": "Do not trust the files that are there now: some may be missing, and others have the right size but wrong content. Delete that folder, and get the files back again when you want them."
+   },
+   "oldName": false
   }
  },
  "nothing": {
@@ -807,7 +820,88 @@
     "code": "no-room",
     "text": "This needs 93.6 GB, and only 20.1 GB is free on that disk. Nothing was restored.",
     "do": "Choose a place on another disk, or get fewer files back at a time."
-   }
+   },
+   "oldName": false
+  }
+ },
+ "cleanup": {
+  "state": "ended",
+  "progress": {
+   "phase": "",
+   "done": "",
+   "total": "",
+   "percent": 0,
+   "left": "",
+   "roomUnknown": false
+  },
+  "outcome": {
+   "folder": "/Users/anna/Desktop/Files from 1 January 2027 (not finished)",
+   "name": "Documents",
+   "files": 1231,
+   "failed": [
+    {
+     "name": "Documents/Work",
+     "folder": true
+    },
+    {
+     "name": "Documents/letter to the bank.docx",
+     "folder": false
+    }
+   ],
+   "more": 0,
+   "details": "restic: Fatal: There were 15 errors (exit code 1)",
+   "problem": {
+    "code": "cleanup",
+    "text": "Some of it could not be restored now.",
+    "do": "Perhaps old backups are being removed from the storage just now, which gets in the way. Your backup may be fine. Try again later. The files in the list may be missing, or have the right size but wrong content. If a folder is in the list, all that was in it may be missing. All other files are there."
+   },
+   "oldName": false
+  }
+ },
+ "oldName": {
+  "state": "ended",
+  "progress": {
+   "phase": "",
+   "done": "",
+   "total": "",
+   "percent": 0,
+   "left": "",
+   "roomUnknown": false
+  },
+  "outcome": {
+   "folder": "/Users/anna/Desktop/Files from 1 January 2027 (not finished)",
+   "name": "Documents",
+   "files": 1234,
+   "failed": [],
+   "more": 0,
+   "details": "",
+   "problem": null,
+   "oldName": true
+  }
+ },
+ "refused": {
+  "state": "ended",
+  "progress": {
+   "phase": "",
+   "done": "",
+   "total": "",
+   "percent": 0,
+   "left": "",
+   "roomUnknown": false
+  },
+  "outcome": {
+   "folder": "",
+   "name": "Documents",
+   "files": 0,
+   "failed": [],
+   "more": 0,
+   "details": "mkdir /Users/anna/Desktop/Files: permission denied",
+   "problem": {
+    "code": "place",
+    "text": "Rootcellar may not write there.",
+    "do": "Choose another place. If the system or a program against viruses has asked about Rootcellar, allow it to use the folder."
+   },
+   "oldName": false
   }
  }
 }
