@@ -1108,7 +1108,7 @@ func TestRunTellsAboutTheAccess(t *testing.T) {
 	run(true, true, true)
 	m.job.status = service.Status{Installed: true}
 	m.want(0, "status", nil, problem, mail,
-		`What to do: Open System Settings, Privacy & Security, Full Disk Access, and turn on Rootcellar. Then run "rootcellar restart".`)
+		`What to do: Open System Settings, Privacy & Security, Full Disk Access, and turn on Rootcellar. If it is not in the list, click + and choose it. If macOS offers to give access to some folders only, choose full access. Then run "rootcellar restart".`)
 	m.job.status = service.Status{}
 	m.want(0, "status", nil)
 	if strings.Contains(m.out.String(), problem) {
