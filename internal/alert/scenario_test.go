@@ -632,7 +632,7 @@ func TestFullDiskAccess(t *testing.T) {
 			body := m.mails[0].body
 			for _, text := range []string{"Everything that Rootcellar can read is still backed up", "Mail, Messages and Safari",
 				"Documents and Desktop", `"rootcellar status --files"`,
-				"Full Disk Access, and turn on Rootcellar", `"rootcellar stop" and "rootcellar start"`, "/Users/me/Library/Mail"} {
+				"Full Disk Access, and turn on Rootcellar", `"rootcellar restart"`, "/Users/me/Library/Mail"} {
 				if !strings.Contains(body, text) {
 					t.Errorf("no %q in\n%s", text, body)
 				}

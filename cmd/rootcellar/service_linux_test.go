@@ -242,7 +242,13 @@ func TestServiceControl(t *testing.T) {
 	i.say(i.installed, 0, words("status"), "installed, but stopped")
 	i.say(i.installed, 0, words("start"), "is started")
 	i.waitUntil("the start", 30*time.Second, i.opened)
+	started := i.wantRunning()
+	i.say(i.installed, 0, words("restart"), "is started again")
+	i.waitUntil("the restart", 30*time.Second, i.opened)
 	second := i.wantRunning()
+	if second == started {
+		t.Errorf("process %d again after restart", second)
+	}
 
 	if err := syscall.Kill(second, syscall.SIGKILL); err != nil {
 		t.Fatal(err)

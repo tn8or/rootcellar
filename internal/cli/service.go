@@ -331,8 +331,7 @@ could not be read:
 
   %s
 
-When you have turned on the access, run "rootcellar stop" and "rootcellar start". See if
-it worked with
+When you have turned on the access, run "rootcellar restart". See if it worked with
 
   %s`, does, c.command("status --files"), c.command("status"))
 	}
@@ -511,7 +510,7 @@ func (c *call) stopJob() error {
 // restart says how to make the copy that runs read the configuration again.
 func restart(running datadir.HeldError) string {
 	if running.Hosted {
-		return `Run "rootcellar stop" and then "rootcellar start"`
+		return `Run "rootcellar restart"`
 	}
 	return "Stop it and restart it"
 }

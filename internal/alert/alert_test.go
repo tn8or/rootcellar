@@ -855,7 +855,7 @@ func TestShortProblemGivesNoMail(t *testing.T) {
 
 // Only the background job of a Mac can be started again, and gets access of its own.
 func TestAdviceAboutTheMacJob(t *testing.T) {
-	const again = `Then run "rootcellar stop" and "rootcellar start".`
+	const again = `Then run "rootcellar restart".`
 	for _, kind := range []restic.Kind{restic.SourceUnreadable, restic.TargetRefused} {
 		for _, job := range []bool{true, false} {
 			b := newBench(t)
@@ -867,7 +867,7 @@ func TestAdviceAboutTheMacJob(t *testing.T) {
 				t.Errorf("%s, job %v: %q", kind, job, todo)
 			}
 		}
-		if advice := Advice(&restic.Error{Kind: kind}); strings.Contains(advice, "rootcellar stop") {
+		if advice := Advice(&restic.Error{Kind: kind}); strings.Contains(advice, "rootcellar restart") {
 			t.Errorf("%s: %q", kind, advice)
 		}
 	}
