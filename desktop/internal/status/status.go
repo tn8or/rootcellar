@@ -42,6 +42,12 @@ func (s Status) known() bool {
 	return slices.Contains(levels, s.Level) && s.Headline != ""
 }
 
+// Without returns the status without a cause that is no news now.
+func (s Status) Without(cause string) Status {
+	s.Causes = slices.DeleteFunc(slices.Clone(s.Causes), func(c Cause) bool { return c.Name == cause })
+	return s
+}
+
 // Line is the first line of the menu of the tray icon.
 func (s Status) Line() string {
 	if !s.known() {

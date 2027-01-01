@@ -16,8 +16,12 @@ type Gate struct {
 	Limit time.Duration // how long it is waited for in all
 	Tell  func()        // tells the person that the app waits; it may wait for the person
 	Quit  func()        // ends the app, which asks May again
+	// Hold tells whether the person must be asked first, and then asks them without waiting for
+	// the answer. To end the app after that is Agree and Quit. It may be nil.
+	Hold func() bool
 
 	mu      sync.Mutex
+	agreed  bool
 	open    bool // the app may end, and Work is kept so that nothing begins
 	waiting bool
 }
@@ -45,6 +49,37 @@ func (g *Gate) May() bool {
 		g.Quit()
 	}()
 	return false
+}
+
+// Held tells whether the person is asked first. It is for before something is stopped for the
+// end, which May is after.
+func (g *Gate) Held() bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return !g.open && !g.agreed && g.Hold != nil && g.Hold()
+}
+
+// Agree is for when the person has said that the app may end, whatever is lost.
+func (g *Gate) Agree() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.agreed = true
+}
+
+// Question is what the person is asked before the app ends, or "" if nothing is lost: files that
+// are being restored, and changes that are not saved.
+func Question(restoring, unsaved bool) string {
+	text := ""
+	if restoring {
+		text += "Your files are still being restored. If you quit now, that stops before all of them are there. "
+	}
+	if unsaved {
+		text += "Your changes to what is backed up are not saved. If you quit now, they are lost. "
+	}
+	if text == "" {
+		return ""
+	}
+	return text + "Quit anyway?"
 }
 
 // Open lets the app end without waiting. The caller has Work, and keeps it.

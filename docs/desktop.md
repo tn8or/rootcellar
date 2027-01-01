@@ -130,7 +130,9 @@ Those for old backups and getting files back:
 
 ### Quit
 
-While files are restored, Quit in the menu of the icon and in the menu of the app asks first, as that stops the restore. The Dock and a logout do not ask. Then, restic is stopped and gets 3 seconds to remove its lock.
+While files are restored, Quit in the menu of the icon and in the menu of the app asks first, as that stops the restore. The Dock and a logout do not ask about that. Then, restic is stopped and gets 3 seconds to remove its lock.
+
+Changes to the folders that are not saved are asked about too. The page tells Go when it has some. On a Mac, the Dock and a logout ask as well, and a logout is called off by that, as in other programs. Windows does not wait for an answer when the person logs out, so they are lost then. To close the window only hides it, and the changes are there when it is opened again.
 
 Each way to quit asks `quit.Gate`: the icon, the menu, the Dock, and the system when the person logs out. If Rootcellar is just being installed, or stopped and started again, the app waits for that, so that the backups are not left stopped. It waits 4 seconds without a word, then shows a text, and quits by itself when it is done or after a minute. On a Mac, a logout is then called off, and the person must log out again. Windows ends the app after about 5 seconds.
 
@@ -139,14 +141,15 @@ Each way to quit asks `quit.Gate`: the icon, the menu, the Dock, and the system 
 `desktop/ui/folders.js` has the page, `desktop/internal/folders` what it can ask Go for, and `internal/cli/app_folders.go` does the work.
 
 - **Only the difference:** the page keeps what the person does, and sends what to add, remove and change when they press Save. Folders and rules are named as they are written in the file.
-- **The file belongs to the person,** so `config.Edit` changes only the lines that it must, and every other byte stays. It finds them with the positions that the YAML parser gives, and after each step compares what the file means with what was asked for. If it is not the same, or the style of the file is one that it cannot change, it refuses with the line (`config.ByHandError`). A comment above something that is removed stays, as it may be about more than that.
+- **The file belongs to the person,** so `config.Edit` changes only the lines that it must, and every other byte stays. It finds them with the positions that the YAML parser gives, and after each step compares what the file means with what was asked for. If it is not the same, or the style of the file is one that it cannot change, it refuses with the line (`config.ByHandError`). A comment above something that is removed stays, as it may be about more than that, and so does one below a rule. One below a folder that is further in than its dash goes with the folder, and so does a comment inside it. In a list in brackets over several lines, a comment behind an item may end up behind another one. What the app adds to a list with comments gets the heading `# Added in the app.`, which goes with the last rule below it.
 - **Changed since it was read:** the version is a fingerprint of the bytes that the page was made from. `SaveFolders` refuses if the file has another one.
 - **The same checks as the commands:** the result is read as `rootcellar` does it, with the overlap of folders and, on Windows, the drive letters. Only then does it replace the file, by `atomicfile.Replace`, which keeps the rights of the file, and a link to it.
 - **New folders** come only from the dialog of the system. Go remembers what was chosen there, and refuses to save another one, as the background job on Windows can read more than the person.
-- **Now or later:** the background job reads the file only when it starts, so the app starts it again. If a backup runs, the page asks first. Started again now, that backup is stopped and asked for again. Later, the state says that the changes are not used yet, with a button. If Rootcellar does not run, the change is used when it starts.
+- **Now or later:** the background job reads the file only when it starts, so the app starts it again. If a backup runs, the page asks first. Started again now, that backup is stopped and asked for again. Later, the app looks every 5 seconds, and starts Rootcellar again when the backup that ran has ended. A backup that has begun just after that is stopped and goes on. Until then, the state says that the changes are not used yet, with a button, and there is no notification about it. Only the app that is open does that, so it does not renew itself meanwhile, and after Quit the button is needed. If Rootcellar does not run, the change is used when it starts. If it is not installed for this setup, the page says so.
 - **A folder that is removed** keeps its backups, and they never get too old, as restic counts from the newest one of each folder. [The design](design.md) has more.
+- **A folder within another one:** Go tells if it is, and if the other one leaves it out, with the folders and rules as they are on the page. The page asks again after each change, and says nothing that it has no answer for.
+- **Links:** restic reads a folder that is a link where it leads to, and compares a rule with that path. So a file or folder that is chosen, and a full path that is typed, becomes a rule with the path that restic sees, and one for each folder if they differ. A link inside a folder is left out as the link that it is.
 - **What is not seen here:** the page does not count the files that a rule leaves out. It refuses only a rule that leaves out a whole folder.
-- To quit the app while the page has changes loses them without a question.
 
 ## Old backups, and getting files back
 
@@ -181,7 +184,7 @@ Each way to quit asks `quit.Gate`: the icon, the menu, the Dock, and the system 
 - The icon in the menu bar cannot have a tooltip in Wails.
 - macOS asks the person about notifications the first time one is sent.
 - Wails tells the linker that the program is for macOS 10.13. `build.sh` corrects it to 13, and CI checks it.
-- An app that is open goes on when `install` replaces it. It looks every 10 seconds if it was replaced, and when the window is hidden, it ends and starts the new one with `--hidden`.
+- An app that is open goes on when `install` replaces it. It looks every 10 seconds if it was replaced, and when the window is hidden, it ends and starts the new one with `--hidden`. It waits with that while files are restored, while the page has changes that are not saved, and while changes wait for the end of a backup.
 
 ## On Windows
 

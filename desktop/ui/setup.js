@@ -553,7 +553,9 @@ export class Setup {
     const offline = overview.notes.some((note) => note.code === "started-offline");
     if (overview.level === "stopped" || offline || !overview.problems.every(isKnown)) return [words.doneWrongTitle, words.doneWrong, true];
     if (overview.folders.some((folder) => folder.progress)) return [words.doneTitle, words.doneText, false];
-    if (overview.level === "ok") return [words.doneTitle, words.doneOk, false];
+    // Each folder may have a backup from before.
+    const hasBackups = overview.folders.length > 0 && overview.folders.every((folder) => folder.lastBackup !== "never");
+    if (overview.level === "ok" || hasBackups) return [words.doneTitle, words.doneOk, false];
     return [words.doneWrongTitle, words.doneStarting, false];
   }
 

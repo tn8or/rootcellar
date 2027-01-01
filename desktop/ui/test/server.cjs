@@ -49,7 +49,13 @@ const folders = JSON.parse(fs.readFileSync(path.join(__dirname, "folders.json"),
 const restore = JSON.parse(fs.readFileSync(path.join(__dirname, "restore.json"), "utf8"));
 const about = { version: "0.1.42", system: "darwin", accent: "rgb(0,122,255)", setup: false };
 
-module.exports = { about, folders, restore, serve, setup, states };
+// within is how Go answers for the folders in the files here.
+const within = ({ draft }) => draft.folders.map(({ path }) => {
+  const around = draft.folders.find((f) => !f.removed && path.startsWith(`${f.path}/`));
+  return { path, in: around?.path ?? "", leftOut: !!around && [...draft.rules, ...around.rules].includes(path.split("/").at(-1)) };
+});
+
+module.exports = { within, about, folders, restore, serve, setup, states };
 
 if (require.main === module) {
   const state = states[process.argv[2] ?? "ok"];
@@ -59,7 +65,7 @@ if (require.main === module) {
     install: { state: "opened", noFullAccess: true, noShare: false, app: "", restarts: false },
     placed: { app: "/Applications/Rootcellar.app", other: "", version: "version 0.1.42", before: "" },
     access: { known: true, granted: false },
-    folders: folders.settings, pickFolder: folders.picked, pickRule: folders.rule, saveFolders: { state: "used" } };
+    folders: folders.settings, pickFolder: folders.picked, pickRule: folders.rules, unsaved: null, saveFolders: { state: "used" } };
   // What is restored takes 20 seconds here.
   let began = 0;
   const restoring = () => {
@@ -73,7 +79,8 @@ if (require.main === module) {
     if (name === "restore") began = Date.now();
     if (name === "cancelRestore" || name === "leaveRestore") began = 0;
     if (name === "restoring") return restoring();
-    if (name === "checkRule") return { rule: args.rule.trim(), about: "" };
+    if (name === "checkRule") return [{ rule: args.rule.trim(), about: "" }];
+    if (name === "within") return within(args);
     return name === "access" && args.again ? { known: true, granted: true } : answers[name];
   }, 8080).then(() => console.log("http://127.0.0.1:8080/"));
 }

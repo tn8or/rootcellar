@@ -269,7 +269,10 @@ func (f *Flow) install(_ context.Context, args struct{ Newer string }) (installe
 	}
 	done, err := do(context.Background())
 	if err != nil || done.State == "kept" {
-		if has, asked := f.Engine.HasJob(context.Background()); !before && asked == nil && (had || !has) {
+		// A job from before says nothing, but one that does not start is the new one.
+		e := (*cli.AppError)(nil)
+		isNew := !had || errors.As(err, &e) && e.Code == "does-not-start"
+		if has, asked := f.Engine.HasJob(context.Background()); !before && asked == nil && !(has && isNew) {
 			f.removeMarker() // as nothing was installed
 		}
 	} else {

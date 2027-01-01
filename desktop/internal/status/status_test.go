@@ -150,3 +150,10 @@ func causes(names ...string) []Cause {
 	}
 	return all
 }
+
+func TestWithout(t *testing.T) {
+	now := Status{Attention, "Two things", []Cause{{"older", "Old"}, {"files", "Files"}}}
+	if got := now.Without("older"); len(got.Causes) != 1 || got.Causes[0].Name != "files" || got.Level != Attention || len(now.Causes) != 2 || now.Causes[0].Name != "older" {
+		t.Errorf("%+v, %+v", got, now)
+	}
+}

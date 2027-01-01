@@ -71,7 +71,8 @@ func TestStatesOfThePage(t *testing.T) {
 		Settings cli.FolderSettings `json:"settings"`
 		Odd      cli.FolderSettings `json:"odd"`
 		Picked   cli.PickedFolder   `json:"picked"`
-		Rule     cli.Rule           `json:"rule"`
+		Rules    []cli.Rule         `json:"rules"`
+		Within   []cli.Within       `json:"within"`
 	}))
 	sameAsSent(t, "test/restore.json", new(struct {
 		History     cli.History     `json:"history"`

@@ -83,13 +83,22 @@ func newShell(test *selfTest, hidden bool) *shell {
 		"restart":   bridge.Call(s.restart),
 	}
 	maps.Copy(funcs, s.flow.Funcs())
-	s.folders = folders.Pages{Engine: s.engine, Work: &s.acting, Quiet: &s.restarting, Choose: s.chooseWhat}
+	s.folders = folders.Pages{Engine: s.engine, Work: &s.acting, Quiet: &s.restarting, Choose: s.chooseWhat, Tell: s.notes.send}
 	maps.Copy(funcs, s.folders.Funcs())
 	s.getback = getback.Pages{Engine: s.engine, Choose: s.choosePlace, Open: openFolder, Ended: s.restoreEnded}
 	maps.Copy(funcs, s.getback.Funcs())
 	s.page = ui.New(bridge.New(funcs))
 	s.looker = status.Looker{Look: s.look, Unknown: func() { s.setStatus(status.Status{}) }}
 	s.gate = quit.Gate{Work: &s.acting, Soon: quitSoon, Limit: quitLimit, Tell: func() { s.tell("Quit Rootcellar", waitText, func() {}) }, Quit: func() { s.app.Quit() }}
+	if runtime.GOOS == "darwin" { // where the Dock and a logout ask too, and wait for an answer
+		s.gate.Hold = func() bool {
+			if !s.folders.Unsaved() {
+				return false
+			}
+			go s.quit()
+			return true
+		}
+	}
 	options := application.Options{
 		Name:        "Rootcellar",
 		Description: "Encrypted backups of your folders",
@@ -102,6 +111,9 @@ func newShell(test *selfTest, hidden bool) *shell {
 		},
 		ErrorHandler: s.failed,
 		ShouldQuit: func() bool { // also when it is the system that wants it
+			if s.gate.Held() {
+				return false
+			}
 			s.flow.Cancel() // what can be stopped without harm does not keep it
 			s.getback.Stop(stopSoon)
 			return s.gate.May()
@@ -291,6 +303,7 @@ func (s *shell) ready(_ context.Context, page ready) (any, error) {
 	if s.test != nil {
 		s.test.pageReady(page)
 	}
+	s.folders.Fresh()
 	if !s.hidden {
 		go s.openFirst() // the page may not wait for its own window
 	}

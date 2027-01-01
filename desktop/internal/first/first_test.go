@@ -220,13 +220,14 @@ func TestUnfinished(t *testing.T) {
 		state    string
 		want     bool
 	}{
-		"ended after the job was installed": {has: true, during: true, want: true},
-		"ended before that":                 {during: true},
-		"does not start":                    {has: true, err: errors.New("does not start"), want: true},
-		"not installed":                     {err: errors.New("no")},
-		"refused, with an older job":        {had: true, has: true, err: errors.New("no")},
-		"the newer one is kept":             {state: "kept"},
-		"done":                              {has: true, state: "opened", want: true},
+		"ended after the job was installed":            {has: true, during: true, want: true},
+		"ended before that":                            {during: true},
+		"does not start":                               {has: true, err: errors.New("does not start"), want: true},
+		"not installed":                                {err: errors.New("no")},
+		"refused, with an older job":                   {had: true, has: true, err: errors.New("no")},
+		"an older job, and the new one does not start": {had: true, has: true, err: &cli.AppError{Code: "does-not-start", Text: "no"}, want: true},
+		"the newer one is kept":                        {state: "kept"},
+		"done":                                         {has: true, state: "opened", want: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newFlow(t)

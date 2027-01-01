@@ -29,6 +29,8 @@ function good(more = {}) {
 
 const fail = (code, text, what) => () => { throw { code, text, do: what }; };
 const button = (page, name) => page.getByRole("button", { name, exact: true });
+// fresh is a state without any backup yet, as at a first start.
+const fresh = (state) => ({ ...state, folders: state.folders.map((folder) => ({ ...folder, lastBackup: "never" })) });
 const title = (page, name) => page.getByRole("heading", { level: 1, name, exact: true }).waitFor();
 const windows = { ...about, system: "windows", accent: "rgb(0,95,184)" };
 
@@ -240,15 +242,26 @@ test("Windows is not allowed to install, and then is", async (t) => {
   assert.ok((await page.innerText("#setup")).includes("can read all files on this computer"));
   await steps.start(page);
   await page.getByRole("alert").getByText("Nothing was changed").waitFor();
-  answer = () => { overview = states.starting; return { ...installed, state: "starting", noFullAccess: true }; };
+  answer = () => { overview = fresh(states.starting); return { ...installed, state: "starting", noFullAccess: true }; };
   await button(page, "Try again").click();
   await title(page, "Rootcellar is set up"); // as only a Mac has the page about the access
   assert.ok((await page.innerText("#setup")).includes("The first backup begins by itself"));
 });
 
+test("the last page does not promise a first backup that is there", async (t) => {
+  for (const [from, all] of [[states.starting, true], [states.starting, false], [states.access, true]]) {
+    const overview = structuredClone(from);
+    for (const folder of overview.folders) Object.assign(folder, { lastBackup: "1 January 2027 at 12:04 (12 minutes ago)", progress: null });
+    if (!all) overview.folders[0].lastBackup = "never";
+    const { page } = await open(t, { overview, about: { ...about, setup: true }, access: { known: true, granted: true } });
+    await title(page, all ? "Your backups have started" : "Rootcellar is set up");
+    assert.equal((await page.innerText("#setup")).includes("The first backup begins by itself"), !all);
+  }
+});
+
 test("the last page does not say that all is well when it is not", async (t) => {
   for (const [state, said] of [[states.rejected, "not all is well yet"], [states.stopped, "not all is well yet"], [states.offline, "not all is well yet"],
-    [states.unknown, "cannot tell yet"], [states.starting, "The first backup begins by itself"]]) {
+    [states.unknown, "cannot tell yet"], [fresh(states.starting), "The first backup begins by itself"]]) {
     let overview = states.none;
     const { page } = await open(t, good({ overview: () => overview, install: () => { overview = state; return { ...installed, state: "waiting" }; } }));
     await until(page, "start");
@@ -308,7 +321,7 @@ test("where the app is, and another copy that is not used", async (t) => {
   }
   const again = await open(t, good({ install: { ...installed, app: ownApplications, restarts: true } }));
   await until(again.page, "start");
-  await again.page.getByText(`It is now ${ownApplications}`).waitFor();
+  await again.page.getByText(`It is now here: ${ownApplications}. It goes on from there.`).waitFor();
 });
 
 test("a newer one is installed", async (t) => {
@@ -391,7 +404,7 @@ test("the access on a Mac", async (t) => {
 
 test("the access is for later", async (t) => {
   let overview = states.none;
-  const { page } = await open(t, good({ overview: () => overview, install: () => { overview = states.access; return { ...installed, noFullAccess: true }; } }));
+  const { page } = await open(t, good({ overview: () => overview, install: () => { overview = fresh(states.access); return { ...installed, noFullAccess: true }; } }));
   await until(page, "start");
   await button(page, "Later").click();
   await title(page, "Rootcellar is set up");

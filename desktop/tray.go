@@ -11,6 +11,7 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"github.com/tn8or/rootcellar/desktop/internal/quit"
 	"github.com/tn8or/rootcellar/desktop/internal/status"
 )
 
@@ -50,6 +51,9 @@ func (s *shell) setStatus(now status.Status) {
 	if s.restarting.Load() || s.flow.Active() && s.window.IsVisible() { // who is told there
 		return
 	}
+	if s.folders.Waiting() { // the person has chosen that, and it ends by itself
+		now = now.Without("older")
+	}
 	if news := s.watch.News(now, time.Now()); news != "" {
 		go s.notes.send(news)
 	}
@@ -73,30 +77,35 @@ const (
 	quitLimit = time.Minute
 	// stopSoon is for a restore to end before that, so that restic removes its lock.
 	stopSoon = 3 * time.Second
-
-	quitRestoreText = "Your files are still being restored. If you quit now, that stops before all of them are there. Quit anyway?"
 )
 
-// quit ends the app. While files are restored, it asks first.
+// quit ends the app. If something is lost by that, it asks first.
 func (s *shell) quit() {
 	if !s.quitting.TryLock() {
 		return // the text is shown now
 	}
-	if !s.getback.Busy() {
+	unsaved := s.folders.Unsaved()
+	question := quit.Question(s.getback.Busy(), unsaved)
+	if question == "" {
 		s.quitNow()
 		return
 	}
-	s.ask("Quit Rootcellar", quitRestoreText, func(yes bool) {
+	s.ask("Quit Rootcellar", question, func(yes bool) {
 		if yes {
+			s.gate.Agree()
 			s.app.Quit()
 			return
 		}
 		s.quitting.Unlock()
+		if unsaved {
+			s.open() // where they can be saved
+		}
 	})
 }
 
 // quitNow ends the app. The first time, it says what that means. The caller has quitting.
 func (s *shell) quitNow() {
+	s.gate.Agree() // or a change that is made now would be asked about, and nobody could quit
 	dir, err := ownFolder()
 	told := filepath.Join(dir, "quit-explained")
 	if err == nil {

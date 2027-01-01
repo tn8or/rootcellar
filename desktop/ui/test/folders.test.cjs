@@ -5,11 +5,12 @@ const assert = require("node:assert/strict");
 const path = require("node:path");
 const { test } = require("node:test");
 const { noneTooWide, open, tooPale } = require("./helper.cjs");
-const { about, folders, states } = require("./server.cjs");
+const { about, folders, states, within } = require("./server.cjs");
 
 const good = (more = {}) => ({
-  overview: states.ok, folders: folders.settings, pickFolder: folders.picked, pickRule: folders.rule,
-  checkRule: ({ rule }) => ({ rule: rule.trim(), about: "" }), saveFolders: { state: "used" }, ...more,
+  overview: states.ok, folders: folders.settings, pickFolder: folders.picked, pickRule: folders.rules,
+  checkRule: ({ rule }) => [{ rule: rule.trim(), about: "" }], saveFolders: { state: "used" }, unsaved: null,
+  within, ...more,
 });
 const fail = (code, text, what = "") => () => { throw { code, text, do: what }; };
 const button = (page, name) => page.getByRole("button", { name, exact: true });
@@ -39,7 +40,7 @@ test("shows what is backed up and all rules", async (t) => {
   assert.deepEqual(await often.locator("option").allInnerTexts(), ["Every 36 hours", "Every hour", "Every 4 hours", "Every day", "Every week"]);
   const text = await page.textContent("#edit-body");
   for (const { rule } of [...folders.settings.rules, ...folders.settings.folders[0].rules]) assert.ok(text.includes(rule), rule);
-  await page.getByText("Caches. Programs fill them again. (2 suggested)").click();
+  await page.getByText("Caches. Programs fill them again. (2)").click();
   assert.ok(await button(page, "Remove GPUCache").isVisible());
   // Its own files are shown, and there is no way to remove them.
   assert.ok((await page.locator(".always").textContent()).includes(folders.settings.ownFiles));
@@ -60,11 +61,11 @@ test("saves only what was changed", async (t) => {
   const { page, saved } = await start(t);
   await page.getByLabel("How often Pictures is backed up").selectOption("24h");
   await button(page, "Remove ~/Downloads").click();
-  await button(page, "Leave out a folder…").last().click();
+  await button(page, "Leave out a folder… In all folders").click();
   await button(page, "Remove ~/Movies").waitFor();
-  await page.getByText("Left out only in this folder: 1").click();
-  await button(page, "Remove *.iso").click();
-  await page.getByText("Left out only in this folder: nothing yet").first().waitFor();
+  await page.getByText("Also left out here: 1").click();
+  await button(page, "Remove *.iso, only in Documents").click();
+  await page.getByText("Also left out here: nothing").first().waitFor();
   await page.getByRole("switch", { name: "Back them up too" }).check();
   await button(page, "Save").click();
   await has(page, "Your changes are saved, and Rootcellar uses them.");
@@ -78,7 +79,7 @@ test("a change that is taken back is none", async (t) => {
   await often.selectOption("1h");
   await often.selectOption("36h");
   await button(page, "Remove Pictures").click();
-  await button(page, "Keep Pictures").click();
+  await button(page, "Keep backing up Pictures").click();
   await button(page, "Save").click();
   await page.locator("#headline").waitFor();
   assert.equal(count("saveFolders"), 0);
@@ -87,10 +88,11 @@ test("a change that is taken back is none", async (t) => {
 test("adds a folder that the person chooses", async (t) => {
   const { page, calls, saved } = await start(t);
   await button(page, "Add a folder…").click();
-  await has(page, "It is in \"~/Documents\", which is backed up already");
-  assert.deepEqual(calls.find((c) => c.name === "pickFolder").args, { there: ["~/Documents", "~/Pictures"] });
+  await has(page, "It is in ~/Documents, which is backed up already");
+  assert.deepEqual(calls.find((c) => c.name === "pickFolder").args, { draft: {
+    folders: [{ path: "~/Documents", rules: ["*.iso"], removed: false }, { path: "~/Pictures", rules: [], removed: false }], rules: folders.settings.rules.map((r) => r.rule) } });
   assert.equal(await focused(page), "How often Work is backed up");
-  assert.match(await heard(page), /Work was added.*backed up already/);
+  await page.locator("#announce").filter({ hasText: /Work was added.*backed up already/ }).waitFor({ state: "attached" });
   assert.match(await row(page, 2).innerText(), /New/);
   await button(page, "Save").click();
   await has(page, "Your changes are saved");
@@ -112,10 +114,13 @@ test("nothing is added when the dialog is closed or refuses", async (t) => {
 test("removing a folder tells what becomes of its backups", async (t) => {
   const { page, saved } = await start(t);
   await button(page, "Remove Pictures").click();
+  await has(page, "this folder is no longer backed up");
   const text = await row(page, 1).innerText();
-  for (const part of ["no new backups", "are kept", "30 days", "at least 12 months", "until somebody deletes them"]) assert.ok(text.includes(part), part);
-  assert.equal(await focused(page), "Keep Pictures");
-  assert.match(await heard(page), /backups that it has are kept/);
+  for (const part of ["no longer backed up", "are kept", "until somebody deletes them"]) assert.ok(text.includes(part), part);
+  assert.equal(await focused(page), "Keep backing up Pictures");
+  await row(page, 1).getByText("Details").click();
+  for (const part of ["30 days", "at least 12 months"]) await row(page, 1).getByText(part).waitFor();
+  assert.match(await heard(page), /backups you already have are kept/);
   // One must be left.
   await button(page, "Remove Documents").click();
   await has(page, "At least one folder must be backed up.");
@@ -127,7 +132,7 @@ test("removing a folder tells what becomes of its backups", async (t) => {
 test("a removed folder that is chosen again is the one that was there", async (t) => {
   const settings = structuredClone(folders.settings);
   settings.folders[1].path = "/Users/anna/Pictures"; // not as the app would write it
-  const { page, count } = await start(t, { folders: settings, pickFolder: { path: "~/Pictures", full: "/Users/anna/Pictures", notes: [] } });
+  const { page, count } = await start(t, { folders: settings, pickFolder: { path: "~/Pictures", full: "/Users/anna/Pictures", notes: [], again: "/Users/anna/Pictures" } });
   await button(page, "Remove Pictures").click();
   await button(page, "Add a folder…").click();
   await button(page, "Remove Pictures").waitFor();
@@ -137,18 +142,97 @@ test("a removed folder that is chosen again is the one that was there", async (t
   assert.equal(count("saveFolders"), 0);
 });
 
-test("a removed folder within another one is still backed up", async (t) => {
+test("what becomes of a removed folder is told as it is after each change", async (t) => {
   const settings = structuredClone(folders.settings);
   settings.folders.push({ path: "~/Documents/Work", full: "/Users/anna/Documents/Work", every: "1h", everyText: "1 hour", rules: [], missing: false });
   const { page } = await start(t, { folders: settings });
   await button(page, "Remove Work").click();
-  await has(page, "but still as a part of ~/Documents.");
+  await has(page, "this folder is still backed up as a part of ~/Documents, but no longer by itself.");
+  const field = page.getByRole("textbox", { name: "Or type a name or a pattern. In all folders" });
+  await field.fill("Work");
+  await field.press("Enter");
+  await has(page, "this folder is no longer backed up. ~/Documents still is, but without this folder.");
+  await button(page, "Remove Work").click();
+  await has(page, "still backed up as a part of");
+  await button(page, "Remove Documents").click();
+  await page.getByText("still backed up as a part of").waitFor({ state: "detached" });
+});
+
+test("a new folder within another one is told as it is after each change", async (t) => {
+  const { page } = await start(t);
+  await button(page, "Add a folder…").click();
+  await has(page, "It is in ~/Documents, which is backed up already.");
+  const field = page.getByRole("textbox", { name: "Or type a name or a pattern. In all folders" });
+  await field.fill("Work");
+  await field.press("Enter");
+  await has(page, "It is in ~/Documents, but left out there.");
+  await button(page, "Remove Documents").click();
+  await row(page, 2).locator(".note").waitFor({ state: "hidden" });
+});
+
+test("does not claim what becomes of a removed folder when it is not known", async (t) => {
+  const { page } = await start(t, { within: fail("other", "The settings cannot be read.") });
+  await button(page, "Remove Pictures").click();
+  await has(page, "The settings cannot be read.");
+  assert.doesNotMatch(await row(page, 1).innerText(), /no longer backed up|still backed up/);
+  assert.match(await row(page, 1).innerText(), /are kept/);
+});
+
+test("a choice that needs two rules adds both", async (t) => {
+  const { page, saved } = await start(t, { pickRule: [{ rule: "/disk/x", about: "" }, { rule: "/l/x", about: "" }] });
+  await button(page, "Leave out a file… In all folders").click();
+  await button(page, "Remove /l/x").waitFor();
+  await button(page, "Save").click();
+  await has(page, "Your changes are saved");
+  assert.deepEqual(saved().change.exclude.add, ["/disk/x", "/l/x"]);
+});
+
+test("tells the app when there are changes that are not saved", async (t) => {
+  const { page, calls } = await start(t);
+  const told = async (...want) => {
+    for (let i = 0; i < 50; i++) {
+      if (calls.filter((c) => c.name === "unsaved").length >= want.length) break;
+      await page.waitForTimeout(20);
+    }
+    assert.deepEqual(calls.filter((c) => c.name === "unsaved").map((c) => c.args.changed), want);
+  };
+  const often = page.getByLabel("How often Documents is backed up");
+  await often.selectOption("1h");
+  await told(true);
+  await often.selectOption("24h"); // still
+  await often.selectOption("4h");
+  await told(true, false);
+  await page.getByRole("textbox", { name: "In all folders" }).fill("x");
+  await told(true, false, true);
+  await button(page, "Cancel").click();
+  await button(page, "Leave without saving").click();
+  await told(true, false, true, false);
+  await page.locator("#change").click();
+  await button(page, "Add a folder…").click();
+  await told(true, false, true, false, true);
+  await button(page, "Save").click();
+  await told(true, false, true, false, true, false);
+});
+
+test("a click on Remove stays where it is", async (t) => {
+  const { page } = await start(t);
+  // WebKit gives the keyboard to no button that is clicked.
+  await page.getByText("Caches. Programs fill them again. (2)").click();
+  await button(page, "Remove ~/Library/Caches").evaluate((e) => { document.activeElement.blur(); e.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 })); });
+  assert.equal(await focused(page), "Remove GPUCache");
+});
+
+test("each button can be told from the others", async (t) => {
+  const { page } = await start(t);
+  await page.locator("#edit details").evaluateAll((all) => all.forEach((d) => { d.open = true; }));
+  const all = await page.locator("#edit button:visible, #edit summary:visible").evaluateAll((all) => all.map((e) => e.ariaLabel || e.textContent));
+  assert.deepEqual(all.filter((name, i) => all.indexOf(name) < i), []);
 });
 
 test("a typed rule is checked, and also added by Save", async (t) => {
   let answer = fail("bad-rule", "The rule cannot be used.");
   const { page, saved } = await start(t, { checkRule: (args) => answer(args) });
-  const field = page.getByRole("textbox", { name: "Or type a rule. Left out in all folders" });
+  const field = page.getByRole("textbox", { name: "Or type a name or a pattern. In all folders" });
   await field.fill("[");
   await field.press("Enter");
   await has(page, "The rule cannot be used.");
@@ -156,7 +240,7 @@ test("a typed rule is checked, and also added by Save", async (t) => {
   await button(page, "Save").click();
   await has(page, "The rule cannot be used.");
   assert.equal(saved(), undefined);
-  answer = ({ rule }) => ({ rule, about: "" });
+  answer = ({ rule }) => [{ rule, about: "" }];
   await field.fill("*.tmp");
   await field.press("Enter");
   await has(page, "*.tmp is on the list already.");
@@ -167,12 +251,13 @@ test("a typed rule is checked, and also added by Save", async (t) => {
 });
 
 test("asks before a backup is stopped", async (t) => {
-  for (const [name, use, state, text] of [["Save and start again", true, "used", "Rootcellar uses them"], ["Save, and use it later", false, "later", "Press Start again when the backup is done"]]) {
+  for (const [name, use, state, text] of [["Save and restart now", true, "used", "Rootcellar uses them"], ["Save, use it after the backup", false, "later", "Otherwise, press Start again on this page."]]) {
     const { page, saved } = await start(t, { overview: states.working, saveFolders: { state } });
     await button(page, "Remove *.tmp").click();
     await button(page, "Save").click();
     const dialog = page.getByRole("dialog", { name: "A backup runs now" });
     await dialog.waitFor();
+    assert.match(await dialog.innerText(), /by itself when the backup has ended, if this app is still open/);
     await dialog.press("Escape");
     await dialog.waitFor({ state: "hidden" });
     assert.equal(saved(), undefined);
@@ -216,17 +301,19 @@ test("a failure to start again is told as that", async (t) => {
 });
 
 test("saved for a program that does not run", async (t) => {
-  for (const [state, text] of [["waits", "Rootcellar does not run now."], ["window", "Rootcellar runs in a window."]]) {
+  for (const [state, text] of [["waits", "Rootcellar does not run now."], ["window", "Rootcellar runs in a window."], ["not-installed", "not installed to run by itself with this setup"]]) {
     const { page } = await start(t, { saveFolders: { state } });
     await button(page, "Remove *.tmp").click();
     await button(page, "Save").click();
     await has(page, text);
+    assert.equal(await page.locator("#answer").getAttribute("data-good"), "false");
+    assert.equal(await page.locator("#answer-start").isVisible(), state === "waits");
   }
 });
 
 test("leaving with changes asks", async (t) => {
   const { page, count } = await start(t);
-  await page.getByRole("textbox", { name: "Or type a rule. Left out in all folders" }).fill("half a ru");
+  await page.getByRole("textbox", { name: "Or type a name or a pattern. In all folders" }).fill("half a ru");
   await button(page, "Cancel").click();
   const dialog = page.getByRole("dialog", { name: "Leave without saving?" });
   await dialog.waitFor();
@@ -282,7 +369,7 @@ const windows = { about: { ...about, system: "windows", accent: "rgb(0,95,184)" 
 const openAll = (page) => page.locator("#edit details").evaluateAll((all) => all.forEach((d) => { d.open = true; }));
 const pages = {
   "1-all": [{}, async () => {}],
-  "2-changed": [{}, async (page) => { await button(page, "Add a folder…").click(); await button(page, "Remove Pictures").click(); await button(page, "Keep Pictures").scrollIntoViewIfNeeded(); }],
+  "2-changed": [{}, async (page) => { await button(page, "Add a folder…").click(); await button(page, "Remove Pictures").click(); await button(page, "Keep backing up Pictures").scrollIntoViewIfNeeded(); }],
   "3-rules": [{}, async (page) => { await openAll(page); await page.getByRole("heading", { name: "Left out in all folders" }).evaluate((e) => e.scrollIntoView()); }],
   "4-end": [windows, async (page) => { await page.locator("#cloud").scrollIntoViewIfNeeded(); }],
   "5-busy": [{ overview: states.working }, async (page) => { await button(page, "Remove *.tmp").click(); await button(page, "Save").click(); await page.getByRole("dialog").waitFor(); }],

@@ -3,6 +3,7 @@
 package quit
 
 import (
+	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -74,5 +75,40 @@ func TestGateOpen(t *testing.T) {
 	g.Open()
 	if !g.May() {
 		t.Error("it is not open")
+	}
+}
+
+// What is not saved keeps the app until the person has said that it may end.
+func TestGateHold(t *testing.T) {
+	var work sync.Mutex
+	hold := false
+	g := &Gate{Work: &work, Hold: func() bool { return hold }}
+	if g.Held() {
+		t.Error("nothing holds it")
+	}
+	hold = true
+	if !g.Held() {
+		t.Error("nobody was asked")
+	}
+	g.Agree()
+	if g.Held() {
+		t.Error("the person has agreed")
+	}
+	g = &Gate{Work: &work, Hold: func() bool { return hold }}
+	g.Open() // as the app renews itself
+	if g.Held() || (&Gate{Work: &work}).Held() {
+		t.Error("held")
+	}
+}
+
+func TestQuestion(t *testing.T) {
+	both := Question(true, true)
+	if Question(false, false) != "" {
+		t.Error("nothing to ask")
+	}
+	for _, text := range []string{Question(true, false), Question(false, true)} {
+		if !strings.HasSuffix(text, " Quit anyway?") || !strings.Contains(both, strings.TrimSuffix(text, " Quit anyway?")) {
+			t.Errorf("%q is not in %q", text, both)
+		}
 	}
 }
