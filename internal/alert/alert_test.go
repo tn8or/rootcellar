@@ -217,9 +217,10 @@ func TestAtOnce(t *testing.T) {
 		restic.SourceMissing: "folder:" + folderA, restic.SourceUnreadable: "folder:" + folderA,
 		restic.WrongPassword: "repository", restic.NoRepository: "repository", restic.Damaged: "damage",
 		restic.NoFullAccess: "access", restic.CannotStart: "start", restic.TargetRefused: "target",
+		restic.PhotosRefused: "folder:" + folderA,
 	}
 	// Beyond the last kind are those that are added later. They must not be silent.
-	for kind := restic.Unknown; kind <= restic.TargetRefused+3; kind++ {
+	for kind := restic.Unknown; kind <= restic.PhotosIncomplete+3; kind++ {
 		problem, now := atOnce[kind]
 		if !now {
 			problem = "folder:" + folderA

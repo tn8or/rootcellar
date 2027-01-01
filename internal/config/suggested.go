@@ -175,6 +175,25 @@ keep_awake: %v
 `, keep)
 }
 
+// PhotosSetting returns the setting photos, as YAML with a comment, for a new configuration
+// on system, or "" if it has no Photos library.
+func PhotosSetting(system string) string {
+	if system != "darwin" {
+		return ""
+	}
+	return `
+# enabled: true backs up the Photos library, also what is only in iCloud. That is
+# fetched in portions, and nothing is fetched when less than keep_free is free on this
+# Mac. Photos keeps a copy of what is fetched, so the disk fills up to that limit, if
+# macOS does not remove the copies again. It needs Rootcellar.app.
+photos:
+  enabled: false
+  every: 24h
+  portion: 10GB
+  keep_free: 20GB
+`
+}
+
 // SuggestedExcludes returns the setting exclude, as YAML with comments, for a new
 // configuration on system.
 func SuggestedExcludes(system string) string {

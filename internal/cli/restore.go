@@ -48,7 +48,7 @@ func (c *call) allSnapshots(repo *restic.Repo) ([]restic.Snapshot, error) {
 }
 
 func (c *call) snapshots() error {
-	given, err := c.expandHome(c.args[0])
+	given, err := c.expandItem(c.args[0])
 	if err != nil {
 		return err
 	}
@@ -128,7 +128,7 @@ func (c *call) restore() error {
 	if err != nil {
 		return err
 	}
-	given, err := c.expandHome(c.args[1])
+	given, err := c.expandItem(c.args[1])
 	if err != nil {
 		return err
 	}

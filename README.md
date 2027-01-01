@@ -75,6 +75,21 @@ Without the access, everything that Rootcellar can read is still backed up. `sta
 
 To update, delete the old download first, or the new one gets another name, such as `Rootcellar 2.app`, and it is easy to install the old one again. Then download the new app and run `install` from it. It says which version it installs, and which one that replaces. There is one background job for each user, so to change to a setup in another data folder, run `uninstall` first. `uninstall` keeps the app, the setup and the backups. When you no longer need the app, move it to the Trash. If you used `--data-dir` for the setup, add it to all these commands.
 
+#### The Photos library
+
+If Photos on your Mac is set to "Optimize Mac Storage", most of your originals are only in iCloud, and a backup of your folders does not have them. To back them up too, set `enabled` under `photos` in the configuration, and add it if it is not there:
+
+```yaml
+photos:
+  enabled: true
+  portion: 10GB     # fetched before it is backed up and emptied again
+  keep_free: 20GB   # nothing is fetched when less is free
+```
+
+Then run `rootcellar stop` and `rootcellar start`. macOS asks if Rootcellar may read your photos. Choose full access. Nothing in Photos or iCloud is changed. The first time can take days, and other folders are backed up in between. `status` shows how far it is. To restore, use `photos` as the folder: `rootcellar restore latest photos/2024/05 --to ~/restored`.
+
+Photos keeps a copy of what is fetched, and we do not know yet when macOS removes it. So the disk may fill up to the limit in `keep_free`. Rootcellar then waits for more space and goes on by itself.
+
 ### Windows
 
 Rootcellar runs as a Windows service, so it makes backups from when the computer starts, also when nobody is logged in, and of files that other programs have open. Make the setup as the person whose files it is about, in an ordinary PowerShell window:

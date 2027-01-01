@@ -27,5 +27,9 @@
 	<!-- No window and no icon in the Dock. -->
 	<key>LSUIElement</key>
 	<true/>
+	<!-- What macOS shows when it asks the person if Rootcellar may read the Photos library.
+	     It asks on behalf of this app, also when rootcellar-photos does the reading. -->
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Rootcellar backs up your photos and videos. It changes nothing in Photos.</string>
 </dict>
 </plist>

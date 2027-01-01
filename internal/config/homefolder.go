@@ -54,6 +54,7 @@ func ForHomeFolder(b []byte, system string) ([]byte, error) {
 		connections = *f.Connections
 	}
 	awake := f.KeepAwake == nil || *f.KeepAwake
+	f.Photos = nil // each system has its own library
 	f.Folders, f.Exclude, f.CloudFiles, f.Threads, f.Connections, f.KeepAwake = []folder{home}, nil, false, nil, nil, nil
 
 	var out bytes.Buffer

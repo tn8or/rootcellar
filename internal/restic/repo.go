@@ -70,6 +70,9 @@ type BackupResult struct {
 	// Files that were locked are then in Unreadable.
 	NoSnapshot string
 	Shadowed   bool // whether it read from a shadow copy
+	// More tells that the backup is good, but ended early to let others in, and can go on.
+	// Only that of the Photos library does.
+	More bool
 }
 
 // Snapshot is a saved snapshot.
@@ -177,6 +180,11 @@ func (r *Repo) ID(ctx context.Context) (string, error) {
 // are restic patterns; one with a full path must use the path that Resolve
 // returns.
 func (r *Repo) Backup(ctx context.Context, folder string, excludes []string) (BackupResult, error) {
+	return r.BackupWith(ctx, folder, excludes)
+}
+
+// BackupWith is Backup with more options for restic.
+func (r *Repo) BackupWith(ctx context.Context, folder string, excludes []string, more ...string) (BackupResult, error) {
 	if err := r.needMachine(); err != nil {
 		return BackupResult{}, err
 	}
@@ -229,7 +237,7 @@ func (r *Repo) Backup(ctx context.Context, folder string, excludes []string) (Ba
 					res.NoSnapshot = reason
 				}
 			}
-		}, slices.Concat([]string{"backup", "--json", "--host=" + r.Machine}, options, args)...)
+		}, slices.Concat([]string{"backup", "--json", "--host=" + r.Machine}, options, more, args)...)
 	}
 	if r.Snapshot {
 		err = save("--use-fs-snapshot")
@@ -269,7 +277,7 @@ func (r *Repo) Backup(ctx context.Context, folder string, excludes []string) (Ba
 	// A listing without the folder or one above it may not be the whole truth.
 	if !slices.ContainsFunc(nodes, func(n Node) bool { return leadsTo(n.Path, stored) }) {
 		cause.Message += fmt.Sprintf("; the snapshot %s was kept, as it does not show the folder", res.SnapshotID)
-	} else if err := r.removeSnapshot(ctx, res.SnapshotID); err != nil {
+	} else if err := r.RemoveSnapshot(ctx, res.SnapshotID); err != nil {
 		cause.Message += fmt.Sprintf("; the empty snapshot %s could not be removed: %v", res.SnapshotID, err)
 	}
 	return BackupResult{Unreadable: res.Unreadable}, cause
@@ -385,8 +393,8 @@ func LocalPath(folder, item string) string {
 	return filepath.Join(folder, filepath.Join(elements[len(stored):]...))
 }
 
-// removeSnapshot removes one snapshot, given its full ID.
-func (r *Repo) removeSnapshot(ctx context.Context, id string) error {
+// RemoveSnapshot removes one snapshot, given its full ID.
+func (r *Repo) RemoveSnapshot(ctx context.Context, id string) error {
 	if len(id) != 64 {
 		return fmt.Errorf("%q is not a full snapshot ID", id)
 	}
@@ -457,6 +465,38 @@ func (r *Repo) snapshots(ctx context.Context, options ...string) ([]Snapshot, er
 // keepMonthly months before that. Only months with snapshots count, so a long
 // pause or a clock that was wrong once does not remove the whole history.
 func (r *Repo) Forget(ctx context.Context, keepAllDays, keepMonthly int) error {
+	return r.forget(ctx, keepAllDays, keepMonthly)
+}
+
+// ForgetExcept is Forget, but keeps every snapshot of one folder.
+func (r *Repo) ForgetExcept(ctx context.Context, folder string, keepAllDays, keepMonthly int) error {
+	all, err := r.Snapshots(ctx, "")
+	if err != nil {
+		return err
+	}
+	stored, err := Resolve(folder)
+	if err != nil {
+		stored = folder
+	}
+	var done [][]string
+	for _, s := range all {
+		kept := slices.ContainsFunc(s.Paths, func(p string) bool { return samePath(p, stored) })
+		if kept || slices.ContainsFunc(done, func(paths []string) bool { return slices.Equal(paths, s.Paths) }) {
+			continue
+		}
+		done = append(done, s.Paths)
+		var only []string
+		for _, p := range s.Paths {
+			only = append(only, "--path="+p)
+		}
+		if err := r.forget(ctx, keepAllDays, keepMonthly, only...); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (r *Repo) forget(ctx context.Context, keepAllDays, keepMonthly int, only ...string) error {
 	if err := r.needMachine(); err != nil {
 		return err
 	}
@@ -467,9 +507,9 @@ func (r *Repo) Forget(ctx context.Context, keepAllDays, keepMonthly int) error {
 	// restic also counts the months that keepAllDays touches. With February among
 	// them, 90 days can touch 5: three whole ones and a part of one at either end.
 	covered := (keepAllDays+29)/30 + 2
-	return r.runUnlocked(ctx, nil, "forget", "--json", "--host="+r.Machine, "--group-by=host,paths",
+	return r.runUnlocked(ctx, nil, append([]string{"forget", "--json", "--host=" + r.Machine, "--group-by=host,paths",
 		fmt.Sprintf("--keep-within=%dd", keepAllDays),
-		fmt.Sprintf("--keep-monthly=%d", keepMonthly+covered))
+		fmt.Sprintf("--keep-monthly=%d", keepMonthly+covered)}, only...)...)
 }
 
 // Prune frees the space that no snapshot uses.

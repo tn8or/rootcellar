@@ -7,6 +7,7 @@ import (
 	"context"
 	"os"
 	"os/signal"
+	"runtime"
 	"runtime/debug"
 	"syscall"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/tn8or/rootcellar/internal/bundle"
 	"github.com/tn8or/rootcellar/internal/cli"
 	"github.com/tn8or/rootcellar/internal/config"
+	"github.com/tn8or/rootcellar/internal/photos"
 	"github.com/tn8or/rootcellar/internal/secrets"
 	"github.com/tn8or/rootcellar/internal/service"
 	"github.com/tn8or/rootcellar/internal/sftplink"
@@ -47,10 +49,29 @@ func newProgram() cli.Program {
 			k.Failed = failed
 			return k.Set
 		},
+		Photos:   openPhotos(),
 		Service:  service.New(),
 		Hosted:   service.Hosted(),
 		ToolsDir: service.ToolsDir(),
 		Approved: service.Approval(),
+	}
+}
+
+// openPhotos returns cli.Program.Photos.
+func openPhotos() func(context.Context, string) (photos.Source, error) {
+	if runtime.GOOS != "darwin" {
+		return nil
+	}
+	return func(ctx context.Context, dir string) (photos.Source, error) {
+		program, err := os.Executable()
+		if err != nil {
+			return nil, err
+		}
+		helper, err := photos.Helper(program)
+		if err != nil {
+			return nil, err
+		}
+		return photos.OpenHelper(ctx, helper, dir)
 	}
 }
 

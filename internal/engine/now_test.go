@@ -122,6 +122,18 @@ func TestBackUpSoon(t *testing.T) {
 	b.wantCalls(3*time.Second, "backup /b")
 }
 
+// A backup that lets others in goes on at the next Tick, until it is done.
+func TestMore(t *testing.T) {
+	b := newBench(t, every4h("/a")).succeeded("/a").maintained()
+	b.BackUpSoon("/a")
+	b.repo.more = true
+	b.wantCalls(time.Minute, "backup /a")
+	b.wantCalls(2*time.Minute, "backup /a")
+	b.repo.more = false
+	b.wantCalls(3*time.Minute, "backup /a")
+	b.wantCalls(4 * time.Minute)
+}
+
 // The last good backup may be newer than the interval, but the person wanted a new
 // one, so the usual waits after a failure count, and not the interval.
 func TestFailedBackUpSoonIsTriedAgain(t *testing.T) {

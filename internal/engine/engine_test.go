@@ -41,6 +41,7 @@ type fakeRepo struct {
 	unreadable []restic.FileError
 	noSnapshot string
 	shadowed   bool
+	more       bool
 	during     func(call string) // called while the call runs
 	excludes   []string
 	reindexed  int // not in calls, as it is a part of the next backup
@@ -63,7 +64,7 @@ func (f *fakeRepo) Backup(_ context.Context, folder string, excludes []string) (
 	if err := f.call("backup " + folder); err != nil {
 		return restic.BackupResult{}, err
 	}
-	return restic.BackupResult{SnapshotID: "1", Unreadable: f.unreadable, NoSnapshot: f.noSnapshot, Shadowed: f.shadowed}, nil
+	return restic.BackupResult{SnapshotID: "1", Unreadable: f.unreadable, NoSnapshot: f.noSnapshot, Shadowed: f.shadowed, More: f.more}, nil
 }
 
 func (f *fakeRepo) Reindex(context.Context) error {

@@ -41,6 +41,8 @@ type session struct {
 	version string   // the fingerprint of cfg as it is in the file
 	bin     string   // restic, after prepare
 	sftp    []string // restic's options to connect, after prepare
+
+	photosTurn time.Duration // photos.Library.Turn
 }
 
 // lock makes this copy of the program the only one that changes anything.
@@ -108,6 +110,9 @@ func (c *call) saveHome() error {
 func (c *call) newSession(cfg *config.Config, home string) (*session, error) {
 	version := cfg.Fingerprint()
 	if err := leaveOut(cfg, string(c.dir)); err != nil {
+		return nil, err
+	}
+	if err := c.addPhotos(cfg); err != nil {
 		return nil, err
 	}
 	logs := ""
@@ -331,7 +336,7 @@ func (s *session) engine(repo *restic.Repo) *engine.Engine {
 	}
 	e := &engine.Engine{
 		KeepAwake: keepAwake,
-		Cfg:       s.cfg, State: s.state, StatePath: s.dir.State(), Repo: repo,
+		Cfg:       s.cfg, State: s.state, StatePath: s.dir.State(), Repo: s.withPhotos(repo),
 		Now: time.Now, Report: alerter.Report,
 		AfterTick: func(ctx context.Context) {
 			if ctx.Err() != nil {
