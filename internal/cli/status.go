@@ -114,10 +114,14 @@ func (c *call) status() error {
 		st := s.state.Folders[f.Path]
 		c.say("\n%s\n%s", c.folderName(f.Path), lastBackupText(st, now))
 		c.sayOwnFiles(f.Path)
-		runs := (running || held && holder.Command == "backup") && unfinished(st)
+		started := (running || held && holder.Command == "backup") && unfinished(st)
+		runs := started && f.Path == s.newestUnfinished()
 		working := true // restic, and not only what comes before it
 		if c.isPhotos(f.Path) {
 			working = c.sayPhotos(runs, now)
+		}
+		if started && !runs {
+			c.say("  Was stopped before it had ended, and goes on by itself. One folder is backed up at a time")
 		}
 		if runs {
 			anyRuns = true
@@ -205,6 +209,18 @@ func lastBackupText(st state.FolderState, now time.Time) string {
 }
 
 func lower(s string) string { return strings.ToLower(s[:1]) + s[1:] }
+
+// newestUnfinished returns the folder whose backup runs, if one does. Only one runs at a
+// time, so the others that have not ended were stopped, and wait for their turn.
+func (s *session) newestUnfinished() (path string) {
+	var began time.Time
+	for _, f := range s.cfg.Folders {
+		if st := s.state.Folders[f.Path]; unfinished(st) && st.LastAttempt.After(began) {
+			path, began = f.Path, st.LastAttempt
+		}
+	}
+	return path
+}
 
 // unfinished tells whether the newest backup of a folder has neither succeeded nor
 // failed.

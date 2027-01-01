@@ -114,3 +114,26 @@ func TestPhotosProgress(t *testing.T) {
 		}
 	}
 }
+
+// After a restart, a backup that was stopped is not one that runs.
+func TestOnlyOneRuns(t *testing.T) {
+	m := newMachine(t)
+	other := t.TempDir()
+	config, err := os.ReadFile(m.dir.Config())
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.configure(strings.Replace(string(config), "folders: [", "folders: [{path: '"+other+"'}, ", 1))
+	now := time.Now()
+	st := &state.State{MachineID: "m", RecoveryConfirmed: true, Folders: map[string]state.FolderState{
+		m.folder: {LastAttempt: now.Add(-10 * time.Minute)}, other: {LastAttempt: now.Add(-time.Minute)}}}
+	if err := st.Save(m.dir.State()); err != nil {
+		t.Fatal(err)
+	}
+	m.job.takeLock("run", true)
+	defer m.job.release()
+	m.want(0, "status", nil, other+"\n  Last backup: never\n  A backup is running", m.folder+"\n  Last backup: never\n  Was stopped before")
+	if n := strings.Count(m.out.String(), "A backup is running"); n != 1 {
+		t.Errorf("%d run", n)
+	}
+}
