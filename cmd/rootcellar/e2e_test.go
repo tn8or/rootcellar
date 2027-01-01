@@ -28,6 +28,7 @@ import (
 	"github.com/tn8or/rootcellar/internal/cli"
 	"github.com/tn8or/rootcellar/internal/config"
 	"github.com/tn8or/rootcellar/internal/datadir"
+	"github.com/tn8or/rootcellar/internal/photos"
 	"github.com/tn8or/rootcellar/internal/restic"
 	"github.com/tn8or/rootcellar/internal/secrets"
 	"github.com/tn8or/rootcellar/internal/service"
@@ -146,6 +147,7 @@ type world struct {
 	secrets files
 	mail    alert.Mailer
 	restic  func(context.Context, string) (string, error)
+	photos  func(context.Context, string) (photos.Source, error) // nil where there is no Photos library
 
 	code    string   // the newest recovery code that was shown
 	answers []string // given before those that follow from the question
@@ -259,7 +261,7 @@ func (t *terminal) Read(b []byte) (int, error) {
 func (w *world) run(ctx context.Context, args ...string) (code int, output string) {
 	screen := &terminal{w: w}
 	p := cli.Program{In: screen, Out: screen, Err: screen, Version: "test",
-		Secrets: func(string, bool) secrets.Store { return w.secrets }, Restic: w.restic,
+		Secrets: func(string, bool) secrets.Store { return w.secrets }, Restic: w.restic, Photos: w.photos,
 		Mail:    func(config.Alert, func() (string, error)) alert.Mailer { return w.mail },
 		Service: service.None{}}
 	code = p.Main(ctx, append([]string{"--data-dir", string(w.data)}, args...))

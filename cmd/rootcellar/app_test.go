@@ -32,7 +32,7 @@ func (w notPrinted) Write(b []byte) (int, error) {
 // app returns what the window uses, for this computer.
 func (w *world) app() *cli.App {
 	return cli.NewApp(cli.Program{In: strings.NewReader(""), Out: notPrinted{w.t}, Err: notPrinted{w.t}, Version: "test",
-		Secrets: func(string, bool) secrets.Store { return w.secrets }, Restic: w.restic,
+		Secrets: func(string, bool) secrets.Store { return w.secrets }, Restic: w.restic, Photos: w.photos,
 		Mail:    func(config.Alert, func() (string, error)) alert.Mailer { return w.mail },
 		Service: service.None{}}, string(w.data))
 }
