@@ -73,10 +73,11 @@ const (
 	quitText = "This closes the window and the icon. It does not stop backups that run in the background."
 	waitText = "Rootcellar is finishing something first, so that your backups go on. It quits by itself when that is done, or after a minute."
 
-	quitSoon  = 4 * time.Second // Windows ends a program that takes 5 when the person logs out
+	// Windows ends a program that takes 5 seconds when the person logs out. What is not used to
+	// wait is for a restore to end, so that restic removes its lock.
+	quitTotal = 4 * time.Second
+	quitSoon  = 3 * time.Second
 	quitLimit = time.Minute
-	// stopSoon is for a restore to end before that, so that restic removes its lock.
-	stopSoon = 3 * time.Second
 )
 
 // quit ends the app. If something is lost by that, it asks first.

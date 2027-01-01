@@ -47,9 +47,9 @@ func (s *shell) choosePlace() (string, error) {
 	return s.choose(s.app.Dialog.OpenFile().SetTitle("Choose where to put the files").CanChooseFiles(false).CanChooseDirectories(true).CanCreateDirectories(true).ResolvesAliases(true))
 }
 
-// restoreEnded tells a person who does not see the window how it went.
+// restoreEnded tells a person who may not see the window how it went. It can be behind others.
 func (s *shell) restoreEnded(text string) {
-	if !s.window.IsVisible() || s.window.IsMinimised() {
+	if !s.window.IsVisible() || s.window.IsMinimised() || !s.window.IsFocused() {
 		s.notes.send(text)
 	}
 }

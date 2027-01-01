@@ -51,6 +51,17 @@ func (g *Gate) May() bool {
 	return false
 }
 
+// End is May, and then stops what the end of the app cuts off. That is not stopped if the app
+// goes on. Both take no longer than total, if Soon is less.
+func (g *Gate) End(total time.Duration, stop func(limit time.Duration)) bool {
+	began := time.Now()
+	if !g.May() {
+		return false
+	}
+	stop(total - time.Since(began))
+	return true
+}
+
 // Held tells whether the person is asked first. It is for before something is stopped for the
 // end, which May is after.
 func (g *Gate) Held() bool {
@@ -71,7 +82,7 @@ func (g *Gate) Agree() {
 func Question(restoring, unsaved bool) string {
 	text := ""
 	if restoring {
-		text += "Your files are still being restored. If you quit now, that stops before all of them are there. "
+		text += "Your files are still being restored. If you quit now, that stops, and the files that are there then cannot be trusted. "
 	}
 	if unsaved {
 		text += "Your changes to what is backed up are not saved. If you quit now, they are lost. "

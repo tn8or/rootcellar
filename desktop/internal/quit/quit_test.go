@@ -68,6 +68,33 @@ func TestGate(t *testing.T) {
 	}
 }
 
+// What is stopped for the end is not stopped when the app goes on, and there is a limit for
+// both, as Windows gives a program little time.
+func TestGateEnd(t *testing.T) {
+	const soon, total = 3 * time.Second, 4 * time.Second
+	for name, test := range map[string]struct {
+		work time.Duration
+		want time.Duration // for the stop; -1 if it is not called
+	}{"free": {0, total}, "busy for a moment": {time.Second, 3 * time.Second}, "busy": {time.Hour, -1}} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				var work sync.Mutex
+				if test.work > 0 {
+					work.Lock()
+					time.AfterFunc(test.work, work.Unlock)
+				}
+				g := &Gate{Work: &work, Soon: soon, Limit: time.Minute, Tell: func() {}, Quit: func() {}}
+				got := time.Duration(-1)
+				ends := g.End(total, func(limit time.Duration) { got = limit })
+				if late := test.want - got; ends != (test.want >= 0) || late < 0 || late > 100*time.Millisecond {
+					t.Errorf("%v, and %v to stop, want %v", ends, got, test.want)
+				}
+				time.Sleep(2 * time.Hour)
+			})
+		})
+	}
+}
+
 func TestGateOpen(t *testing.T) {
 	var work sync.Mutex
 	g := &Gate{Work: &work, Soon: time.Hour, Limit: time.Hour}
@@ -102,6 +129,9 @@ func TestGateHold(t *testing.T) {
 }
 
 func TestQuestion(t *testing.T) {
+	if !strings.Contains(Question(true, false), "cannot be trusted") {
+		t.Error("it does not warn about the files that are left")
+	}
 	both := Question(true, true)
 	if Question(false, false) != "" {
 		t.Error("nothing to ask")

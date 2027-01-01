@@ -143,6 +143,11 @@ func TestPages(t *testing.T) {
 	if opened != "/disk/new" {
 		t.Errorf("opened %q", opened)
 	}
+	// Before more files are chosen, the outcome is forgotten, and not what was listed.
+	e.wantDid(t)
+	ask(t, p, "forgetOutcome", `{}`, `"result":null`)
+	ask(t, p, "restoring", `{}`, `"state":"none"`)
+	e.wantDid(t)
 	// The same place is not used twice.
 	ask(t, p, "restore", `{"snapshot":"s","path":"/docs/a"}`, `"code":"no-place"`)
 	ask(t, p, "leaveRestore", `{}`, `"result":null`)
@@ -162,7 +167,7 @@ func TestNoDialogAndNoFileManager(t *testing.T) {
 }
 
 func TestRestoreGoesOnAndIsCancelled(t *testing.T) {
-	e := &fake{wait: make(chan struct{}), failed: cli.Restored{Folder: "/new", Failed: []string{"a"}}}
+	e := &fake{wait: make(chan struct{}), failed: cli.Restored{Folder: "/new", Failed: []cli.FailedItem{{Name: "a"}}}}
 	news := make(chan string, 1)
 	p := &Pages{Engine: e, Ended: func(text string) { news <- text }}
 	ask(t, p, "restorePlace", `{"snapshot":"s","choose":false}`)
@@ -178,7 +183,7 @@ func TestRestoreGoesOnAndIsCancelled(t *testing.T) {
 	ask(t, p, "restoring", `{}`, `"state":"running"`)
 	ask(t, p, "cancelRestore", `{}`, `"result":null`)
 	until(t, "done", p.hasEnded)
-	ask(t, p, "restoring", `{}`, `"state":"ended"`, `"code":"cancelled"`, `"failed":["a"]`, `"folder":"/new"`)
+	ask(t, p, "restoring", `{}`, `"state":"ended"`, `"code":"cancelled"`, `"failed":[{"name":"a","folder":false}]`, `"folder":"/new"`)
 	select {
 	case text := <-news:
 		t.Errorf("a person who cancels is told %q", text)

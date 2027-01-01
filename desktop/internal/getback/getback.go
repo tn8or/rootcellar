@@ -68,6 +68,7 @@ func (p *Pages) Funcs() map[string]bridge.Func {
 		"restoring":     bridge.Call(p.restoring),
 		"cancelRestore": bridge.Call(p.cancelRestore),
 		"openRestored":  bridge.Call(p.openRestored),
+		"forgetOutcome": bridge.Call(p.forgetOutcome),
 		"leaveRestore":  bridge.Call(p.leave),
 	}
 }
@@ -203,7 +204,7 @@ func (p *Pages) restore(_ context.Context, args struct{ Snapshot, Path string })
 			errors.As(first.Shown(err), &o.Problem)
 		}
 		if o.Failed == nil {
-			o.Failed = []string{}
+			o.Failed = []cli.FailedItem{}
 		}
 		p.mu.Lock()
 		p.running, p.outcome = nil, o
@@ -292,6 +293,15 @@ func (p *Pages) openRestored(context.Context, struct{}) (any, error) {
 	if err := p.Open(folder); err != nil {
 		return nil, &bridge.Error{Code: "other", Text: "The folder did not open.", Do: "Your files are here: " + folder}
 	}
+	return nil, nil
+}
+
+// forgetOutcome is for when the person has seen how the last restore went, and goes on to
+// more files.
+func (p *Pages) forgetOutcome(context.Context, struct{}) (any, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.outcome = nil
 	return nil, nil
 }
 

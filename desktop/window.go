@@ -92,7 +92,7 @@ func newShell(test *selfTest, hidden bool) *shell {
 	s.gate = quit.Gate{Work: &s.acting, Soon: quitSoon, Limit: quitLimit, Tell: func() { s.tell("Quit Rootcellar", waitText, func() {}) }, Quit: func() { s.app.Quit() }}
 	if runtime.GOOS == "darwin" { // where the Dock and a logout ask too, and wait for an answer
 		s.gate.Hold = func() bool {
-			if !s.folders.Unsaved() {
+			if quit.Question(s.getback.Busy(), s.folders.Unsaved()) == "" {
 				return false
 			}
 			go s.quit()
@@ -115,8 +115,7 @@ func newShell(test *selfTest, hidden bool) *shell {
 				return false
 			}
 			s.flow.Cancel() // what can be stopped without harm does not keep it
-			s.getback.Stop(stopSoon)
-			return s.gate.May()
+			return s.gate.End(quitTotal, s.getback.Stop)
 		},
 		Mac: application.MacOptions{ActivationPolicy: application.ActivationPolicyAccessory},
 		Windows: application.WindowsOptions{
