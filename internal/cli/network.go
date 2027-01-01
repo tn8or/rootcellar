@@ -78,12 +78,35 @@ func (s *session) checkPlaces(places []string, user string) error {
 		if !found {
 			continue
 		}
-		if better == "" {
-			return fmt.Errorf(`the background job cannot open %s, as that drive is not there or only you see it. If it is a disk, connect it. If it is on the network, write its full name, as in \\server\share\folder, instead in %s. Run this again after that. Nothing was changed`, path, s.dir.Config())
-		}
-		return fmt.Errorf("the background job cannot open %s, as only you see that drive. Write %s instead in %s, and run this again. Nothing was changed", path, better, s.dir.Config())
+		return &driveError{path, better, s.dir.Config()}
 	}
 	return nil
+}
+
+// driveError means that a folder or target is on a drive letter that only the person sees.
+// better is its full name, or "" if that is not known.
+type driveError struct{ path, better, config string }
+
+func (e *driveError) Error() string {
+	if e.better == "" {
+		return fmt.Sprintf(`%s. If it is a disk, connect it. If it is on the network, write its full name, as in \\server\share\folder, instead in %s. Run this again after that. Nothing was changed`, e.what(), e.config)
+	}
+	return fmt.Sprintf("%s. Write %s instead in %s, and run this again. Nothing was changed", e.what(), e.better, e.config)
+}
+
+func (e *driveError) what() string {
+	if e.better == "" {
+		return "the background job cannot open " + e.path + ", as that drive is not there or only you see it"
+	}
+	return "the background job cannot open " + e.path + ", as only you see that drive"
+}
+
+// inWindow returns what to do in the window, where there is nothing to run again.
+func (e *driveError) inWindow() string {
+	if e.better == "" {
+		return "If it is a disk, connect it. If it is on the network, press Add a folder again, and choose it under Network."
+	}
+	return "Press Add a folder again, and choose it under Network: " + e.better
 }
 
 // checkSafety refuses a target where the background job could be made to do harm.

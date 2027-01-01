@@ -4,6 +4,7 @@ package cli
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -168,8 +169,8 @@ func TestSaveFoldersRefuses(t *testing.T) {
 		"none left":          {nil, func(m *machine, other string) config.Change { return config.Change{Remove: []string{m.folder, other}} }, "refused", []string{"t least one folder is needed"}},
 		"a rule for all": {nil, func(m *machine, _ string) config.Change {
 			return config.Change{Exclude: config.Rules{Add: []string{"docs"}}}
-		}, "refused", []string{`"docs"`, "leaves out all of"}},
-		"a folder left out": {nil, func(m *machine, _ string) config.Change { return add(filepath.Join(root(m), "node_modules")) }, "refused", []string{`"node_modules"`, "leaves out all of"}},
+		}, "refused", []string{`"docs"`, "would leave out all of"}},
+		"a folder left out": {nil, func(m *machine, _ string) config.Change { return add(filepath.Join(root(m), "node_modules")) }, "refused", []string{`"node_modules"`, "would leave out all of"}},
 		"only you see it": {func(m *machine) {
 			m.program.unshared = func(path, _ string) (string, bool) { return `\\server\x`, strings.HasSuffix(path, "far") }
 		}, func(m *machine, _ string) config.Change { return add(filepath.Join(root(m), "far")) }, "refused", []string{"as only you see that drive", `\\server\x`}},
@@ -238,11 +239,20 @@ func TestUseSettings(t *testing.T) {
 		texts  []string
 		asked  bool // for the backup that was stopped
 	}{
-		"runs":          {job: on, holder: hosted, did: []string{"stop while run has the lock", "start"}, want: "used"},
-		"runs, same":    {job: on, holder: hosted, same: true, want: "used"},
-		"stopped":       {job: service.Status{Installed: true}, want: "waits"},
-		"not installed": {want: "waits"},
-		"in a window":   {holder: "run", want: "window"},
+		"runs":                  {job: on, holder: hosted, did: []string{"stop while run has the lock", "start"}, want: "used"},
+		"runs, same":            {job: on, holder: hosted, same: true, want: "used"},
+		"stopped":               {job: service.Status{Installed: true}, want: "waits"},
+		"starts soon":           {job: service.Status{Installed: true, Soon: true}, want: "waits"},
+		"not installed":         {want: "not-installed"},
+		"another setup":         {job: service.Status{Installed: true, Running: true, DataDir: "/other"}, want: "not-installed"},
+		"runs, but was removed": {holder: hosted, want: "not-installed"},
+		"in a window":           {holder: "run", want: "window"},
+		"stopped with an error": {job: on, holder: hosted, change: func(m *machine) {
+			m.job.fails, m.job.stopsAnyway = map[string]error{"stop": errors.New("no stop")}, true
+		}, did: []string{"stop while run has the lock", "start"}, want: "used"},
+		"stopped with an error, cannot start": {job: on, holder: hosted, change: func(m *machine) {
+			m.job.fails, m.job.stopsAnyway = map[string]error{"stop": errors.New("no stop"), "start": errors.New("no start")}, true
+		}, did: []string{"stop while run has the lock", "start"}, code: "not-started", texts: []string{"no start", "No backups are made"}},
 		"cannot stop": {job: on, holder: hosted, change: func(m *machine) { m.job.fails = map[string]error{"stop": errors.New("no stop")} },
 			did: []string{"stop while run has the lock"}, code: "not-used", texts: []string{"are saved", "no stop"}},
 		"cannot start": {job: on, holder: hosted, change: func(m *machine) { m.job.fails = map[string]error{"start": errors.New("no start")} },
@@ -292,21 +302,26 @@ func TestNewFolder(t *testing.T) {
 	if err := errors.Join(os.Mkdir(inner, 0o700), os.Remove(m.dir.HomeFile()), m.dir.SetHome(home), os.MkdirAll(filepath.Join(home, "My files"), 0o700)); err != nil {
 		t.Fatal(err)
 	}
-	there := []string{m.folder, other, "~/My files"}
-	for path, want := range map[string]struct{ written, note, code string }{
+	gone := filepath.Join(root, "gone")
+	draft := Draft{Folders: []DraftFolder{{Path: m.folder}, {Path: other, Rules: []string{"classic", filepath.Join(other, "pop")}}, {Path: "~/My files"}, {Path: gone, Removed: true}}, Rules: []string{"junk"}}
+	for path, want := range map[string]struct{ written, note, code, again string }{
 		filepath.Join(home, "x y"):        {written: "~/x y"},
 		home:                              {written: "~", note: `"~/My files" is in it`},
-		inner:                             {written: inner, note: `It is in "` + other + `", which is backed up already`},
+		inner:                             {written: inner, again: ""},
 		other:                             {code: "there"},
 		filepath.Join(home, "My files"):   {code: "there"},
 		filepath.Join(string(m.dir), "x"): {code: "refused"},
 		root:                              {code: "refused"},
 		filepath.Join(root, "backup"):     {code: "refused"},
+		filepath.Join(other, "classic"):   {written: filepath.Join(other, "classic"), again: ""},
+		filepath.Join(other, "pop", "x"):  {written: filepath.Join(other, "pop", "x")},
+		filepath.Join(root, "junk"):       {code: "refused"}, // by a rule for all
+		gone:                              {written: gone, again: gone},
 	} {
 		if err := os.MkdirAll(path, 0o700); err != nil {
 			t.Fatal(err)
 		}
-		got, err := a.NewFolder(t.Context(), path, there)
+		got, err := a.NewFolder(t.Context(), path, draft)
 		if want.code != "" {
 			wantError(t, err, want.code)
 			if strings.Contains(err.Error(), "folders[") {
@@ -314,19 +329,168 @@ func TestNewFolder(t *testing.T) {
 			}
 			continue
 		}
-		if err != nil || got.Path != want.written || got.Full != path || !strings.Contains(strings.Join(got.Notes, " "), want.note) || (want.note == "") != (len(got.Notes) == 0) {
+		if err != nil || got.Path != want.written || got.Again != want.again || got.Full != path || !strings.Contains(strings.Join(got.Notes, " "), want.note) || (want.note == "") != (len(got.Notes) == 0) {
 			t.Errorf("%s: %+v, %v", path, got, err)
 		}
 	}
 	was := isShare
 	t.Cleanup(func() { isShare = was })
 	isShare = func(path string) bool { return path == inner }
-	if got, err := a.NewFolder(t.Context(), inner, nil); err != nil || len(got.Notes) != 1 || !strings.Contains(got.Notes[0], "as this computer, and not as you") {
+	if got, err := a.NewFolder(t.Context(), inner, Draft{}); err != nil || len(got.Notes) != 1 || !strings.Contains(got.Notes[0], "as this computer, and not as you") {
 		t.Errorf("a share: %+v, %v", got, err)
 	}
 	m.program.unshared = func(path, _ string) (string, bool) { return "", path == inner }
-	_, err := m.app().NewFolder(t.Context(), inner, nil)
-	wantError(t, err, "refused", "he background job cannot open", "If it is a disk, connect it")
+	_, err := m.app().NewFolder(t.Context(), inner, Draft{})
+	wantError(t, err, "refused", "The background job cannot open "+inner, "only you see it. Nothing was saved.", "If it is a disk, connect it", "press Add a folder again", "under Network")
+	m.program.unshared = func(path, _ string) (string, bool) { return `\\server\music`, path == inner }
+	_, err = m.app().NewFolder(t.Context(), inner, Draft{})
+	wantError(t, err, "refused", "as only you see that drive", "Press Add a folder again", `\\server\music`)
+	if text := fmt.Sprintf("%+v", *err.(*AppError)); strings.Contains(text, "run this again") || strings.Contains(text, "config.yaml") {
+		t.Error(text)
+	}
+}
+
+// What is left out of the folder around it is in no new backup.
+func TestWithin(t *testing.T) {
+	m := newMachine(t)
+	root, err := filepath.EvalSymlinks(filepath.Dir(m.withFolders()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := filepath.Join(root, "music")
+	linked := filepath.Join(root, "linked")
+	jazz, deep := filepath.Join(other, "jazz"), filepath.Join(other, "node_modules", "x")
+	if err := errors.Join(os.MkdirAll(jazz, 0o700), os.MkdirAll(deep, 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	link := os.Symlink(other, linked)
+	removed := func(path string) DraftFolder { return DraftFolder{Path: path, Removed: true} }
+	for name, tc := range map[string]struct {
+		folders []DraftFolder
+		rules   []string
+		want    Within
+	}{
+		"alone":                    {[]DraftFolder{{Path: m.folder}, removed(other)}, nil, Within{}},
+		"on the list itself":       {[]DraftFolder{{Path: other, Rules: []string{"jazz"}}, {Path: jazz}}, nil, Within{In: other, LeftOut: true}},
+		"within":                   {[]DraftFolder{{Path: other, Rules: []string{"*.iso"}}, removed(jazz)}, []string{"x"}, Within{In: other}},
+		"left out there":           {[]DraftFolder{{Path: other, Rules: []string{jazz}}, removed(jazz)}, nil, Within{In: other, LeftOut: true}},
+		"left out everywhere":      {[]DraftFolder{{Path: other}, removed(deep)}, []string{"node_modules"}, Within{In: other, LeftOut: true}},
+		"both removed":             {[]DraftFolder{removed(other), removed(jazz)}, nil, Within{}},
+		"in two, one has it":       {[]DraftFolder{{Path: other, Rules: []string{jazz}}, {Path: root}, removed(jazz)}, nil, Within{In: root}},
+		"only the inner stays":     {[]DraftFolder{{Path: jazz}, removed(other)}, nil, Within{}},
+		"through a link":           {[]DraftFolder{{Path: linked}, removed(jazz)}, nil, Within{In: linked}},
+		"through a link, left out": {[]DraftFolder{{Path: linked, Rules: []string{jazz}}, removed(jazz)}, nil, Within{In: linked, LeftOut: true}},
+		"a rule that does nothing": {[]DraftFolder{{Path: linked, Rules: []string{filepath.Join(linked, "jazz")}}, removed(jazz)}, nil, Within{In: linked}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if link != nil && strings.Contains(tc.want.In, "linked") {
+				t.Skip(link)
+			}
+			got, err := m.app().Within(t.Context(), Draft{tc.folders, tc.rules})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if slices.ContainsFunc(got, func(w Within) bool { return w.Path != tc.folders[len(tc.folders)-1].Path && w.In == w.Path }) {
+				t.Errorf("in itself: %+v", got)
+			}
+			tc.want.Path = tc.folders[len(tc.folders)-1].Path
+			if len(got) != len(tc.folders) || got[len(got)-1] != tc.want {
+				t.Errorf("%+v, want %+v", got, tc.want)
+			}
+		})
+	}
+}
+
+// restic reads a folder that is a link where it leads to, so a rule with a full path must say
+// that place.
+func TestRulesThroughLinks(t *testing.T) {
+	m := newMachine(t)
+	root, err := filepath.EvalSymlinks(filepath.Dir(m.folder))
+	if err != nil {
+		t.Fatal(err)
+	}
+	home := filepath.Join(root, "anna")
+	disk := filepath.Join(root, "disk [1]")
+	real := filepath.Join(disk, "files")
+	linked := filepath.Join(home, "Documents") // a link itself
+	above := filepath.Join(root, "l")          // a link above the folder
+	if err := errors.Join(os.MkdirAll(filepath.Join(real, "secret"), 0o700), os.Mkdir(home, 0o700), os.Remove(m.dir.HomeFile()), m.dir.SetHome(home)); err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(os.Symlink(real, linked), os.Symlink(disk, above), os.Symlink(root, filepath.Join(real, "way out"))); err != nil {
+		t.Skip(err)
+	}
+	a := m.app()
+	through := filepath.Join(above, "files")
+	written := filepath.Join(root, "disk [[]1]", "files")
+	for name, tc := range map[string]struct {
+		typed   bool
+		path    string
+		folders []string
+		want    []string
+	}{
+		"by the link":               {false, filepath.Join(linked, "secret"), []string{"~/Documents"}, []string{filepath.Join(written, "secret")}},
+		"by the real path":          {false, filepath.Join(real, "secret"), []string{"~/Documents"}, []string{filepath.Join(written, "secret")}},
+		"a link above":              {false, filepath.Join(real, "secret"), []string{through}, []string{filepath.Join(through, "secret")}},
+		"a link that is left out":   {false, filepath.Join(linked, "way out"), []string{"~/Documents"}, []string{filepath.Join(written, "way out")}},
+		"in two folders":            {false, filepath.Join(linked, "secret"), []string{"~/Documents", through}, []string{filepath.Join(written, "secret"), filepath.Join(through, "secret")}},
+		"typed, by the link":        {true, "~/Documents/secret", []string{"~/Documents"}, []string{filepath.Join(written, "secret")}},
+		"typed, with a pattern":     {true, "~/Documents/sec*/x?", []string{"~/Documents"}, []string{filepath.Join(written, "sec*", "x?")}},
+		"typed, not there":          {true, "~/Documents/a/b", []string{"~/Documents"}, []string{filepath.Join(written, "a", "b")}},
+		"typed, as restic reads it": {true, filepath.Join(written, "secret"), []string{"~/Documents"}, []string{filepath.Join(written, "secret")}},
+		"typed, not about a folder": {true, filepath.Join(root, "other", "x"), []string{"~/Documents"}, []string{filepath.Join(root, "other", "x")}},
+		"typed, home and a link":    {true, "~/x/y", []string{"~", "~/Documents"}, []string{"~/x/y"}},
+		"typed, a name":             {true, "secret", []string{"~/Documents"}, []string{"secret"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ask := a.RuleForPath
+			if tc.typed {
+				ask = a.NewRule
+			}
+			rules, err := ask(t.Context(), tc.path, tc.folders)
+			var got []string
+			for _, r := range rules {
+				got = append(got, r.Rule)
+			}
+			if err != nil || !slices.Equal(got, tc.want) {
+				t.Errorf("%q, %v, want %q", got, err, tc.want)
+			}
+		})
+	}
+	_, err = a.RuleForPath(t.Context(), linked, []string{"~/Documents"})
+	wantError(t, err, "bad-rule", "would leave out all of")
+	_, err = a.RuleForPath(t.Context(), disk, []string{"~/Documents"})
+	wantError(t, err, "bad-rule", "would leave out all of")
+}
+
+func TestRunningBackup(t *testing.T) {
+	m := newMachine(t)
+	now := time.Now()
+	running := func() string {
+		t.Helper()
+		id, err := m.app().RunningBackup(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	m.save(nil)
+	if id := running(); id != "" {
+		t.Error(id)
+	}
+	m.job.status = service.Status{Installed: true, Running: true}
+	m.job.takeLock("run"+datadir.Hosted, false)
+	m.setFolder(state.FolderState{LastAttempt: now.Add(time.Minute), NoSuccessSince: now})
+	first := running()
+	m.setFolder(state.FolderState{LastAttempt: now.Add(2 * time.Minute), NoSuccessSince: now})
+	if second := running(); first == "" || second == "" || first == second {
+		t.Errorf("%q, %q", first, second)
+	}
+	at := now.Add(3 * time.Minute)
+	m.setFolder(state.FolderState{LastAttempt: at, LastSuccess: at, NoSuccessSince: at})
+	if id := running(); id != "" {
+		t.Error(id)
+	}
 }
 
 func TestNewRule(t *testing.T) {
@@ -338,24 +502,24 @@ func TestNewRule(t *testing.T) {
 	}
 	folders := []string{m.folder, "~"}
 	for rule, want := range map[string]string{" *.iso ": "*.iso", "~/Downloads": "~/Downloads"} {
-		if got, err := a.NewRule(t.Context(), rule, folders); err != nil || got.Rule != want {
+		if got, err := a.NewRule(t.Context(), rule, folders); err != nil || len(got) != 1 || got[0].Rule != want {
 			t.Errorf("%q: %+v, %v", rule, got, err)
 		}
 	}
-	for rule, text := range map[string]string{"  ": "No rule", "[a": "not a valid pattern", "!a": "must not start", "docs": "leaves out all of", filepath.Dir(home): "leaves out all of"} {
+	for rule, text := range map[string]string{"  ": "Nothing was typed", "[a": "not a valid pattern", "!a": "must not start", "docs": "would leave out all of", filepath.Dir(home): "would leave out all of"} {
 		_, err := a.NewRule(t.Context(), rule, folders)
 		wantError(t, err, "bad-rule", text)
 	}
 
 	odd := filepath.Join(m.folder, "a [1]")
-	if got, err := a.RuleForPath(t.Context(), odd, folders); err != nil || got.Rule != filepath.Join(m.folder, "a [[]1]") {
+	if got, err := a.RuleForPath(t.Context(), odd, folders); err != nil || len(got) != 1 || got[0].Rule != filepath.Join(m.folder, "a [[]1]") {
 		t.Errorf("%+v, %v", got, err)
 	}
-	if got, err := a.RuleForPath(t.Context(), filepath.Join(home, "x"), folders); err != nil || got.Rule != "~/x" {
+	if got, err := a.RuleForPath(t.Context(), filepath.Join(home, "x"), folders); err != nil || len(got) != 1 || got[0].Rule != "~/x" {
 		t.Errorf("%+v, %v", got, err)
 	}
 	_, err := a.RuleForPath(t.Context(), filepath.Join(filepath.Dir(m.folder), "music"), folders[:1])
 	wantError(t, err, "outside", "music")
 	_, err = a.RuleForPath(t.Context(), m.folder, folders[:1])
-	wantError(t, err, "bad-rule", "leaves out all of")
+	wantError(t, err, "bad-rule", "would leave out all of")
 }

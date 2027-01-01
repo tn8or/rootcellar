@@ -59,8 +59,10 @@ type fakeManager struct {
 	fails   map[string]error // by the name of the method, in lower case
 	did     []string
 	queries int
-	job     service.Job
-	running *datadir.Lock
+	// stopsAnyway is for a Stop that fails after the job has ended.
+	stopsAnyway bool
+	job         service.Job
+	running     *datadir.Lock
 }
 
 func (m *fakeManager) note(what string) error {
@@ -128,12 +130,12 @@ func (m *fakeManager) Start(ctx context.Context) error {
 }
 
 func (m *fakeManager) Stop(context.Context) error {
-	if err := m.note("stop"); err != nil {
-		return err
+	err := m.note("stop")
+	if err == nil || m.stopsAnyway {
+		m.status.Running = false
+		m.release()
 	}
-	m.status.Running = false
-	m.release()
-	return nil
+	return err
 }
 
 // Query tells about a job for this setup, unless the test says something else.

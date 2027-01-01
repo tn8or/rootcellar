@@ -59,6 +59,28 @@ type PickedFolder struct {
 	Path  string   `json:"path"` // how to write it
 	Full  string   `json:"full"`
 	Notes []string `json:"notes"` // what the person should know before they add it
+	Again string   `json:"again"` // the removed folder of the draft that it is, or ""
+}
+
+// Draft is what the person has on the page before it is saved. Folders and rules are as they
+// are written.
+type Draft struct {
+	Folders []DraftFolder `json:"folders"`
+	Rules   []string      `json:"rules"` // for all folders
+}
+
+// DraftFolder is a folder in a Draft.
+type DraftFolder struct {
+	Path    string   `json:"path"`
+	Rules   []string `json:"rules"`
+	Removed bool     `json:"removed"`
+}
+
+// Within tells if a folder is in another one of a Draft, and so backed up as a part of that.
+type Within struct {
+	Path    string `json:"path"`
+	In      string `json:"in"`      // the folder around it that is still backed up, or ""
+	LeftOut bool   `json:"leftOut"` // that leaves it out
 }
 
 var systemName = runtime.GOOS
@@ -178,7 +200,7 @@ func (a *App) SaveFolders(ctx context.Context, change config.Change, version str
 			where = fmt.Sprintf(" It is about line %d.", byHand.Line)
 		}
 		return &AppError{"by-hand", "The settings are written in a way that this window cannot change without harm to the rest. " + nothingSaved,
-			"Change them in a text editor, in " + c.dir.Config() + "." + where}
+			"Ask the person who helps you with Rootcellar, or change them in a text editor, in " + c.dir.Config() + "." + where}
 	case err != nil:
 		return refused(err)
 	}
@@ -210,6 +232,9 @@ var placeInFile = regexp.MustCompile(`^(folders(\[\d+\])?(\.\w+)?|exclude|target
 
 // refused is for what the commands refuse too.
 func refused(err error) *AppError {
+	if drive := (*driveError)(nil); errors.As(err, &drive) {
+		return &AppError{"refused", sentence(drive.what()) + ". " + nothingSaved, drive.inWindow()}
+	}
 	text := sentence(placeInFile.ReplaceAllString(err.Error(), ""))
 	if !strings.Contains(text, "Nothing was changed") {
 		text += ". " + nothingSaved
@@ -271,15 +296,41 @@ func leavesOutAll(before, after *config.Config) error {
 	}
 	for _, p := range pairs(after) {
 		if !slices.Contains(old, p) {
-			return fmt.Errorf(`The rule "%s" leaves out all of %s, so nothing in it would be backed up.`, p.rule, p.folder) //nolint:staticcheck // It is for the window.
+			return leavesOut(p.rule, p.folder)
 		}
 	}
 	return nil
 }
 
+func leavesOut(rule, folder string) error {
+	return fmt.Errorf(`"%s" would leave out all of %s.`, rule, folder) //nolint:staticcheck // It is for the window.
+}
+
+// RunningBackup returns a name for the backup that runs now, which no other one gets, or "" if
+// there is none.
+func (a *App) RunningBackup(ctx context.Context) (string, error) {
+	c, err := a.call(ctx)
+	if err != nil {
+		return "", Explain(err)
+	}
+	holder, held := c.dir.Holder() // before the state, as for status
+	s, err := c.loadSetUp()
+	if err != nil {
+		return "", Explain(err)
+	}
+	b := background{running: held && holder.Command == "run", held: held, holder: holder}
+	for path, f := range s.state.Folders { // one at a time
+		if b.backsUp(f) {
+			return f.LastAttempt.Format(time.RFC3339Nano) + " " + path, nil
+		}
+	}
+	return "", nil
+}
+
 // UseSettings starts the background job again, so that it uses the settings that were saved.
-// It returns "used", "waits" if Rootcellar does not run, and uses them when it does, or "window"
-// if a person must start it again, as it runs in a window.
+// It returns "used", "waits" if Rootcellar does not run, and uses them when it does, "window"
+// if a person must start it again, as it runs in a window, or "not-installed" if there is no
+// job for this setup that would do it.
 func (a *App) UseSettings(ctx context.Context) (string, error) {
 	c, err := a.call(context.WithoutCancel(ctx))
 	if err != nil {
@@ -303,7 +354,9 @@ func (a *App) UseSettings(ctx context.Context) (string, error) {
 	switch {
 	case err != nil:
 		return "", unused(err)
-	case !job.Installed || other != "" || !job.Running && !runs:
+	case !job.Installed || other != "":
+		return "not-installed", nil
+	case !job.Running && !runs:
 		return "waits", nil
 	case held && !runs:
 		return "", unused(busyWith(holder.Command))
@@ -318,9 +371,9 @@ func (a *App) UseSettings(ctx context.Context) (string, error) {
 			again = f.Path
 		}
 	}
-	if err := c.Service.Stop(c.ctx); err != nil {
-		return "", unused(c.startAgain(!c.runsNow(), err)) // it may have stopped all the same
-	}
+	if err := c.Service.Stop(c.ctx); err != nil && c.runsNow() {
+		return "", unused(err)
+	} // or it has stopped all the same, and must be started
 	notStarted := func(why, do string) *AppError {
 		return &AppError{"not-started", "Your changes are saved, but Rootcellar did not start again" + why + ". No backups are made until this is solved.", do}
 	}
@@ -356,9 +409,61 @@ func fullPaths(home string, written []string) []string {
 	return all
 }
 
-// NewFolder looks at a folder that the person has chosen, before it is added. there has the
-// folders on the page, as they are written.
-func (a *App) NewFolder(ctx context.Context, path string, there []string) (PickedFolder, error) {
+// around returns a folder that is not removed and holds the one at path, and whether it leaves
+// that out. One that has it is preferred.
+func (d Draft) around(home, path string) (in string, leftOut bool) {
+	real := paths.Resolve(path)
+	for _, f := range d.Folders {
+		full := fullPaths(home, []string{f.Path})[0]
+		stored, ok := storedIn(full, real)
+		if f.Removed || !ok || paths.Same(paths.Resolve(full), real) {
+			continue
+		}
+		rules := slices.Concat(d.Rules, f.Rules)
+		if !slices.ContainsFunc(rules, func(rule string) bool { return restic.LeavesOutAll(config.ExpandHome(rule, home), stored) }) {
+			return f.Path, false
+		}
+		if in == "" {
+			in, leftOut = f.Path, true
+		}
+	}
+	return in, leftOut
+}
+
+// storedIn returns the path under which restic stores what is at real, which has no links, in a
+// backup of folder, and whether it is in that.
+func storedIn(folder, real string) (string, bool) {
+	rel, inside := paths.Rel(paths.Resolve(folder), real)
+	if !inside {
+		return "", false
+	}
+	stored, err := restic.Resolve(folder)
+	if err != nil {
+		stored = folder
+	}
+	return filepath.Join(stored, rel), true
+}
+
+// Within tells for each folder in the draft, also a removed one, if it is in another.
+func (a *App) Within(ctx context.Context, draft Draft) ([]Within, error) {
+	c, err := a.call(ctx)
+	if err != nil {
+		return nil, Explain(err)
+	}
+	home, err := c.dir.Home()
+	if err != nil {
+		return nil, Explain(err)
+	}
+	all := make([]Within, len(draft.Folders))
+	for i, f := range draft.Folders {
+		in, leftOut := draft.around(home, fullPaths(home, []string{f.Path})[0])
+		all[i] = Within{f.Path, in, leftOut}
+	}
+	return all, nil
+}
+
+// NewFolder looks at a folder that the person has chosen, before it is added to the draft.
+func (a *App) NewFolder(ctx context.Context, path string, draft Draft) (PickedFolder, error) {
 	c, err := a.call(ctx)
 	if err != nil {
 		return PickedFolder{}, Explain(err)
@@ -373,22 +478,28 @@ func (a *App) NewFolder(ctx context.Context, path string, there []string) (Picke
 	path = filepath.Clean(path)
 	p := PickedFolder{Path: config.WithTilde(path, home), Full: path, Notes: []string{}}
 	real := paths.Resolve(path)
-	for i, full := range fullPaths(home, there) {
-		other := paths.Resolve(full)
-		_, within := paths.Rel(other, real)
-		_, around := paths.Rel(real, other)
-		switch {
-		case within && around:
-			return PickedFolder{}, &AppError{"there", fmt.Sprintf(`"%s" is on the list already.`, there[i]), ""}
-		case within:
-			p.Notes = append(p.Notes, fmt.Sprintf(`It is in "%s", which is backed up already. You only need it here too if it should be backed up more often, or with other rules.`, there[i]))
-		case around:
-			p.Notes = append(p.Notes, fmt.Sprintf(`"%s" is in it, so that is backed up with both. You can remove "%[1]s", unless it should be backed up more often.`, there[i]))
+	for _, f := range draft.Folders {
+		other := paths.Resolve(fullPaths(home, []string{f.Path})[0])
+		switch _, around := paths.Rel(real, other); {
+		case paths.Same(real, other) && f.Removed:
+			p.Again = f.Path
+			return p, nil
+		case paths.Same(real, other):
+			return PickedFolder{}, &AppError{"there", fmt.Sprintf(`"%s" is on the list already.`, f.Path), ""}
+		case around && !f.Removed:
+			p.Notes = append(p.Notes, fmt.Sprintf(`"%s" is in it, so that is backed up with both. You can remove "%[1]s", unless it should be backed up more often.`, f.Path))
 		}
 	}
 	cfg.Folders = []config.Folder{{Path: path, Every: 24 * time.Hour}}
+	cfg.Exclude = nil
+	for _, rule := range draft.Rules {
+		cfg.Exclude = append(cfg.Exclude, config.ExpandHome(rule, home))
+	}
 	if err := c.checkFolders(cfg, home, []string{path}); err != nil {
 		return PickedFolder{}, err
+	}
+	if err := leavesOutAll(nil, cfg); err != nil {
+		return PickedFolder{}, &AppError{"refused", err.Error(), "That is on the list of what is left out in all folders. Remove it there first, or choose another folder."}
 	}
 	if isShare(path) {
 		p.Notes = append(p.Notes, "It is on the network. Rootcellar opens it as this computer, and not as you. Some servers refuse that, and then the first page tells it.")
@@ -397,59 +508,116 @@ func (a *App) NewFolder(ctx context.Context, path string, there []string) (Picke
 }
 
 // NewRule looks at a rule that the person has typed. folders has those that it is for, as they
-// are written.
-func (a *App) NewRule(ctx context.Context, rule string, folders []string) (Rule, error) {
-	return a.newRule(ctx, folders, func(string) (string, error) { return strings.TrimSpace(rule), nil })
-}
-
-// RuleForPath returns the rule that leaves out a file or folder. folders are as for NewRule.
-func (a *App) RuleForPath(ctx context.Context, path string, folders []string) (Rule, error) {
-	return a.newRule(ctx, folders, func(home string) (string, error) {
-		if !utf8.ValidString(path) || !filepath.IsAbs(path) {
-			return "", &AppError{"bad-rule", "The name cannot be written in the settings.", "Leave out the folder that it is in."}
+// are written. Mostly it returns that rule. But restic reads a folder that is a link where it
+// leads to, so a full path through a link becomes one rule for each folder that has the place.
+func (a *App) NewRule(ctx context.Context, rule string, folders []string) ([]Rule, error) {
+	return a.newRules(ctx, folders, func(home string) ([]string, error) {
+		rule := strings.TrimSpace(rule)
+		if rule == "" {
+			return nil, &AppError{"bad-rule", "Nothing was typed.", ""}
 		}
-		path = filepath.Clean(path)
-		real := paths.Resolve(path)
-		if !slices.ContainsFunc(fullPaths(home, folders), func(folder string) bool {
-			_, within := paths.Rel(paths.Resolve(folder), real)
-			_, around := paths.Rel(real, paths.Resolve(folder))
-			return within || around
-		}) {
-			return "", &AppError{"outside", fmt.Sprintf(`"%s" is not in what this is about, so it is not backed up by that anyway.`, config.WithTilde(path, home)), ""}
+		full := config.ExpandHome(rule, home)
+		if !filepath.IsAbs(full) || config.CheckRule(rule) != nil {
+			return []string{rule}, nil
 		}
-		written := config.WithTilde(path, home)
-		if below, ok := strings.CutPrefix(written, "~/"); ok {
-			return "~/" + restic.EscapePattern(below), nil
+		// What is before the first name with a pattern is a place.
+		above, rest := filepath.Dir(full), filepath.Base(full)
+		for strings.ContainsAny(above, patternSigns) && filepath.Dir(above) != above {
+			above, rest = filepath.Dir(above), filepath.Join(filepath.Base(above), rest)
 		}
-		return restic.EscapePattern(path), nil // also for the home folder, as ~ is a name in a rule
+		var rules []string
+		for _, folder := range fullPaths(home, folders) {
+			if stored, ok := storedIn(folder, paths.Resolve(above)); ok {
+				if p := pattern(stored, rest); paths.Same(p, full) {
+					rules = append(rules, rule)
+				} else {
+					rules = append(rules, writeRule(p, home))
+				}
+			}
+		}
+		if len(rules) == 0 {
+			rules = []string{rule}
+		}
+		return rules, nil
 	})
 }
 
-func (a *App) newRule(ctx context.Context, folders []string, write func(home string) (string, error)) (Rule, error) {
+// patternSigns are those that are not themselves in a rule.
+var patternSigns = map[bool]string{true: `*?[`, false: `*?[\`}[runtime.GOOS == "windows"]
+
+// pattern is the rule for what rest matches in a folder.
+func pattern(folder, rest string) string { return filepath.Join(restic.EscapePattern(folder), rest) }
+
+// writeRule writes a rule with a full path with ~ if it is in the home folder. Links are not
+// followed, as restic does not do that in a rule.
+func writeRule(rule, home string) string {
+	if below, ok := paths.Rel(restic.EscapePattern(home), rule); ok && below != "." && home == restic.EscapePattern(home) {
+		return "~/" + filepath.ToSlash(below)
+	}
+	return rule
+}
+
+// RuleForPath returns the rule that leaves out a file or folder, or more if it is in several
+// folders that are read under different paths. folders are as for NewRule.
+func (a *App) RuleForPath(ctx context.Context, path string, folders []string) ([]Rule, error) {
+	return a.newRules(ctx, folders, func(home string) ([]string, error) {
+		if !utf8.ValidString(path) || !filepath.IsAbs(path) {
+			return nil, &AppError{"bad-rule", "The name cannot be written in the settings.", "Leave out the folder that it is in."}
+		}
+		path := filepath.Clean(path)
+		// A link that is chosen is left out, and not what it leads to, unless only that is in a
+		// folder.
+		for _, real := range []string{filepath.Join(paths.Resolve(filepath.Dir(path)), filepath.Base(path)), paths.Resolve(path)} {
+			var rules []string
+			for _, folder := range fullPaths(home, folders) {
+				if _, around := paths.Rel(real, paths.Resolve(folder)); around {
+					return nil, &AppError{"bad-rule", leavesOut(config.WithTilde(path, home), folder).Error(), notAFolder}
+				}
+				stored, ok := storedIn(folder, real)
+				if !ok || slices.ContainsFunc(rules, func(rule string) bool { return restic.LeavesOutAll(config.ExpandHome(rule, home), stored) }) {
+					continue
+				}
+				rule := writeRule(restic.EscapePattern(stored), home)
+				if !restic.LeavesOutAll(config.ExpandHome(rule, home), stored) {
+					return nil, &AppError{"bad-rule", "The name cannot be written in the settings.", "Leave out the folder that it is in."}
+				}
+				rules = append(rules, rule)
+			}
+			if len(rules) > 0 {
+				return rules, nil
+			}
+		}
+		return nil, &AppError{"outside", fmt.Sprintf(`"%s" is not in what this is about, so it is not backed up by that anyway.`, config.WithTilde(path, home)), ""}
+	})
+}
+
+const notAFolder = "To stop backing up a folder, remove it from the list of folders."
+
+func (a *App) newRules(ctx context.Context, folders []string, write func(home string) ([]string, error)) ([]Rule, error) {
 	c, err := a.call(ctx)
 	if err != nil {
-		return Rule{}, Explain(err)
+		return nil, Explain(err)
 	}
 	_, home, _, err := c.settings()
 	if err != nil {
-		return Rule{}, err
+		return nil, err
 	}
-	rule, err := write(home)
+	written, err := write(home)
 	if err != nil {
-		return Rule{}, err
+		return nil, err
 	}
-	if rule == "" {
-		return Rule{}, &AppError{"bad-rule", "No rule was typed.", ""}
+	cfg := &config.Config{}
+	for _, rule := range written {
+		if err := config.CheckRule(rule); err != nil {
+			return nil, &AppError{"bad-rule", sentence(err.Error()) + ".", ""}
+		}
+		cfg.Exclude = append(cfg.Exclude, config.ExpandHome(rule, home))
 	}
-	if err := config.CheckRule(rule); err != nil {
-		return Rule{}, &AppError{"bad-rule", sentence(err.Error()) + ".", ""}
-	}
-	cfg := &config.Config{Exclude: []string{config.ExpandHome(rule, home)}}
 	for _, path := range fullPaths(home, folders) {
 		cfg.Folders = append(cfg.Folders, config.Folder{Path: path})
 	}
 	if err := leavesOutAll(nil, cfg); err != nil {
-		return Rule{}, &AppError{"bad-rule", err.Error(), "To stop backing up a folder, remove it from the list."}
+		return nil, &AppError{"bad-rule", err.Error(), notAFolder}
 	}
-	return Rule{rule, config.AboutRule(systemName, home, rule)}, nil
+	return rulesOf(home, written), nil
 }
