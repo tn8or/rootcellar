@@ -69,6 +69,9 @@ func (c *call) job() (job service.Status, other string, err error) {
 }
 
 func (c *call) install() error {
+	if c.report != "" {
+		return c.installForApp()
+	}
 	if err := c.Service.Check(); err != nil {
 		return c.asAdministrator(err, "install")
 	}

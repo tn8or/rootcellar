@@ -39,6 +39,9 @@ var (
 	errDamaged = errors.New("the file is damaged or not complete, so it must be sent or exported again")
 )
 
+// IsDamaged tells if that is what an error of Open says.
+func IsDamaged(err error) bool { return errors.Is(err, errDamaged) }
+
 const (
 	version = 1
 

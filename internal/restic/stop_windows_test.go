@@ -24,6 +24,32 @@ func TestRunCancelWithoutConsole(t *testing.T) {
 	}
 }
 
+// What the app starts, which has no console, must not show a window.
+func TestNoWindow(t *testing.T) {
+	const role = "ROOTCELLAR_TEST_WINDOW"
+	again := func() *exec.Cmd {
+		return exec.CommandContext(t.Context(), os.Args[0], "-test.run", "^TestNoWindow$", "-test.v")
+	}
+	switch os.Getenv(role) {
+	case "restic":
+		window, _, _ := kernel.NewProc("GetConsoleWindow").Call()
+		t.Logf("window %d.", window)
+	case "app":
+		t.Setenv(role, "restic")
+		cmd := again()
+		stopGently(cmd)
+		out, err := cmd.CombinedOutput()
+		t.Logf("%v\n%s", err, out)
+	default:
+		t.Setenv(role, "app")
+		cmd := again()
+		cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.DETACHED_PROCESS}
+		if out, err := cmd.CombinedOutput(); err != nil || !strings.Contains(string(out), "window 0.") {
+			t.Errorf("%v\n%s", err, out)
+		}
+	}
+}
+
 // If this program crashes, restic and our SSH client must not go on.
 func TestResticEndsWithTheProgram(t *testing.T) {
 	program := exec.Command(os.Args[0])

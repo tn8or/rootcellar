@@ -22,7 +22,13 @@ func stopGently(cmd *exec.Cmd) {
 	_ = endWithUs() // without it, restic only goes on after a crash
 	// Ctrl-Break goes to a whole group, and this program is not to be in it. Our SSH client
 	// is in another one too, which restic makes, so restic can still reach the server.
-	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NEW_PROCESS_GROUP}
+	flags := uint32(windows.CREATE_NEW_PROCESS_GROUP)
+	if codePage, _ := windows.GetConsoleCP(); codePage == 0 {
+		// The app and the service have no console, so Windows makes one for restic. A person
+		// must not see its window. It can still be interrupted there.
+		flags |= windows.CREATE_NO_WINDOW
+	}
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: flags}
 	cmd.Cancel = func() error {
 		id := uint32(cmd.Process.Pid)
 		if age(id) >= youngest && interrupt(id) == nil {

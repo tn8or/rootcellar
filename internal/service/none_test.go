@@ -15,7 +15,7 @@ func TestNotSupported(t *testing.T) {
 		t.Errorf("%+v, %v", status, err)
 	}
 	_, install := m.Install(ctx, Job{})
-	for _, err := range []error{m.Check(), install, m.Uninstall(ctx), m.Start(ctx), m.Stop(ctx)} {
+	for _, err := range []error{m.Check(), install, m.Uninstall(ctx), m.Start(ctx), m.Stop(ctx), m.Report("", "")} {
 		if !errors.Is(err, ErrNotSupported) {
 			t.Errorf("got %v", err)
 		}

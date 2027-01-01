@@ -89,7 +89,7 @@ type Problem struct {
 	Folder  string `json:"folder"`  // the path, if it is about one
 	Details string `json:"details"` // the technical message, or the files
 	Service bool   `json:"service"` // it is about how Rootcellar runs, and not about the backups
-	Fix     string `json:"fix"`     // what solves it: "start", "restart" or ""
+	Fix     string `json:"fix"`     // what solves it: "start", "restart", "install", "access" or ""
 }
 
 // Overview looks at the files that the running copy keeps, and asks the system about the
@@ -314,11 +314,13 @@ func (l *look) running(s *session, b background) {
 		o.Service, l.notKnown = "unknown", true
 	default:
 		o.Service, l.nothingRuns = "missing", true
-		l.service("missing", "Nothing is backed up by itself", l.installThis(b), "")
+		do, fix := l.installThis(b)
+		l.service("missing", "Nothing is backed up by itself", do, fix)
 	}
 	if b.orphan() {
+		do, fix := l.installThis(b)
 		l.wrong(Problem{Code: "not-installed", Title: "Backups end when this computer restarts",
-			Do: "Rootcellar still runs, but nothing starts it the next time. " + l.installThis(b), Service: true}, "not-installed")
+			Do: "Rootcellar still runs, but nothing starts it the next time. " + do, Service: true, Fix: fix}, "not-installed")
 	}
 	if b.unknown != nil {
 		l.note("job-unknown", "Rootcellar cannot tell whether it runs in the background: "+b.unknown.Error())
@@ -328,13 +330,28 @@ func (l *look) running(s *session, b background) {
 	}
 }
 
-// installThis says how this setup gets the job, which it does not have.
-func (l *look) installThis(b background) string {
-	if b.other == "" {
-		return notInstalled + " " + l.installAdvice(l.c)
+// installThis says how this setup gets the job, which it does not have, and with which fix
+// the window does it.
+func (l *look) installThis(b background) (do, fix string) {
+	if b.other == "" && l.installs(l.c) {
+		return "Rootcellar is set up, but not installed to run in the background. Press Start backups.", "install"
+	} else if b.other == "" {
+		return notInstalled + " " + l.installAdvice(l.c), ""
 	}
 	return fmt.Sprintf(otherSetup, b.other) + " To use this one instead, which ends the backups of the other one, run: " +
-		l.command(l.c, "uninstall") + "\nAfter that: " + l.installAdvice(l.c)
+		l.command(l.c, "uninstall") + "\nAfter that: " + l.installAdvice(l.c), ""
+}
+
+// installs tells whether Install can work in this program. That does not change while it runs.
+func (a *App) installs(c *call) bool {
+	a.installChecks.Do(func() {
+		if onWindows { // where Check is for the administrator
+			a.canInstall = a.tool != ""
+		} else {
+			a.canInstall = c.Service.Check() == nil
+		}
+	})
+	return a.canInstall
 }
 
 // inWindow is for a copy that a person has started.
@@ -432,7 +449,11 @@ func (l *look) backups(s *session, setup *loadedSetup, b background) {
 		if i.Waits {
 			cause = ""
 		}
-		l.wrong(Problem{Code: i.Code, Title: sentence(i.Title), Do: i.Todo, Since: i.Since.Local().Format(timeFormat), Folder: i.Folder, Details: i.Message}, cause)
+		do, fix := i.Todo, ""
+		if i.Code == restic.NoFullAccess.String() && b.job.Installed {
+			do, fix = "Such as those of Mail, Messages and Safari, and maybe those in Documents and Desktop. Press Give access to back them up too.", "access"
+		}
+		l.wrong(Problem{Code: i.Code, Title: sentence(i.Title), Do: do, Fix: fix, Since: i.Since.Local().Format(timeFormat), Folder: i.Folder, Details: i.Message}, cause)
 	}
 	if s.lacksMailPassword(b) { // and so no mail that waits can be sent either
 		l.wrong(Problem{Code: "mail-password", Title: "No mail can be sent, so nobody is told when a backup fails",

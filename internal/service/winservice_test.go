@@ -552,3 +552,31 @@ func TestBuildVersion(t *testing.T) {
 		t.Errorf("a test: %q", got)
 	}
 }
+
+// What an administrator reports is only for the one who asked with the same ID.
+func TestWindowsReport(t *testing.T) {
+	pc := newWindowsPC(t)
+	if text, err := pc.Reported("a"); err == nil {
+		t.Errorf("nothing was reported, but got %q", text)
+	}
+	if err := pc.Report("a", "no <room>\nhere"); err != nil {
+		t.Fatal(err)
+	}
+	pc.user = true // the person with the window
+	if text, err := pc.Reported("a"); err != nil || text != "no <room>\nhere" {
+		t.Errorf("%q, %v", text, err)
+	}
+	for _, id := range []string{"b", ""} {
+		if text, err := pc.Reported(id); err == nil {
+			t.Errorf("%q gets %q", id, text)
+		}
+	}
+	if err := pc.Report("a", "mine"); !errors.Is(err, ErrNotAdministrator) {
+		t.Errorf("a person can report: %v", err)
+	}
+	pc.user = false
+	pc.fails["folder"] = errors.New("others can change it")
+	if err := pc.Report("b", "x"); err == nil {
+		t.Error("it reports to a folder that is not safe")
+	}
+}

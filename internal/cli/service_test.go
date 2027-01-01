@@ -41,15 +41,17 @@ type fakeManager struct {
 	dir     datadir.Dir
 	status  service.Status
 	broken  bool
-	found   string           // what a started job says about the backups; "" for opened
-	noShare bool             // a started job says that it cannot open a share
-	noMail  bool             // a started job says that it has no password for the mail server
-	age     time.Duration    // since a started job took the lock; 0 for long
-	onQuery func()           // called when the system is asked
-	silent  bool             // a started job tells nothing about the backups or its access
-	refused int              // how many of the next jobs say that macOS refuses them access
-	onNote  func(string)     // called for each thing that is done
-	before  string           // the version that Install replaces
+	found   string        // what a started job says about the backups; "" for opened
+	noShare bool          // a started job says that it cannot open a share
+	noMail  bool          // a started job says that it has no password for the mail server
+	age     time.Duration // since a started job took the lock; 0 for long
+	onQuery func()        // called when the system is asked
+	silent  bool          // a started job tells nothing about the backups or its access
+	refused int           // how many of the next jobs say that macOS refuses them access
+	onNote  func(string)  // called for each thing that is done
+	before  string        // the version that Install replaces
+	app     string        // that Install has put in place
+	reports map[string]string
 	other   string           // another copy of the app, which Install finds
 	noPath  error            // why the command rootcellar is not known
 	fails   map[string]error // by the name of the method, in lower case
@@ -77,8 +79,28 @@ func (m *fakeManager) Check() error { return m.note("check") }
 func (m *fakeManager) Install(_ context.Context, j service.Job) (service.Installed, error) {
 	m.job = j
 	err := m.note("install")
-	m.status.Installed = m.status.Installed || err == nil
+	if err == nil {
+		m.status.Installed, m.status.App = true, cmp.Or(m.app, m.status.App)
+	}
 	return service.Installed{Program: "/opt/rootcellar/rootcellar", Version: "0.1.42", Before: m.before, Other: m.other, NoPath: m.noPath}, err
+}
+
+func (m *fakeManager) Report(id, text string) error {
+	if m.reports == nil {
+		m.reports = map[string]string{}
+	}
+	err := m.fails["report"]
+	if err == nil {
+		m.reports[id] = text
+	}
+	return err
+}
+
+func (m *fakeManager) Reported(id string) (string, error) {
+	if text, ok := m.reports[id]; ok {
+		return text, nil
+	}
+	return "", errors.New("no such report")
 }
 
 func (m *fakeManager) Uninstall(context.Context) error {

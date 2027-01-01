@@ -565,7 +565,7 @@ func TestOverviewChangesNothingAndIsCheap(t *testing.T) {
 	if after := files(); !reflect.DeepEqual(before, after) {
 		t.Errorf("the data folder was changed:\n%v\n%v", before, after)
 	}
-	if len(m.job.did) > 0 {
+	if !slices.Equal(m.job.did, []string{"check"}) { // once, which only looks if it can be installed
 		t.Errorf("did %q", m.job.did)
 	}
 	// What changes the lock may also have changed the job.

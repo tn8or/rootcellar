@@ -16,6 +16,7 @@ import (
 	"github.com/tn8or/rootcellar/internal/config"
 	"github.com/tn8or/rootcellar/internal/datadir"
 	"github.com/tn8or/rootcellar/internal/service"
+	"github.com/tn8or/rootcellar/internal/transfer"
 )
 
 // App offers what the commands do to the window: without questions or printed text, and
@@ -26,6 +27,13 @@ type App struct {
 	dataDir string
 	tool    string // the program rootcellar beside this one, or ""
 	now     func() time.Time
+	opened  *transfer.Bundle // from OpenSetup, until UseSetup has put it in place
+
+	// hasAccess tells whether this program can read what macOS keeps from others.
+	hasAccess     func(*session) bool
+	accessTried   bool // the job was started again as hasAccess said yes
+	installChecks sync.Once
+	canInstall    bool // what Service.Check said, which does not change
 
 	mu       sync.Mutex // for what Overview remembers
 	setup    *loadedSetup
@@ -59,14 +67,14 @@ func Explain(err error) *AppError {
 // NewApp returns an App for the setup in dataDir, or in the usual place if that is "".
 // From p, it uses neither In nor Out.
 func NewApp(p Program, dataDir string) *App {
-	a := &App{program: p, dataDir: dataDir, now: time.Now}
+	a := &App{program: p, dataDir: dataDir, now: time.Now, hasAccess: readsAll}
 	if own, err := os.Executable(); err == nil {
 		tool := filepath.Join(filepath.Dir(own), "rootcellar")
 		if onWindows {
 			tool += ".exe"
 		}
 		if _, err := os.Stat(tool); err == nil {
-			a.tool = tool
+			a.tool, a.program.tool = tool, tool
 		}
 	}
 	return a
@@ -96,7 +104,10 @@ func (a *App) commandName() string {
 }
 
 // installAdvice says how to make Rootcellar run in the background.
-func (a *App) installAdvice(c *call) string {
+func (a *App) installAdvice(c *call) string { return a.inTerminal(c, "install") }
+
+// inTerminal says how to run a command that may need an administrator.
+func (a *App) inTerminal(c *call, command string) string {
 	where := "Open a terminal"
 	switch {
 	case onMac:
@@ -104,7 +115,7 @@ func (a *App) installAdvice(c *call) string {
 	case onWindows:
 		where = `Search for PowerShell in the Start menu, choose "Run as administrator"`
 	}
-	return fmt.Sprintf("%s and run: %s", where, a.command(c, "install"))
+	return fmt.Sprintf("%s and run: %s", where, a.command(c, command))
 }
 
 const (
@@ -130,7 +141,7 @@ func (a *App) BackUpNow(ctx context.Context, folder string) error {
 	holder, held := c.dir.Holder()
 	switch {
 	case held && holder.Command != "run":
-		return &AppError{"busy", fmt.Sprintf(`Rootcellar is busy with another command ("%s").`, holder.Command), tryAgainLater}
+		return busyWith(holder.Command)
 	case !held:
 		return &AppError{"not-running", "Nothing was backed up, as Rootcellar does not run.", "Press Start. What is due is then backed up by itself."}
 	case holder.Config == "":

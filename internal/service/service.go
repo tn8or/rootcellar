@@ -33,6 +33,10 @@ type Manager interface {
 	Start(ctx context.Context) error
 	Stop(ctx context.Context) error // returns when it has stopped; no error if it did not run
 	Query() (Status, error)
+	// Report keeps a text about an install for the person who has started it with id, and who
+	// may not be the one that runs it. Reported returns it. Only Windows needs them.
+	Report(id, text string) error
+	Reported(id string) (text string, err error)
 }
 
 // Status is how the job is. The rest is only known if it is installed.
