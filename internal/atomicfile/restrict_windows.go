@@ -59,26 +59,43 @@ func restrict(path string, others ...windows.WELL_KNOWN_SID_TYPE) error {
 		windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, acl, nil)
 }
 
-// copyRights gives a file the access list of another one in the same folder. What the folder
-// gives to both is not copied.
+const rightsInfo = windows.OWNER_SECURITY_INFORMATION | windows.GROUP_SECURITY_INFORMATION | windows.DACL_SECURITY_INFORMATION
+
+// copyRights gives a new file the access list of another one in the same folder, and its owner
+// and group.
 func copyRights(from, to string) error {
-	sd, err := windows.GetNamedSecurityInfo(from, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
+	old, err := windows.GetNamedSecurityInfo(from, windows.SE_FILE_OBJECT, rightsInfo)
 	if err != nil {
 		return err
 	}
-	acl, _, err := sd.DACL()
+	now, err := windows.GetNamedSecurityInfo(to, windows.SE_FILE_OBJECT, rightsInfo)
 	if err != nil {
 		return err
 	}
-	control, _, err := sd.Control()
+	// Mostly, both have only what the folder gives them. To set the same again would mark
+	// the list as one that was set.
+	if old.String() == now.String() {
+		return nil
+	}
+	acl, _, err := old.DACL()
 	if err != nil {
 		return err
 	}
-	what := windows.SECURITY_INFORMATION(windows.DACL_SECURITY_INFORMATION)
+	control, _, err := old.Control()
+	if err != nil {
+		return err
+	}
+	what := windows.SECURITY_INFORMATION(windows.DACL_SECURITY_INFORMATION | windows.UNPROTECTED_DACL_SECURITY_INFORMATION)
 	if control&windows.SE_DACL_PROTECTED != 0 {
-		what |= windows.PROTECTED_DACL_SECURITY_INFORMATION
-	} else {
-		what |= windows.UNPROTECTED_DACL_SECURITY_INFORMATION
+		what = windows.DACL_SECURITY_INFORMATION | windows.PROTECTED_DACL_SECURITY_INFORMATION
+	}
+	// Only an administrator may give a file to somebody else. Without that, it belongs to
+	// whoever has changed it, as with any editor. It is done first, while the file still has
+	// the access list that lets its maker do so.
+	owner, _, ownerErr := old.Owner()
+	group, _, groupErr := old.Group()
+	if ownerErr == nil && groupErr == nil {
+		_ = windows.SetNamedSecurityInfo(to, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION|windows.GROUP_SECURITY_INFORMATION, owner, group, nil, nil)
 	}
 	return windows.SetNamedSecurityInfo(to, windows.SE_FILE_OBJECT, what, nil, nil, acl, nil)
 }

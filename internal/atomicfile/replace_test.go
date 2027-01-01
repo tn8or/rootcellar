@@ -9,12 +9,14 @@ import (
 )
 
 func TestReplaceKeepsTheRights(t *testing.T) {
-	for name, set := range map[string]func(*testing.T, string){"own": setRights, "of the folder": func(*testing.T, string) {}} {
+	for name, set := range waysToLimit {
 		path := filepath.Join(t.TempDir(), "config.yaml")
 		if err := os.WriteFile(path, []byte("old"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		set(t, path)
+		if err := set(path); err != nil {
+			t.Fatal(err)
+		}
 		before := rights(t, path)
 		if err := Replace(path, []byte("new")); err != nil {
 			t.Fatal(err)
