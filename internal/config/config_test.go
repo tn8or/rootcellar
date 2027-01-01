@@ -82,7 +82,7 @@ func TestParsePhotos(t *testing.T) {
 	off := mustParse(t, base, t.TempDir())
 	for text, want := range map[string]*Photos{
 		"photos: {enabled: false}": nil,
-		"photos: {enabled: true}":  {Every: day, Portion: 10e9, KeepFree: 20e9},
+		"photos: {enabled: true}":  {Every: day, Portion: 10e9, KeepFree: 10e9},
 		"photos: {enabled: true, every: 48h, portion: 2GB, keep_free: 5 gb}": {Every: 2 * day, Portion: 2e9, KeepFree: 5e9},
 	} {
 		if got := mustParse(t, base+text, t.TempDir()); !reflect.DeepEqual(got.Photos, want) {
