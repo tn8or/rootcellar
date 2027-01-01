@@ -64,6 +64,15 @@ func (s *session) checkDrives(user string) error {
 	if s.cfg.Target.Host == "" {
 		places = append(places, s.cfg.Target.Path)
 	}
+	return s.checkPlaces(places, user)
+}
+
+// checkPlaces is checkDrives for these folders only.
+func (s *session) checkPlaces(places []string, user string) error {
+	unshared := s.unshared
+	if unshared == nil {
+		unshared = service.Unshared
+	}
 	for _, path := range places {
 		better, found := unshared(path, user)
 		if !found {

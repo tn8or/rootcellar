@@ -1515,10 +1515,10 @@ func TestLeavesOutAll(t *testing.T) {
 		if got := LeavesOutAll(rule, folder); got != want {
 			t.Errorf("%q: %v", rule, got)
 		}
-		_, err := r.Backup(t.Context(), folder, []string{rule})
 		if !slices.Contains([]string{"a folder/docs", up + "/**/docs", "/docs"}, rule) {
 			continue // as each takes restic a while
 		}
+		_, err := r.Backup(t.Context(), folder, []string{rule})
 		// It also fails if rules leave out each file by itself, which depends on what there is.
 		if refused := KindOf(err) == SourceExcluded; want && !refused || err != nil && !refused {
 			t.Errorf("%q: restic says %v", rule, err)
