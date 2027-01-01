@@ -88,7 +88,7 @@ jobs:
       PLAYWRIGHT_VERSION: 1.63.0
       NODE_PATH: ${{ github.workspace }}/../page/node_modules
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Install Playwright and its Chromium
         run: |
           mkdir ../page
@@ -120,10 +120,10 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: go.mod
           cache-dependency-path: "**/go.sum"
@@ -136,12 +136,12 @@ jobs:
           go version -m "$RUNNER_TEMP/app/rootcellar-app-windows-amd64.exe" > "$RUNNER_TEMP/about.txt"
           grep -F "vcs.revision=$(git rev-parse HEAD)" "$RUNNER_TEMP/about.txt"
           grep -F vcs.modified=false "$RUNNER_TEMP/about.txt"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           path: ${{ runner.temp }}/app/rootcellar-app-windows-amd64.exe
           archive: false
           if-no-files-found: error
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           path: ${{ runner.temp }}/app/THIRD-PARTY-NOTICES.txt
           archive: false
