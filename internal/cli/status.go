@@ -174,6 +174,9 @@ func versionText(own string, holder datadir.HeldError, running bool) string {
 	if holder.Hosted {
 		where = "in the background"
 	}
+	if other == "" && holder.Config == "" { // it tells both at the same time
+		return fmt.Sprintf("Version of this command: %s\nRootcellar is starting %s, and has not told its version yet.", own, where)
+	}
 	if other == "" {
 		other = "not known, as it is from before this was told"
 	}

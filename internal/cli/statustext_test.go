@@ -20,7 +20,8 @@ func TestVersionText(t *testing.T) {
 		{datadir.HeldError{}, false, "Version: v2"},
 		{datadir.HeldError{Hosted: true, Version: "v2"}, true, "Version: v2"},
 		{datadir.HeldError{Hosted: true, Version: "v1"}, true, "Version that runs in the background: v1" + old},
-		{datadir.HeldError{}, true, "Version that runs in the window: not known, as it is from before this was told" + old},
+		{datadir.HeldError{}, true, "Version of this command: v2\nRootcellar is starting in the window, and has not told its version yet."},
+		{datadir.HeldError{Config: "abc"}, true, "Version that runs in the window: not known, as it is from before this was told" + old},
 	} {
 		if got := versionText("v2", tc.holder, tc.running); got != tc.want {
 			t.Errorf("got %q, want %q", got, tc.want)
