@@ -178,6 +178,8 @@ func TestLinuxExcludes(t *testing.T) {
 		".bashrc":                                      true,
 		".cache/a":                                     false,
 		"Documents/Cache/a":                            true,
+		".kube/config":                                 true,
+		".kube/cache/a":                                false,
 		"Pictures/cache/a":                             true,
 		".local/share/Trash/files/a":                   false,
 		".local/share/keyrings/login.keyring":          true,

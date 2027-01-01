@@ -129,6 +129,7 @@ var anyDeveloper = []string{
 	"__pycache__",
 	"~/.gradle/caches",
 	"~/.cargo/registry",
+	"~/.kube/cache",
 }
 
 // CloudFilesSetting returns the setting cloud_files, as YAML with a comment, for a new
