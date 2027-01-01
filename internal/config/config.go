@@ -93,7 +93,6 @@ const (
 	defaultNoSuccessFor = 3 * day
 	defaultSFTPPort     = 22
 	defaultThreads      = 4
-	mostThreads         = 64
 	defaultConnections  = 4
 
 	gigabyte        = 1_000_000_000
@@ -200,8 +199,8 @@ func Parse(b []byte, home string) (*Config, error) {
 
 	c.Threads = defaultThreads
 	if n := f.Threads; n != nil {
-		if *n < 1 || *n > mostThreads {
-			return nil, fmt.Errorf("threads: must be from 1 to %d", mostThreads)
+		if *n < 1 {
+			return nil, errors.New("threads: must be at least 1")
 		}
 		c.Threads = *n
 	}

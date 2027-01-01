@@ -148,7 +148,7 @@ func ThreadsSetting(threads int) string {
 		threads = defaultThreads
 	}
 	return fmt.Sprintf(`# How many files are read and processor cores used at a time. Less is gentler on the
-# computer, and more can be faster.
+# computer, and more can be faster. Each can take about 7 MB of memory.
 threads: %d
 `, threads)
 }
