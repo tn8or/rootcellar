@@ -41,6 +41,8 @@ type Config struct {
 	// KeepAwake is whether the computer is kept from going to sleep by itself while a
 	// backup runs on mains power.
 	KeepAwake bool `json:",omitempty"`
+	// Photos is set if the Photos library of this Mac is backed up.
+	Photos    *Photos `json:",omitempty"`
 	Retention Retention
 	Folders   []Folder
 	Alert     Alert
@@ -65,6 +67,15 @@ type Folder struct {
 	Exclude []string // applies to this folder only
 }
 
+// Photos says how the Photos library of a Mac is backed up.
+type Photos struct {
+	Every time.Duration
+	// Portion is how many bytes are fetched from iCloud before they are backed up.
+	Portion int64
+	// KeepFree is how many bytes must be free on this computer for more to be fetched.
+	KeepFree int64
+}
+
 // Alert says when to send mail and how.
 type Alert struct {
 	NoSuccessFor               time.Duration
@@ -85,6 +96,11 @@ const (
 	mostThreads         = 64
 	defaultConnections  = 4
 	mostConnections     = 10 // what a Hetzner Storage Box allows, for all its sub-accounts together
+
+	gigabyte        = 1_000_000_000
+	defaultPortion  = 10 * gigabyte
+	defaultKeepFree = 20 * gigabyte
+	leastKeepFree   = 5 * gigabyte // macOS gets into trouble with less
 )
 
 // file is the layout of the YAML file, before validation.
@@ -95,6 +111,7 @@ type file struct {
 	Threads     *int     `yaml:"threads,omitempty"`
 	Connections *int     `yaml:"connections,omitempty"`
 	KeepAwake   *bool    `yaml:"keep_awake,omitempty"`
+	Photos      *photos  `yaml:"photos,omitempty"`
 	Retention   struct {
 		KeepAll     string `yaml:"keep_all,omitempty"`
 		KeepMonthly *int   `yaml:"keep_monthly,omitempty"`
@@ -108,6 +125,13 @@ type file struct {
 		SMTPPort     int    `yaml:"smtp_port,omitempty"`
 		SMTPUser     string `yaml:"smtp_user,omitempty"`
 	} `yaml:"alert,omitempty"`
+}
+
+type photos struct {
+	Enabled  *bool  `yaml:"enabled"`
+	Every    string `yaml:"every,omitempty"`
+	Portion  string `yaml:"portion,omitempty"`
+	KeepFree string `yaml:"keep_free,omitempty"`
 }
 
 type folder struct {
@@ -188,6 +212,10 @@ func Parse(b []byte, home string) (*Config, error) {
 			return nil, fmt.Errorf("connections: must be from 1 to %d", mostConnections)
 		}
 		c.Connections = *n
+	}
+
+	if c.Photos, err = parsePhotos(f.Photos); err != nil {
+		return nil, fmt.Errorf("photos.%w", err)
 	}
 
 	if len(f.Folders) == 0 {
@@ -406,6 +434,47 @@ func parseDuration(s string, def time.Duration) (time.Duration, error) {
 		return 0, fmt.Errorf("%q must be more than zero", s)
 	}
 	return d, nil
+}
+
+// parsePhotos returns nil if the Photos library is not backed up.
+func parsePhotos(in *photos) (*Photos, error) {
+	if in == nil {
+		return nil, nil
+	}
+	if in.Enabled == nil {
+		return nil, errors.New("enabled: missing; write true to back up the Photos library, or false")
+	}
+	p := &Photos{}
+	var err error
+	if p.Every, err = parseDuration(in.Every, defaultEvery); err != nil {
+		return nil, fmt.Errorf("every: %w", err)
+	}
+	if p.Portion, err = parseSize(in.Portion, defaultPortion, gigabyte); err != nil {
+		return nil, fmt.Errorf("portion: %w", err)
+	}
+	if p.KeepFree, err = parseSize(in.KeepFree, defaultKeepFree, leastKeepFree); err != nil {
+		return nil, fmt.Errorf("keep_free: %w", err)
+	}
+	if !*in.Enabled {
+		return nil, nil
+	}
+	return p, nil
+}
+
+// parseSize reads whole gigabytes ("20GB"). Empty gives def.
+func parseSize(s string, def, least int64) (int64, error) {
+	if s == "" {
+		return def, nil
+	}
+	digits, ok := strings.CutSuffix(strings.ToUpper(s), "GB")
+	n, err := strconv.ParseInt(strings.TrimSpace(digits), 10, 32)
+	if !ok || err != nil {
+		return 0, fmt.Errorf("%q is not a size in whole gigabytes, such as 20GB", s)
+	}
+	if n*gigabyte < least {
+		return 0, fmt.Errorf("must be at least %dGB", least/gigabyte)
+	}
+	return n * gigabyte, nil
 }
 
 // folderPath returns the path of a folder as it is written. A bare ~ is null in

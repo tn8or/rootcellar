@@ -96,6 +96,7 @@ func (c *call) runAllTheTime() error {
 		s.alerter().Report(engine.Event{Problem: engine.StartProblem, Solved: true})
 		s.saveState() // the engine sends the mail
 	}
+	s.photosTurn = photosTurn
 	e := s.engine(repo)
 	report, afterTick := e.Report, e.AfterTick
 	e.Report = func(ev engine.Event) {
@@ -291,7 +292,7 @@ func (c *call) backup() error {
 	}
 	folders := s.cfg.Folders
 	if len(c.args) > 0 {
-		given, err := c.expandHome(c.args[0])
+		given, err := c.expandItem(c.args[0])
 		if err != nil {
 			return err
 		}

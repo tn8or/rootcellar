@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -32,6 +32,7 @@ jobs:
         run: |
           case "$RUNNER_OS-$RUNNER_ARCH" in
             Linux-X64) file="restic_${VERSION}_linux_amd64.bz2" sum=f415415624dcc452f2a02b8c33641791a8c6d6d3b65bbb3543fcf9a25151585c ;;
+            Linux-ARM64) file="restic_${VERSION}_linux_arm64.bz2" sum=a5f64aaab53d51e311fa3829124c5b703f2d14cf187d8640b6be3b2b49376465 ;;
             macOS-ARM64) file="restic_${VERSION}_darwin_arm64.bz2" sum=7be0a144ccc377880f294204aa271d76e4b79554b42a751151d425ce6ebac143 ;;
             Windows-X64) file="restic_${VERSION}_windows_amd64.zip" sum=da948ad707ed690426473aaba2046cd61f8f90f6f0e7dab6be0d5796531de67d ;;
             *) echo "no restic checksum for $RUNNER_OS-$RUNNER_ARCH" >&2; exit 1 ;;
@@ -141,6 +142,9 @@ jobs:
           - os: macos-latest
             goos: darwin
             archs: arm64 amd64
+          - os: ubuntu-latest
+            goos: linux
+            archs: amd64 arm64
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -179,9 +183,9 @@ jobs:
           archive: false
           if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        if: matrix.goos == 'darwin'
+        if: matrix.goos != 'windows'
         with:
-          path: ${{ runner.temp }}/dist/rootcellar-darwin-arm64
+          path: ${{ runner.temp }}/dist/rootcellar-${{ matrix.goos }}-arm64
           archive: false
           if-no-files-found: error
 
@@ -224,6 +228,14 @@ jobs:
       - name: Open the window
         working-directory: desktop
         run: ROOTCELLAR_WINDOW=$RUNNER_TEMP/app/Rootcellar.app/Contents/MacOS/rootcellar-app go test -count=1 -v -tags production -run '^TestWindow' .
+      - name: Ask the program for photos about the space, which needs no access
+        run: |
+          photos=$RUNNER_TEMP/app/Rootcellar.app/Contents/MacOS/rootcellar-photos
+          lipo "$photos" -verify_arch arm64 x86_64
+          codesign -d --entitlements - "$photos" 2>&1 | grep -q photos-library
+          answer=$(echo '{"id":7,"do":"space","to":"/"}' | { cat; sleep 5; } | "$photos")
+          echo "$answer"
+          jq -e '.id == 7 and .result.free > 0' <<< "$answer"
       - name: Make the zip file
         run: ditto -c -k --keepParent "$RUNNER_TEMP/app/Rootcellar.app" "$RUNNER_TEMP/Rootcellar.app.zip"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -237,10 +249,55 @@ jobs:
           ROOTCELLAR_APP: ${{ runner.temp }}/app/Rootcellar.app
         run: go test -count=1 -v -timeout 20m -run '^TestService' ./cmd/rootcellar
 
+  # Makes the package, and installs it and the job, which only this may do. The package for
+  # publish is the first one, and the second is to see what an update does.
+  linux-service:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            arch: amd64
+          - os: ubuntu-24.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.os }}
+    env:
+      ROOTCELLAR_SERVICE_TEST: 1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+      - name: Build
+        run: |
+          packaging/linux/build.sh "0.1.$GITHUB_RUN_NUMBER" ${{ matrix.arch }} "$RUNNER_TEMP/deb"
+          packaging/linux/build.sh "0.2.$GITHUB_RUN_NUMBER" ${{ matrix.arch }} "$RUNNER_TEMP/newer"
+          go build -trimpath -o "$RUNNER_TEMP/rootcellar" ./cmd/rootcellar
+          go test -c -o "$RUNNER_TEMP/service.test" ./cmd/rootcellar
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          path: ${{ runner.temp }}/deb/rootcellar-linux-${{ matrix.arch }}.deb
+          archive: false
+          if-no-files-found: error
+      - name: A downloaded program, as a user
+        run: ROOTCELLAR_APP=$RUNNER_TEMP/rootcellar "$RUNNER_TEMP/service.test" -test.v -test.timeout 15m -test.run '^TestService'
+      - name: A downloaded program, as root
+        run: sudo ROOTCELLAR_SERVICE_TEST=1 ROOTCELLAR_APP="$RUNNER_TEMP/rootcellar" "$RUNNER_TEMP/service.test" -test.v -test.timeout 15m -test.run '^TestServiceInstall$'
+      - name: The package, and that it knows its commit
+        run: |
+          sudo apt-get install -y "$RUNNER_TEMP/deb/rootcellar-linux-${{ matrix.arch }}.deb"
+          version=$(rootcellar version)
+          echo "$version"
+          [[ $version == *"$(git rev-parse --short=12 HEAD)"* && $version != *dirty* ]]
+      - name: The package, as a user, with an update during a backup
+        run: ROOTCELLAR_APP=/usr/bin/rootcellar ROOTCELLAR_DEB="$RUNNER_TEMP/newer/rootcellar-linux-${{ matrix.arch }}.deb" "$RUNNER_TEMP/service.test" -test.v -test.timeout 15m -test.run '^TestService(Install|PackageUpdate)$'
+
   # Puts the newest tested version of main on the pre-release "dev", where the
   # links stay the same.
   publish:
-    needs: [test, build]
+    needs: [test, build, linux-service]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
@@ -256,7 +313,8 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           ls -l dist
-          files=(dist/rootcellar-windows-amd64.exe dist/rootcellar-darwin-arm64 dist/rootcellar-darwin-amd64)
+          files=(dist/rootcellar-windows-amd64.exe dist/rootcellar-darwin-arm64 dist/rootcellar-darwin-amd64
+            dist/rootcellar-linux-amd64 dist/rootcellar-linux-arm64 dist/rootcellar-linux-amd64.deb dist/rootcellar-linux-arm64.deb)
           cat > notes.md <<END
           The newest version from main, for testing. It is replaced on every change, and it is not yet for real data.
 

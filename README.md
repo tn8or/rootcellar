@@ -1,10 +1,10 @@
 # Rootcellar
 
-Cross-platform backup client for Windows and macOS.
+Cross-platform backup client for Windows and macOS, and from the command line on Linux.
 
 Rootcellar takes encrypted backups of the folders you choose to a Hetzner Storage Box, another SFTP server or a mounted folder. It runs in the background and only writes to you when something needs your attention. [restic](https://restic.net) does the encryption, deduplication and snapshots, so you can always get your files back without Rootcellar.
 
-**Status:** early. It works from the command line and in the background on Windows and macOS, but it is not yet for real data, and the window does not show your backups yet.
+**Status:** early. It works from the command line and in the background on Windows, macOS and Linux, but it is not yet for real data, and the window does not show your backups yet.
 
 - [Design for version 1](docs/design.md)
 - [Plan for stage 1: the backup engine](docs/superpowers/plans/2026-12-27-backup-engine.md)
@@ -16,6 +16,7 @@ Rootcellar takes encrypted backups of the folders you choose to a Hetzner Storag
 Download the newest development version. Use folders that you can do without.
 
 - Windows: see [Windows](#windows) below.
+- Linux: see [Linux](#linux) below.
 - Mac, in Terminal. For a Mac with an Intel processor, write `amd64` instead of `arm64`:
 
   ```sh
@@ -74,6 +75,21 @@ Without the access, everything that Rootcellar can read is still backed up. `sta
 
 To update, delete the old download first, or the new one gets another name, such as `Rootcellar 2.app`, and it is easy to install the old one again. Then download the new app and run `install` from it. It says which version it installs, and which one that replaces. There is one background job for each user, so to change to a setup in another data folder, run `uninstall` first. `uninstall` keeps the app, the setup and the backups. When you no longer need the app, move it to the Trash. If you used `--data-dir` for the setup, add it to all these commands.
 
+#### The Photos library
+
+If Photos on your Mac is set to "Optimize Mac Storage", most of your originals are only in iCloud, and a backup of your folders does not have them. To back them up too, set `enabled` under `photos` in the configuration, and add it if it is not there:
+
+```yaml
+photos:
+  enabled: true
+  portion: 10GB     # fetched before it is backed up and emptied again
+  keep_free: 20GB   # nothing is fetched when less is free
+```
+
+Then run `rootcellar stop` and `rootcellar start`. macOS asks if Rootcellar may read your photos. Choose full access. Nothing in Photos or iCloud is changed. The first time can take days, and other folders are backed up in between. `status` shows how far it is. To restore, use `photos` as the folder: `rootcellar restore latest photos/2024/05 --to ~/restored`.
+
+Photos keeps a copy of what is fetched, and we do not know yet when macOS removes it. So the disk may fill up to the limit in `keep_free`. Rootcellar then waits for more space and goes on by itself.
+
 ### Windows
 
 Rootcellar runs as a Windows service, so it makes backups from when the computer starts, also when nobody is logged in, and of files that other programs have open. Make the setup as the person whose files it is about, in an ordinary PowerShell window:
@@ -115,6 +131,31 @@ To update, download the new program and run `install` with it as administrator. 
 - **A share on the network** is opened by the service as the computer, and not as you. Many servers and home storage boxes refuse that, and `install` then tells. A server with SFTP does not have this problem. Write a share as `\\server\share`, as the service does not see your drive letters. It must be an ordinary Windows share (SMB).
 - **Not tested yet:** a real share, a restart or shutdown during a backup, and Windows on ARM.
 
+### Linux
+
+Rootcellar works from the command line on Linux, and runs in the background with systemd. There is no window yet. On Debian, Ubuntu and the like, install the package. For a computer with an ARM processor, write `arm64` instead of `amd64`:
+
+```sh
+curl -fLO https://github.com/tn8or/rootcellar/releases/download/dev/rootcellar-linux-amd64.deb
+sudo apt install ./rootcellar-linux-amd64.deb
+rootcellar setup      # the first time, writes an example configuration and says where
+rootcellar setup      # when you have filled it in; downloads restic and makes your recovery code
+rootcellar install    # runs in the background from now on
+```
+
+On other systems, download [the program for amd64](https://github.com/tn8or/rootcellar/releases/download/dev/rootcellar-linux-amd64) or [for arm64](https://github.com/tn8or/rootcellar/releases/download/dev/rootcellar-linux-arm64), and make it executable with `chmod +x`. `install` then copies it to `~/.local/bin`, or to `/usr/local/bin` for root.
+
+**Whose files:** who runs the commands decides that.
+
+- **Your own files:** run everything as yourself, without `sudo`. Rootcellar then has only your rights. So that it also runs when you are not logged in, `install` lets your programs do that (`loginctl enable-linger`). It says so if the system refuses.
+- **A whole server:** run everything as root, with `sudo` in front of both `setup` and `install`. Rootcellar can then read all files. `~` is the home folder of root, so write full paths, such as `/etc` and `/srv`. Root does not run a setup that belongs to somebody else.
+
+The setup is in `~/.config/Rootcellar`, with the keys in files that only you can read. `rootcellar stop`, `start`, `status` and `uninstall` work as on a Mac. The job is `rootcellar.service`, so `systemctl --user status rootcellar` works too, or without `--user` for root. What it does is in `service.log` in the folder with the setup.
+
+To update, install the new package. The background job then starts again with the new program. Without the package, run `install` with the new program. Before you remove the package, run `rootcellar uninstall`, as the job otherwise stays and starts again if the package comes back. The setup and the backups are kept.
+
+`keep_awake` does nothing on Linux, so a laptop may go to sleep during a backup. The backup goes on afterwards.
+
 ### Faster backups on Windows
 
 Windows Defender scans every file that restic opens, which slows down a backup of many small files. You can leave restic out of that. Rootcellar never does it by itself. In PowerShell as administrator:
@@ -147,9 +188,9 @@ Send the file, and send the password another way. On the other computer:
 ./rootcellar run
 ```
 
-On Windows, write `.\rootcellar.exe` instead of `./rootcellar`. To run in the background, use `install` instead of `run`, as described for [the Mac app](#the-mac-app) and [Windows](#windows).
+On Windows, write `.\rootcellar.exe` instead of `./rootcellar`. To run in the background, use `install` instead of `run`, as described for [the Mac app](#the-mac-app), [Windows](#windows) and [Linux](#linux).
 
-macOS and Windows can use each other's files if the backups go to a server. The whole home folder is then backed up, as the folders differ. When the import has worked, delete the file and the folder that you prepared. One file is for one computer. If import says that the setup is not finished, for example without a connection, run it again later with the same file.
+macOS, Windows and Linux can use each other's files if the backups go to a server. The whole home folder is then backed up, as the folders differ. When the import has worked, delete the file and the folder that you prepared. One file is for one computer. If import says that the setup is not finished, for example without a connection, run it again later with the same file.
 
 ## License
 

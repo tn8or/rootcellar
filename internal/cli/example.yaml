@@ -5,6 +5,7 @@
 # On a server, the path after the host is relative to the login folder.
 #target: sftp://u12345-sub1@u12345-sub1.your-storagebox.de:23/backup
 #target: /Volumes/Backup disk/rootcellar
+#target: /mnt/backup/rootcellar
 #target: \\server\share\rootcellar
 
 # What to back up, and how often. ~ is your home folder, and
@@ -20,7 +21,7 @@ folders:
 {{cloud_files}}
 {{threads}}
 {{connections}}
-{{keep_awake}}
+{{keep_awake}}{{photos}}
 # Keep every backup for this long, and one a month for so many months after that.
 retention:
   keep_all: 90d

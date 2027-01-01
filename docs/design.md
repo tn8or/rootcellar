@@ -1,12 +1,14 @@
 # Design for version 1
 
-Rootcellar takes encrypted backups of chosen folders on macOS and Windows to a Hetzner Storage Box. It looks after itself and only writes when something needs action. This is the English version of the design approved on 2026-12-27; points changed by later testing are marked **Changed**.
+Rootcellar takes encrypted backups of chosen folders on macOS, Windows and Linux to a Hetzner Storage Box. It looks after itself and only writes when something needs action. This is the English version of the design approved on 2026-12-27; points changed by later testing are marked **Changed**.
 
 ## Scope
 
 **In version 1:** several folders with their own schedules, global and per-folder excludes, retention, background operation, SFTP or a mounted folder or network share as target, restore of files and folders, and mail on failure.
 
-**Not in version 1:** Linux, mobile, central control of several machines, restore of a whole operating system, and readable files directly on the target.
+**On Linux,** there is only the command line and the background job. The desktop app comes later.
+
+**Not in version 1:** mobile, central control of several machines, restore of a whole operating system, and readable files directly on the target.
 
 ## Structure
 
@@ -38,6 +40,14 @@ A Go service runs everything and calls restic.
   - **Network drives:** `install` refuses a drive letter that only the person sees, or that is not there, for the folders, the target and the data folder. It warns about a share, as the service opens that as the computer and not as the person, and fails if the service then cannot open it.
   - **Whose folders:** if the file `home` is missing, `install` shows the home folder of the person who made the data folder, and asks.
   - **`uninstall`** removes the service and the program folder. A program cannot remove itself while it runs, so Windows does that at the next restart if `uninstall` was run with the installed one.
+- **The job on Linux** is a systemd unit named `rootcellar.service`. Everybody has their own, and that of root is one of the system.
+  - **Of a user:** it has only the rights of that user, and `install` needs no administrator. Jobs of a user normally run only while that user is logged in, so `install` also turns on lingering (`loginctl enable-linger`). Where the system refuses that, the job is installed anyway, and `install` shows the command for an administrator. `uninstall` leaves lingering on, as something else may need it by then, and says how to turn it off.
+  - **Of root:** it can read every file, which a server needs. `install` refuses a data folder that belongs to another user, who could otherwise make root read and change any file.
+  - **The program:** a package has it in `/usr/bin`, and the job uses that one. Otherwise `install` copies it to `~/.local/bin`, or to `/usr/local/bin` for root. `uninstall` leaves it, as it can still restore.
+  - **The package** starts the running jobs again after an update, and stops them when it is removed. Without the program, systemd skips the job and does not try again and again.
+  - **When it stops,** systemd signals only Rootcellar, which then interrupts restic, and waits up to 45 seconds. After a failure, systemd starts it again after a minute.
+  - **Without systemd,** `install` refuses, and something else must start `rootcellar run`.
+  - **Secrets** are plain files that only the user can read, in the data folder. A keyring is no use for the job: servers have none, and that of a desktop is locked until the user logs in. Who can read files as the user or as root can therefore also read the keys, as with an SSH key without a passphrase.
 - **Full Disk Access on a Mac:** without it, macOS keeps some files from Rootcellar, such as those of Mail, Messages and Safari, and maybe other folders, such as Documents and Desktop. Everything that it can read is still backed up, and `status --files` lists what could not be read. The service finds out by opening the folders of Mail, Messages and Safari in `~/Library`, but only those that are to be backed up. Of the exclude rules, it understands one with the full path of such a folder or of a folder above it, and not wildcards. It looks when it starts and before each backup. Only the service looks, as a command in Terminal has the access of Terminal, and `uninstall` forgets the answer. The service tells `install`, which opens the page in System Settings, waits, and starts the service again, as macOS gives the access only to a program that starts. `install` succeeds also without the access, and says what is not backed up.
 - **When the service cannot start the backups,** for example because its key, the approved key of the server or restic is missing, it goes on trying every minute. Nobody sees why it ends, so there is a mail after 15 minutes. If the mail password cannot be read either, that is in the log. A configuration that cannot be read has no address for the mail, so only `status` and the log tell about it. The same goes for a state file that cannot be read, as that is where the service remembers which mails it has sent.
 - **The command on a Mac:** the program is inside the app, so `install` shows a line that adds the alias `rootcellar` to `~/.zshrc`. It does not change that file itself. `install` also says which version it installs and which one it replaces.
@@ -67,6 +77,7 @@ alert: { no_success_for: 3d, mail_to: me@example.com, smtp_host: mail.example.co
 - **Suggested excludes:** a new configuration, from `setup` or from an import from the other system, begins with a list for its system in `internal/config/suggested.go`: caches, files that are always locked, what developer tools can fetch again, and Docker. The list is in the file with comments, so the user can change it.
 - **Nothing is left out in secret:** what is not backed up must follow from what the user sees in the configuration. The one exception is the folder with Rootcellar's own files, which holds the keys. The configuration and `status` say so, and files that cannot be read are listed in `status`. The app must show the same.
 - **Files that are only in the cloud:** OneDrive, iCloud and Dropbox can show files that are not on the disk. Reading one makes the system fetch it, and all of them together can be several times larger than what is on the disk. So they are left out on Windows and macOS, and `status` and import say so. `cloud_files: true` includes them. It is one setting for all such services and folders, as restic cannot tell them apart, and the app shows it as a switch.
+- **The Photos library on a Mac:** see [below](#the-photos-library). With "Optimize Mac Storage", most originals are only in iCloud, and neither a backup of the Photos folder nor `cloud_files` gets them. `status` says so until `photos` is turned on.
 - **Retention:** everything for 90 days, then one snapshot a month for at least 12 months more. **Changed:** the 90 days touch up to 5 calendar months, so 17 monthly snapshots are kept in all. The 90 days count from the newest snapshot, and only months with snapshots count, so nothing expires while the machine is off, and old history thins out slowly after a long pause.
 - **Deleted files:** can be restored for at least 90 days after the last backup that held them. A file created and deleted between two runs is never backed up.
 - **Missed runs:** are caught up when the machine is awake and online.
@@ -74,8 +85,23 @@ alert: { no_success_for: 3d, mail_to: me@example.com, smtp_host: mail.example.co
 - **A folder that is removed from the configuration** gets no new backups, and those it has are kept. The retention counts from the newest backup of each folder, so they never get too old: what is within it then stays until somebody deletes it.
 - **Unfinished backups:** freeing space would also remove what a backup that was cut off has uploaded. So it waits while a folder has never been backed up, or its latest attempt did not succeed, but at most 30 days after the last time, or after the first successful backup if there was none. It does not wait when the target is full. The wait gives no mail about cleanup.
 - **Going on after a backup that was cut off:** restic can only reuse what is in an index, which it saves about every 10 minutes. So before the next backup, the engine lets restic index what was sent (`repair index`). A laptop that is only online for minutes at a time then still gets through a large first backup. Only the files on their way at that moment, normally at most 16 MB each, are sent again. If the indexing fails, the backup runs anyway, unless there is no connection. If it finds that files are gone or damaged, that is reported as damage.
-- **Staying awake:** while restic works, and for about half an hour after a backup was cut off, the computer does not go to sleep by itself if it is plugged in. The screen can still turn off, and a person can still put the computer to sleep or close the lid. On battery nothing is changed. Windows shows it in `powercfg /requests` and macOS in `pmset -g assertions`. `keep_awake: false` turns it off, and the setting is in every new configuration.
+- **Staying awake:** while restic works, and for about half an hour after a backup was cut off, the computer does not go to sleep by itself if it is plugged in. The screen can still turn off, and a person can still put the computer to sleep or close the lid. On battery nothing is changed. Windows shows it in `powercfg /requests` and macOS in `pmset -g assertions`. `keep_awake: false` turns it off, and the setting is in every new configuration. It does nothing on Linux yet.
 - **After a long sleep,** restic stops itself. That is retried like a lost connection: after 5 minutes, and then at most 15 minutes apart. After either, the waits start over if the backup had run for 10 minutes, not counting sleep.
+
+## The Photos library
+
+Off unless `photos: enabled: true` is in the configuration. It backs up all photos and videos, also what is only in iCloud, without room for them all on the Mac.
+
+- **Reading:** `rootcellar-photos`, a small Swift program in the app, asks Photos for a list and for the files, with Apple's PhotoKit. It never changes anything. Each asset gives its original, both parts of a Live Photo, the edited version and the edits. Hidden photos are included. Shared albums are not. Whether those of an iCloud Shared Photo Library are has not been tried.
+- **Staging folder:** the files are fetched in portions (`portion`) to `photos/library` in the data folder, as `2024/05/IMG_1234_1a2b3c4d.HEIC`, and restic backs up that folder as any other. Then each file is replaced with a placeholder of the same name, size and time, which takes no space. restic takes it for the unchanged file and points to the data that it has. So every snapshot has every photo fetched so far, and restore, retention, check and the trial restore work as usual.
+- **A placeholder is never backed up as a photo:** it cannot be read, so if restic for any reason wants to read it, that is an error and not a file with zeros. After each backup, the snapshot is compared with the list of what it must have. One that lacks a file is removed, and the file is fetched again.
+- **The only copy is not cleaned up:** if files or the list were lost on this computer, older snapshots may have photos that the newest one lacks. None of the photos' snapshots are then removed until everything is fetched again. The cleanup of other folders goes on.
+- **Free space:** nothing is fetched when less than `keep_free` is free. Photos keeps its own copy of what is fetched. It is not known when macOS removes those, so they can fill the disk down to that limit. The backup of the photos then stops, `status` says why, and it looks again about once an hour. If that lasts for `no_success_for`, there is a mail.
+- **Other folders get their turn:** the first time can take days, so the service stops after an hour, backs up what else is due, and goes on.
+- **Removed photos:** stay in new backups for 30 days after they disappeared from Photos, as they do in Photos itself, and then in the older ones as long as other deleted files. An empty library is taken for a mistake and changes nothing.
+- **Albums and favourites** are in `photos.json` in the backup, with the original names. A restore gives files, and does not put them back in Photos.
+- **Access:** macOS asks the person once. Without an answer, or with access to some photos only, the photos are not backed up, and there is a mail at once. The service asks as Rootcellar. A command in Terminal asks as Terminal.
+- **Restore:** `rootcellar restore latest photos --to ~/restored`, or `photos/2024/05` for a part.
 
 ## Recovery code and restore
 
@@ -97,7 +123,7 @@ No backup runs until the recovery code has been made and confirmed.
 
 ## Preparing a computer for someone else
 
-One person can make a setup ready and hand it over as one file, which works on macOS and Windows.
+One person can make a setup ready and hand it over as one file, which works on macOS, Windows and Linux.
 
 1. **Prepare:** `rootcellar setup --data-dir <folder>` makes a setup for the other computer, with its own sub-account, SSH key and repository. The person who prepares confirms the recovery code and keeps it.
 2. **Export:** `rootcellar export <file> --data-dir <folder>` writes the file and shows its password once. Send the password another way than the file.
@@ -122,6 +148,7 @@ One mail per problem, and one when it is solved. A problem that comes back is a 
 | The service cannot start the backups, for example without its key, or as the target is not safe for it | Tries every minute. Mail after 15 minutes |
 | The configuration or the state file cannot be read | No mail. Only `status` and the log tell it |
 | The system refuses access to a target folder on this computer | Mail at once |
+| macOS does not let Rootcellar read the Photos library, which is to be backed up | Mail at once. It asks again within an hour |
 | Data is damaged, found by any operation or the trial restore | Mail at once with the first few lines from restic, and cleanup is paused until the user resumes it |
 | No network, a connection that was lost, or any other failure | Retry, also after a backup that a person asked for before it was due. No mail about it |
 | No successful backup of a folder for `no_success_for`, or for `every` plus that time if `every` is longer | Mail with the reason |
@@ -163,4 +190,8 @@ Mail goes through ordinary SMTP with a separate account. If it cannot be sent, o
 - [x] Can restic read protected folders on macOS when the service has Full Disk Access? Yes, but a program that is not signed loses the access when it is updated. See [the trial](restic-behaviour.md#in-the-background).
 - [ ] Does `install` get Full Disk Access turned on as described, on a real Mac? The Macs at GitHub have System Integrity Protection off, so they refuse nothing. The tests use a folder without read permission instead.
 - [ ] Does a program that is signed with a Developer ID keep Full Disk Access when it is updated?
+- [ ] Does macOS remove the originals that Photos has fetched for a backup when the disk gets full, and does it do so before `keep_free` is reached? After 10 minutes, with plenty of free space, they were all there.
+- [ ] Does macOS ask for access to Photos when the background service wants it, and does the answer survive an update?
+- [x] Does the job on Linux start with the computer when nobody is logged in, and does a shutdown during a backup leave a lock at the target? It starts, and there is no lock left. Tested in containers with systemd, on Ubuntu 22.04 and 24.04.
+- [ ] The same on a real Linux machine, over SFTP.
 - [ ] Is Wails 3 stable enough for tray icon, window and notifications on both systems?

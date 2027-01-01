@@ -571,7 +571,7 @@ func (p *pass) backup(ctx context.Context, f config.Folder) bool {
 	}
 	s = p.State.Folders[f.Path]
 	s.LastAttempt = p.now()
-	s.Asked = p.again[f.Path] // after a failure, it is tried again anyway
+	s.Asked = p.again[f.Path] || result.More // after a failure, it is tried again anyway
 	if err == nil || !began || sentNothing(restic.KindOf(err)) {
 		p.State.NotIndexed = notIndexed
 	}
@@ -610,7 +610,7 @@ func cutOff(kind restic.Kind) bool { return kind == restic.Offline || kind == re
 // target that is not in an index.
 func sentNothing(kind restic.Kind) bool {
 	switch kind {
-	case restic.SourceMissing, restic.SourceUnreadable, restic.SourceExcluded:
+	case restic.SourceMissing, restic.SourceUnreadable, restic.SourceExcluded, restic.PhotosRefused, restic.PhotosIncomplete:
 		return true
 	}
 	return false

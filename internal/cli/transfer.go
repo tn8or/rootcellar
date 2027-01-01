@@ -181,7 +181,7 @@ func (s *session) handOver(path string, content transfer.Bundle) (err error) {
 		return err
 	}
 
-	where := "It works on macOS and Windows. On the other one of\nthem, the whole home folder is backed up instead of the folders and exclude rules that\nyou have chosen."
+	where := "It works on macOS, Windows and Linux. On\nanother system than this one, the whole home folder is backed up instead of the folders\nand exclude rules that you have chosen."
 	if s.cfg.Target.Host == "" {
 		where = "That must have the same system as this one, and reach the backups at\n" + s.cfg.Target.Path + "."
 	}
@@ -669,9 +669,9 @@ func (s *session) sayImported(converted bool) {
 	s.say("\nThe setup is in place, to back up\n")
 	var missing []string
 	for _, f := range s.cfg.Folders {
-		s.say("  %s", f.Path)
+		s.say("  %s", s.folderName(f.Path))
 		s.sayOwnFiles(f.Path)
-		if _, err := os.Stat(f.Path); errors.Is(err, fs.ErrNotExist) {
+		if _, err := os.Stat(f.Path); errors.Is(err, fs.ErrNotExist) && !s.isPhotos(f.Path) { // which is made later
 			missing = append(missing, f.Path)
 		}
 	}

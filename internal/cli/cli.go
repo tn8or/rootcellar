@@ -21,6 +21,7 @@ import (
 	"github.com/tn8or/rootcellar/internal/bundle"
 	"github.com/tn8or/rootcellar/internal/config"
 	"github.com/tn8or/rootcellar/internal/datadir"
+	"github.com/tn8or/rootcellar/internal/photos"
 	"github.com/tn8or/rootcellar/internal/secrets"
 	"github.com/tn8or/rootcellar/internal/service"
 )
@@ -47,8 +48,11 @@ type Program struct {
 	// KeepAwake returns engine.Engine.KeepAwake. It may be nil. failed is called if the
 	// system refuses.
 	KeepAwake func(failed func(error)) func(want bool)
-	Service   service.Manager
-	Hosted    bool // started by the system, not a person
+	// Photos opens the Photos library of this computer. dir is a folder on the disk that it
+	// is fetched to. It is nil where there is no such library.
+	Photos  func(ctx context.Context, dir string) (photos.Source, error)
+	Service service.Manager
+	Hosted  bool // started by the system, not a person
 	// ToolsDir is the folder for restic and what it writes, if that is not the data folder.
 	// On Windows, the service has more rights than the person who can change that one.
 	ToolsDir string
@@ -126,7 +130,7 @@ var commands = []command{
 	{name: "new-code", help: "Replace the recovery code.", run: (*call).newCode},
 	{name: "trust-server", help: "Approve that the backup server has a new key.", run: (*call).trustServer},
 	{name: "run", help: "Back up as the configuration says, until stopped.\nA changed configuration is used after a restart.", run: (*call).runEngine},
-	{name: "backup", params: "[<folder>]", help: "Back up all folders, or one, now.", most: 1, run: (*call).backup},
+	{name: "backup", params: "[<folder>]", help: "Back up all folders, or one, now.\n\"photos\" is the Photos library.", most: 1, run: (*call).backup},
 	{name: "status", params: "[--files]",
 		help: "Tell when each folder was backed up, and what is wrong.\n" +
 			"--files lists every file that could not be read.",
@@ -139,7 +143,7 @@ var commands = []command{
 	{name: "uninstall", help: "Stop running in the background. The setup and the backups\nare kept.", run: (*call).uninstall},
 	{name: "start", help: "Start what runs in the background.", run: (*call).startJob},
 	{name: "stop", help: "Stop it, until the next restart or login.", run: (*call).stopJob},
-	{name: "snapshots", params: "<folder>", help: "List the backups of a folder.", least: 1, most: 1, run: (*call).snapshots},
+	{name: "snapshots", params: "<folder>", help: "List the backups of a folder, or of \"photos\".", least: 1, most: 1, run: (*call).snapshots},
 	{name: "restore", params: "<snapshot> <path> --to <folder>",
 		help:  "Restore a file or folder to a new folder. The snapshot\nis an ID from snapshots, or latest.",
 		least: 2, most: 2,

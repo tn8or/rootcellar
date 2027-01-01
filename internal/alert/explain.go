@@ -116,6 +116,18 @@ var explanations = map[restic.Kind]explanation{
 		todo:     "Give Rootcellar access to the folder. On a Mac, open System Settings, Privacy & Security, Full Disk Access, and turn it on for Rootcellar.",
 		macJob:   startAgain,
 	},
+	restic.PhotosRefused: {
+		atOnce:   true,
+		title:    "macOS does not let Rootcellar read the Photos library",
+		happened: "Rootcellar needs full access to the Photos library to back it up. It only reads the library. Everything else is still backed up.",
+		todo:     "Open System Settings, Privacy & Security, Photos, and give Rootcellar full access. If Rootcellar is not in the list, it asks again by itself within an hour, and a window then shows on this Mac. To ask now, run \"rootcellar backup photos\".",
+		macJob:   startAgain,
+	},
+	restic.PhotosIncomplete: {
+		title:    "not all photos are in the backup yet",
+		happened: "Some photos and videos are only in iCloud, and cannot be fetched now. Those that were fetched are backed up, and so is everything else.",
+		todo:     "The technical message below tells what is in the way. If it is the space, free some on this Mac, or set a lower keep_free for photos in the configuration. If it is iCloud, check that this Mac is online and signed in to iCloud. Rootcellar keeps trying.",
+	},
 	restic.WrongPassword: {
 		atOnce:   true,
 		title:    "this computer can no longer open the backups",

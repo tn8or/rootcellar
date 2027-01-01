@@ -44,6 +44,31 @@ var suggested = map[string][]ruleGroup{
 			"~/Library/Containers/com.docker.docker/Data/vms",
 		}},
 	},
+	"linux": {
+		{"The trash, and what the desktop makes again.", "The trash, and what the desktop makes again", []string{
+			"~/.local/share/Trash",
+			"~/.local/share/gvfs-metadata",
+			"~/.xsession-errors*",
+		}},
+		{"Caches. Programs fill them again.", plainCaches, []string{
+			"~/.cache",
+			"~/.var/app/*/cache",
+			"~/snap/*/*/.cache",
+			"~/.config/**/Cache/Cache_Data",
+			"Code Cache",
+			"GPUCache",
+		}},
+		{"What tools for developers can fetch or make again.", plainDeveloper, slices.Concat(anyDeveloper, []string{
+			"~/.npm/_cacache",
+			"~/.nuget/packages",
+			"~/.local/share/pnpm/store",
+			"~/go/pkg/mod",
+		})},
+		{"Everything in Docker and Podman without root, also their volumes. Remove this if they\nhold data of yours.", "Everything in Docker and Podman without root, also its data", []string{
+			"~/.local/share/docker",
+			"~/.local/share/containers/storage",
+		}},
+	},
 	"windows": {
 		{"Files that Windows makes, or always keeps locked.", "Temporary files, and files that Windows makes by itself or always keeps locked", []string{
 			"Thumbs.db",
@@ -152,7 +177,7 @@ connections: %d
 // configuration.
 func KeepAwakeSetting(keep bool) string {
 	return fmt.Sprintf(`# true keeps the computer from going to sleep by itself during a backup, while it is
-# plugged in. You can still put it to sleep, or close the lid.
+# plugged in. You can still put it to sleep, or close the lid. It does nothing on Linux.
 keep_awake: %v
 `, keep)
 }
@@ -196,6 +221,25 @@ func AboutRule(system, home, rule string) string {
 		}
 	}
 	return ""
+}
+
+// PhotosSetting returns the setting photos, as YAML with a comment, for a new configuration
+// on system, or "" if it has no Photos library.
+func PhotosSetting(system string) string {
+	if system != "darwin" {
+		return ""
+	}
+	return `
+# enabled: true backs up the Photos library, also what is only in iCloud. That is
+# fetched in portions, and nothing is fetched when less than keep_free is free on this
+# Mac. Photos keeps a copy of what is fetched, so the disk fills up to that limit, if
+# macOS does not remove the copies again. It needs Rootcellar.app.
+photos:
+  enabled: false
+  every: 24h
+  portion: 10GB
+  keep_free: 20GB
+`
 }
 
 // SuggestedExcludes returns the setting exclude, as YAML with comments, for a new

@@ -47,8 +47,9 @@ type Status struct {
 	Installed, Running bool
 	Soon               bool   // it does not run yet, but the system starts it soon, as the computer has just started
 	DataDir            string // as in Job
-	App                string // the app that uninstall leaves in place; "" if there is none
+	App                string // the app, or program on Linux, that uninstall leaves in place; "" if there is none
 	Folder             string // the folder with the program that uninstall removes; "" if there is none
+	Lingers            bool   // the jobs of this user also run when they are not logged in; only on Linux
 }
 
 // Copies are the apps of Rootcellar on a Mac, or the programs on Windows.
@@ -84,7 +85,9 @@ type Installed struct {
 	Version string // as in 0.1.42; "" if it is not known, as is the next one
 	Before  string // the version that was there and is replaced; "" also if there was none
 	Other   string // another copy of the app, which the job does not use; "" if there is none
-	NoPath  error  // why the shell does not find the command rootcellar; only on Windows
+	NoPath  error  // why the shell does not find the command rootcellar; not on macOS
+	// OnlyLoggedIn is why the job does not run when the person is not logged in; only on Linux.
+	OnlyLoggedIn error
 }
 
 // Job is what to install.
