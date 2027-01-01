@@ -18,12 +18,12 @@ import (
 	"github.com/tn8or/rootcellar/internal/service"
 )
 
-// appIn puts this test beside rootcellar.exe, as the app is. The folder has a name that
-// must be quoted.
+// appIn puts this test beside the program rootcellar, as the app is, with the names that they
+// have on the page with the downloads. The folder has a name that must be quoted.
 func (i *installation) appIn(folder string) (app, program string) {
 	i.t.Helper()
 	dir := filepath.Join(i.dir, folder)
-	app, program = filepath.Join(dir, "rootcellar-app.exe"), filepath.Join(dir, "rootcellar.exe")
+	app, program = filepath.Join(dir, "rootcellar-app-windows-amd64.exe"), filepath.Join(dir, "rootcellar-windows-amd64.exe")
 	if err := exec.Command("cmd", "/c", "mkdir", dir).Run(); err != nil {
 		i.t.Fatal(err)
 	}

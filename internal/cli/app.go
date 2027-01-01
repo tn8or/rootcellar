@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -71,15 +72,32 @@ func Explain(err error) *AppError {
 func NewApp(p Program, dataDir string) *App {
 	a := &App{program: p, dataDir: dataDir, now: time.Now, hasAccess: readsAll}
 	if own, err := os.Executable(); err == nil {
-		tool := filepath.Join(filepath.Dir(own), "rootcellar")
-		if onWindows {
-			tool += ".exe"
-		}
-		if _, err := os.Stat(tool); err == nil {
-			a.tool, a.program.tool = tool, tool
-		}
+		a.tool = toolBeside(own)
+		a.program.tool = a.tool
 	}
 	return a
+}
+
+// toolBeside returns the program rootcellar that belongs to the app own, or "". On the page with
+// the downloads, each has its system in its name. The one that is named like the app is first, as
+// one from before may be there too.
+func toolBeside(own string) string {
+	dir, name := filepath.Split(own)
+	exe := ""
+	if onWindows {
+		exe = ".exe"
+	}
+	for _, name := range []string{
+		strings.Replace(name, "rootcellar-app", "rootcellar", 1),
+		"rootcellar" + exe,
+		"rootcellar-" + runtime.GOOS + "-" + runtime.GOARCH + exe,
+	} {
+		tool := filepath.Join(dir, name)
+		if info, err := os.Stat(tool); err == nil && info.Mode().IsRegular() && tool != filepath.Clean(own) {
+			return tool
+		}
+	}
+	return ""
 }
 
 // call is for one thing to do.

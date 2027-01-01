@@ -76,7 +76,8 @@ jobs:
         with:
           pattern: windows-part-*
           path: parts
-      - run: .github/test-part.sh check parts/*
+          merge-multiple: true
+      - run: .github/test-part.sh check parts
 
   # The page of the desktop app in a browser, with a bridge that is not Go.
   page:
@@ -130,17 +131,22 @@ jobs:
         run: packaging/windows/build.sh "0.1.$GITHUB_RUN_NUMBER" "$RUNNER_TEMP/app"
       - name: Check that it knows its commit
         run: |
-          go version -m "$RUNNER_TEMP/app/rootcellar-app.exe" > "$RUNNER_TEMP/about.txt"
+          go version -m "$RUNNER_TEMP/app/rootcellar-app-windows-amd64.exe" > "$RUNNER_TEMP/about.txt"
           grep -F "vcs.revision=$(git rev-parse HEAD)" "$RUNNER_TEMP/about.txt"
           grep -F vcs.modified=false "$RUNNER_TEMP/about.txt"
       - uses: actions/upload-artifact@v7
         with:
-          path: ${{ runner.temp }}/app/rootcellar-app.exe
+          path: ${{ runner.temp }}/app/rootcellar-app-windows-amd64.exe
+          archive: false
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          path: ${{ runner.temp }}/app/THIRD-PARTY-NOTICES.txt
           archive: false
           if-no-files-found: error
       - name: Open the window
         working-directory: desktop
-        run: ROOTCELLAR_WINDOW=$(cygpath -w "$RUNNER_TEMP/app/rootcellar-app.exe") go test -count=1 -v -tags production -run '^TestWindow' .
+        run: ROOTCELLAR_WINDOW=$(cygpath -w "$RUNNER_TEMP/app/rootcellar-app-windows-amd64.exe") go test -count=1 -v -tags production -run '^TestWindow' .
 
   # Program files to download from every run. They are not signed.
   build:
@@ -326,7 +332,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           ls -l dist
-          files=(dist/rootcellar-windows-amd64.exe dist/rootcellar-darwin-arm64 dist/rootcellar-darwin-amd64
+          files=(dist/rootcellar-app-windows-amd64.exe dist/rootcellar-windows-amd64.exe dist/THIRD-PARTY-NOTICES.txt dist/rootcellar-darwin-arm64 dist/rootcellar-darwin-amd64
             dist/rootcellar-linux-amd64 dist/rootcellar-linux-arm64 dist/rootcellar-linux-amd64.deb dist/rootcellar-linux-arm64.deb)
           cat > notes.md <<END
           The newest version from main, for testing. It is replaced on every change, and it is not yet for real data.

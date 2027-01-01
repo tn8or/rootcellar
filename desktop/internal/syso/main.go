@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
-// Command syso writes the icon, the version and the manifest of rootcellar-app.exe to a file
+// Command syso writes the icon, the version and the manifest of rootcellar-app-windows-amd64.exe to a file
 // that "go build" takes into the program.
 //
 //	go run ./internal/syso <version> <rootcellar.ico> rsrc_windows_amd64.syso
@@ -61,7 +61,7 @@ func write(number, ico, output string) error {
 		version.FileDescription:  "Rootcellar", // the name in Task Manager and on the taskbar
 		version.ProductVersion:   number,
 		version.FileVersion:      number,
-		version.OriginalFilename: "rootcellar-app.exe",
+		version.OriginalFilename: "rootcellar-app-windows-amd64.exe",
 		version.LegalCopyright:   "MPL-2.0",
 	} {
 		if err := info.Set(version.LangDefault, key, value); err != nil {

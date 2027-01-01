@@ -528,7 +528,7 @@ func (a *App) installJob(ctx context.Context, choose func(service.Copies) (strin
 		return none, Explain(err)
 	}
 	if onWindows && a.tool == "" {
-		return none, &AppError{"no-program", "The program rootcellar.exe is not beside this one, so nothing can be installed.", "Unpack the whole file that you have downloaded, and open Rootcellar from there."}
+		return none, &AppError{"no-program", "The program rootcellar.exe is not beside this one, so nothing can be installed.", "Download rootcellar-windows-amd64.exe too, and put it in the same folder as this one. Then open Rootcellar again."}
 	} else if !onWindows {
 		if err := c.Service.Check(); err != nil {
 			return none, Explain(err)

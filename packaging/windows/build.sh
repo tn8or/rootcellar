@@ -1,5 +1,5 @@
 #!/bin/bash
-# Makes rootcellar-app.exe, with its icon and version, and puts the licences beside it, from the source in this repository.
+# Makes rootcellar-app-windows-amd64.exe, with its icon and version, and puts the licences beside it, from the source in this repository.
 # Runs on any system with Go.
 #
 #   packaging/windows/build.sh <version> <output folder>
@@ -21,5 +21,5 @@ trap 'rm -f "$resources"' EXIT
 GOOS='' GOARCH='' go run ./internal/syso "$version" ../assets/icon/rootcellar.ico "$resources"
 # windowsgui: no console window. production: no developer tools, and no server for them.
 GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -tags production \
-  -ldflags "-H windowsgui -s -w -X main.number=$version" -o "$out/rootcellar-app.exe" .
+  -ldflags "-H windowsgui -s -w -X main.number=$version" -o "$out/rootcellar-app-windows-amd64.exe" .
 cp internal/notices/THIRD-PARTY-NOTICES.txt "$out/"
