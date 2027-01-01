@@ -1,0 +1,85 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package ui
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"regexp"
+	"strings"
+	"testing"
+)
+
+func get(p *Page, method, path string) *httptest.ResponseRecorder {
+	w := httptest.NewRecorder()
+	p.ServeHTTP(w, httptest.NewRequest(method, "http://wails.localhost"+path, nil))
+	return w
+}
+
+func TestPage(t *testing.T) {
+	p := New(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("bridge")) }))
+	for path, kind := range map[string]string{
+		"/": "text/html", "/style.css": "text/css", "/app.js": "text/javascript", "/bridge.js": "text/javascript",
+		"/texts.js": "text/javascript", "/icon.svg": "image/svg+xml", "/bridge": "",
+	} {
+		w := get(p, http.MethodGet, path)
+		if w.Code != http.StatusOK || !strings.HasPrefix(w.Header().Get("Content-Type"), kind) || w.Body.Len() == 0 {
+			t.Errorf("%s: %d %s", path, w.Code, w.Header().Get("Content-Type"))
+		}
+		for _, rule := range []string{"default-src 'none'", "script-src 'self'", "connect-src 'self'", "form-action 'none'", "base-uri 'none'"} {
+			if !strings.Contains(w.Header().Get("Content-Security-Policy"), rule) {
+				t.Errorf("%s: no %s", path, rule)
+			}
+		}
+		if w.Header().Get("X-Content-Type-Options") != "nosniff" || w.Header().Get("Cache-Control") != "no-store" {
+			t.Errorf("%s: %v", path, w.Header())
+		}
+	}
+	if got := get(p, http.MethodGet, "/bridge").Body.String(); got != "bridge" {
+		t.Error(got)
+	}
+	// Above all not what Wails offers a page.
+	for _, path := range []string{"/wails/runtime", "/wails/runtime.js", "/wails/custom.js", "/ui.go", "/ui_test.go", "/../ui.go", "/index.html/", "/bridge/x"} {
+		if w := get(p, http.MethodGet, path); w.Code != http.StatusNotFound {
+			t.Errorf("%s: %d", path, w.Code)
+		}
+	}
+	if w := get(p, http.MethodPost, "/"); w.Code != http.StatusMethodNotAllowed {
+		t.Errorf("POST: %d", w.Code)
+	}
+}
+
+// The policy would stop these, but only when the page runs.
+func TestPageHasNothingInline(t *testing.T) {
+	html, err := files.ReadFile("index.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, wrong := range []string{`(?i)\son\w+=`, `(?i)\sstyle=`, `(?i)<style`, `(?i)<script[^>]*>[^<]`, `(?i)https?://`} {
+		if found := regexp.MustCompile(wrong).Find(html); found != nil {
+			t.Errorf("index.html has %q", found)
+		}
+	}
+}
+
+func TestLeft(t *testing.T) {
+	p := New(nil)
+	load := func() { get(p, http.MethodGet, "/") }
+	check := func(what string, want bool) {
+		t.Helper()
+		if got := p.Left(); got != want {
+			t.Errorf("%s: %v", what, got)
+		}
+	}
+	load()
+	check("the own page", false)
+	get(p, http.MethodGet, "/style.css")
+	check("another page", true)
+	load()
+	check("back again", false)
+	check("another page again", true)
+	check("the way back failed", false) // and would fail for ever
+	load()
+	check("back at last", false)
+	check("another page after that", true)
+}

@@ -9,7 +9,7 @@
 	<key>CFBundleDisplayName</key>
 	<string>Rootcellar</string>
 	<key>CFBundleExecutable</key>
-	<string>rootcellar</string>
+	<string>rootcellar-app</string>
 	<key>CFBundleIconFile</key>
 	<string>rootcellar</string>
 	<key>CFBundlePackageType</key>
@@ -24,8 +24,11 @@
 	<!-- The oldest macOS that Go 1.27 runs on. -->
 	<key>LSMinimumSystemVersion</key>
 	<string>13.0</string>
-	<!-- No window and no icon in the Dock. -->
+	<!-- The program in the background has no icon in the Dock. The app shows one itself
+	     while its window is open. -->
 	<key>LSUIElement</key>
+	<true/>
+	<key>NSHighResolutionCapable</key>
 	<true/>
 </dict>
 </plist>

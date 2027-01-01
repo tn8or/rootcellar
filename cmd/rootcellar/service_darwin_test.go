@@ -221,6 +221,49 @@ func TestServiceInstall(t *testing.T) {
 	i.say(i.installed, 0, words("status"), `Start it with "rootcellar run"`)
 }
 
+// An update does not disturb the window that is open, and the new one works after it.
+func TestServiceInstallWhileOpen(t *testing.T) {
+	i := newInstallation(t)
+	i.install(i.app)
+	before := i.installedApp()
+	window := func() string { return i.program(i.installed) + "-app" }
+
+	open := exec.Command(window())
+	if err := open.Start(); err != nil {
+		t.Fatal(err)
+	}
+	ended := make(chan error, 1)
+	go func() { ended <- open.Wait() }()
+	defer open.Process.Kill()
+	stillOpen := func(when string) {
+		t.Helper()
+		select {
+		case err := <-ended:
+			i.fatalf("the window closed %s: %v", when, err)
+		case <-time.After(5 * time.Second):
+		}
+	}
+	stillOpen("when it was opened")
+
+	i.install(i.app)
+	if os.SameFile(before, i.installedApp()) {
+		t.Error("the app was not replaced")
+	}
+	i.wantRunning()
+	stillOpen("when the app was replaced")
+	if err := open.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	<-ended
+
+	result := filepath.Join(i.dir, "self-test.json")
+	out, err := exec.Command(window(), "--self-test", result).CombinedOutput()
+	b, _ := os.ReadFile(result)
+	if want := `{"window":true,"tray":true,"bridge":true}`; err != nil || strings.TrimSpace(string(b)) != want {
+		t.Errorf("the new app: %v, %s\n%s", err, b, out)
+	}
+}
+
 func TestServiceControl(t *testing.T) {
 	i := newInstallation(t)
 	i.install(i.app)

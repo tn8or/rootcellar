@@ -55,6 +55,10 @@ jobs:
           echo "RESTIC_BIN=$bin" >> "$GITHUB_ENV"
       - run: go vet ./...
       - run: go test ./...
+      # What the desktop app has without a window. The rest is in the jobs desktop-app
+      # and mac-app, as it needs Windows or a Mac.
+      - run: go test ./internal/... ./ui
+        working-directory: desktop
 
   # Installs the service, which only this may do, as the test takes the name Rootcellar.
   windows-service:
@@ -71,6 +75,38 @@ jobs:
         run: |
           go build -trimpath -o "$RUNNER_TEMP/rootcellar.exe" ./cmd/rootcellar
           ROOTCELLAR_APP=$(cygpath -w "$RUNNER_TEMP/rootcellar.exe") go test -count=1 -v -timeout 20m -run '^TestService' ./cmd/rootcellar
+
+  # The window for Windows, and that it opens.
+  desktop-app:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: "**/go.sum"
+      - run: go vet -tags production ./...
+        working-directory: desktop
+      - name: Build
+        run: packaging/windows/build.sh "0.1.$GITHUB_RUN_NUMBER" "$RUNNER_TEMP/app"
+      - name: Check that it knows its commit
+        run: |
+          go version -m "$RUNNER_TEMP/app/rootcellar-app.exe" > "$RUNNER_TEMP/about.txt"
+          grep -F "vcs.revision=$(git rev-parse HEAD)" "$RUNNER_TEMP/about.txt"
+          grep -F vcs.modified=false "$RUNNER_TEMP/about.txt"
+      - uses: actions/upload-artifact@v7
+        with:
+          path: ${{ runner.temp }}/app/rootcellar-app.exe
+          archive: false
+          if-no-files-found: error
+      - name: Open the window
+        working-directory: desktop
+        run: ROOTCELLAR_WINDOW=$(cygpath -w "$RUNNER_TEMP/app/rootcellar-app.exe") go test -count=1 -v -tags production -run '^TestWindow' .
 
   # Program files to download from every run. They are not signed.
   build:
@@ -143,6 +179,9 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
+          cache-dependency-path: "**/go.sum"
+      - run: go vet -tags production ./...
+        working-directory: desktop
       - name: Build
         run: packaging/macos/build.sh "0.1.$GITHUB_RUN_NUMBER" - "$RUNNER_TEMP/app"
       - name: Check the signature, and that the program starts and knows its commit
@@ -152,6 +191,20 @@ jobs:
           version=$("$app/Contents/MacOS/rootcellar" version)
           echo "$version"
           [[ $version == *"$(git rev-parse --short=12 HEAD)"* && $version != *dirty* ]]
+          for program in rootcellar rootcellar-app; do
+            lipo "$app/Contents/MacOS/$program" -verify_arch arm64 x86_64
+            ls -l "$app/Contents/MacOS/$program"
+          done
+          go version -m "$app/Contents/MacOS/rootcellar-app" > "$RUNNER_TEMP/about.txt"
+          grep -F "vcs.revision=$(git rev-parse HEAD)" "$RUNNER_TEMP/about.txt"
+          grep -F vcs.modified=false "$RUNNER_TEMP/about.txt"
+          vtool -show-build "$app/Contents/MacOS/rootcellar-app"
+      - name: Open the window
+        working-directory: desktop
+        run: ROOTCELLAR_WINDOW=$RUNNER_TEMP/app/Rootcellar.app/Contents/MacOS/rootcellar-app go test -count=1 -v -tags production -run '^TestWindow' .
+      - name: Trial, which program in an app macOS gives an access to
+        if: always()
+        run: .github/scripts/access-trial.sh
       - name: Make the zip file
         run: ditto -c -k --keepParent "$RUNNER_TEMP/app/Rootcellar.app" "$RUNNER_TEMP/Rootcellar.app.zip"
       - uses: actions/upload-artifact@v7

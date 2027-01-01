@@ -1,0 +1,2 @@
+# Made for every build, see packaging/windows/build.sh.
+*.syso
