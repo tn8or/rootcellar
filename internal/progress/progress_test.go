@@ -93,6 +93,10 @@ func TestLeft(t *testing.T) {
 	if left, ok := b.read().Left(); ok {
 		t.Errorf("%v left, without progress", left)
 	}
+	r = Report{Counted: true, SpeedKnown: true, Speed: 1, Progress: restic.Progress{BytesDone: 1e12, TotalBytes: 2e12}}
+	if left, ok := r.Left(); ok {
+		t.Errorf("%v left, at a byte a second", left)
+	}
 	// Without the speed, as for a restore, the average has to do.
 	r = Report{Counted: true, Worked: 10 * time.Minute, Progress: restic.Progress{BytesDone: 50, TotalBytes: 100}}
 	if left, ok := r.Left(); !ok || left.Round(time.Second) != 10*time.Minute {

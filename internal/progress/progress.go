@@ -24,6 +24,9 @@ const (
 	longestGap = 30 * time.Second
 	// tooOld is the age at which a report tells nothing about now.
 	tooOld = 2 * time.Minute
+	// longestLeft is the longest time left that is told. A longer one only means that
+	// the backup hardly moves now.
+	longestLeft = 60 * 24 * time.Hour
 )
 
 // Report is how far the backup of Folder was at the time At.
@@ -55,7 +58,11 @@ func (r Report) Left() (time.Duration, bool) {
 	if !r.Counted || speed <= 0 || r.BytesDone <= 0 || r.BytesDone < r.TotalBytes/10 {
 		return 0, false
 	}
-	return time.Duration(float64(max(r.TotalBytes-r.BytesDone, 0)) / speed * float64(time.Second)), true
+	seconds := float64(max(r.TotalBytes-r.BytesDone, 0)) / speed
+	if seconds > longestLeft.Seconds() {
+		return 0, false
+	}
+	return time.Duration(seconds * float64(time.Second)), true
 }
 
 type sample struct {
