@@ -321,7 +321,15 @@ func TestRestoreProblem(t *testing.T) {
 	for i := range failedListed + 5 {
 		damaged.Items = append(damaged.Items, fmt.Sprintf("/docs/f%d", i))
 	}
+	// Killed on the way, restic has told only what failed until then.
+	if note := restoreNote(damaged, target); strings.Contains(note, "The other files are in") || !strings.Contains(note, "some may be missing or cut short") {
+		t.Errorf("cut off: %s", note)
+	}
+	damaged.Ended = true
 	note := restoreNote(damaged, target)
+	if !strings.Contains(note, "The other files are in "+target) {
+		t.Errorf("with the others: %s", note)
+	}
 	if !strings.Contains(note, filepath.Join("docs", "f0")+"\n") || strings.Contains(note, fmt.Sprintf("f%d\n", failedListed)) || !strings.Contains(note, "and 5 more") {
 		t.Errorf("with names: %s", note)
 	}

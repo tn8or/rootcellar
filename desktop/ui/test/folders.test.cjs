@@ -222,6 +222,18 @@ test("a click on Remove stays where it is", async (t) => {
   assert.equal(await focused(page), "Remove GPUCache");
 });
 
+// The browser tells that a group was opened a little later, and a busy computer much later.
+test("a group stays open also if the browser has not told yet that it is", async (t) => {
+  const { page } = await start(t);
+  const found = await page.getByText("Caches. Programs fill them again. (2)").evaluate((summary) => {
+    summary.click();
+    const group = summary.parentElement;
+    group.querySelector("button").click();
+    return [document.activeElement.ariaLabel, document.activeElement.closest("details").open];
+  });
+  assert.deepEqual(found, ["Remove GPUCache", true]);
+});
+
 test("each button can be told from the others", async (t) => {
   const { page } = await start(t);
   await page.locator("#edit details").evaluateAll((all) => all.forEach((d) => { d.open = true; }));

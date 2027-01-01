@@ -30,8 +30,16 @@ type fake struct {
 	saveErr           error
 	useErr            error
 	change            config.Change
-	running           string // the backup that runs
-	runningErr        error
+
+	mu         sync.Mutex // as useAfter looks at these while the test goes on
+	running    string     // the backup that runs
+	runningErr error
+}
+
+func (e *fake) runs(backup string, err error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.running, e.runningErr = backup, err
 }
 
 func (e *fake) note(what string) {
@@ -51,7 +59,11 @@ func (e *fake) SaveFolders(_ context.Context, c config.Change, version string) e
 	e.change, e.savedQuiet = c, e.pages.Quiet.Load()
 	return e.saveErr
 }
-func (e *fake) RunningBackup(context.Context) (string, error) { return e.running, e.runningErr }
+func (e *fake) RunningBackup(context.Context) (string, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.running, e.runningErr
+}
 func (e *fake) Within(_ context.Context, d cli.Draft) ([]cli.Within, error) {
 	e.note("within " + d.Folders[0].Path)
 	return []cli.Within{{Path: d.Folders[0].Path, In: "/a", LeftOut: true}}, nil
@@ -161,7 +173,8 @@ func TestUseLater(t *testing.T) {
 				e, want := newPages(t)
 				told := ""
 				e.pages.Tell = func(text string) { told = text }
-				e.running, e.useErr = "1", tc.err
+				e.useErr = tc.err
+				e.runs("1", nil)
 				want("saveFolders", later, `"state":"later"`)
 				time.Sleep(time.Hour)
 				synctest.Wait()
@@ -171,7 +184,7 @@ func TestUseLater(t *testing.T) {
 				if tc.again {
 					want("saveFolders", strings.Replace(later, "false", "true", 1), `"state":"used"`)
 				}
-				e.running = tc.next
+				e.runs(tc.next, nil)
 				time.Sleep(time.Minute)
 				synctest.Wait()
 				if !slices.Equal(e.did, tc.did) || e.pages.Waiting() || told != tc.told || !e.quiet || e.pages.Quiet.Load() {
@@ -186,14 +199,15 @@ func TestUseLater(t *testing.T) {
 		if !slices.Equal(e.did, []string{"save v1", "use"}) || e.pages.Waiting() {
 			t.Errorf("did %q", e.did)
 		}
-		e.did, e.running, e.saveErr = nil, "1", &cli.AppError{Code: "changed", Text: "no"}
+		e.did, e.saveErr = nil, &cli.AppError{Code: "changed", Text: "no"}
+		e.runs("1", nil)
 		want("saveFolders", later, `"code":"changed"`)
 		if e.pages.Waiting() {
 			t.Error("waits, but nothing was saved")
 		}
 		e.saveErr = nil
 		want("saveFolders", later, `"state":"later"`)
-		e.runningErr = errors.New("gone") // as when the setup was removed
+		e.runs("", errors.New("gone")) // as when the setup was removed
 		time.Sleep(time.Hour)
 		synctest.Wait()
 		if e.pages.Waiting() {

@@ -298,8 +298,12 @@ export class FoldersPage {
   #rulesEditor({ where, name, rules, set, folders }, row = null) {
     const labelled = (text, onclick) => button(text, `${text} ${where}`, onclick);
     const lists = make("div", "groups");
-    const open = new Set([""]);
-    const update = () => {
+    let shown = new Map(); // the groups on the page, by what they are for
+    // update writes the lists again. A group that is open stays so, and that is asked of the
+    // group, as its event comes late. opened has those to open.
+    const update = (opened = []) => {
+      const open = new Set([...opened, ...Array.from(shown).filter(([, group]) => group.open).map(([about]) => about)]);
+      shown = new Map();
       const groups = new Map([["", []]]);
       for (const rule of rules()) groups.set(rule.about, [...(groups.get(rule.about) ?? []), rule]);
       if (groups.size > 1 && groups.get("").length === 0) groups.delete("");
@@ -310,7 +314,7 @@ export class FoldersPage {
         if (about === "") return make("div", "", ...(groups.size > 1 ? [make("h3", "", words.own)] : []), ...(all.length ? [list] : row ? [] : [make("p", "quiet", words.nothing)])); // its summary tells it
         const group = make("details", "", make("summary", "", fill(words.group, { about, count: all.length })), list);
         group.open = open.has(about);
-        group.ontoggle = () => { if (group.open) open.add(about); else open.delete(about); };
+        shown.set(about, group);
         return group;
       }));
     };
@@ -334,8 +338,7 @@ export class FoldersPage {
         return;
       }
       set([...rules(), ...fresh]);
-      for (const rule of fresh) open.add(rule.about);
-      update();
+      update(fresh.map((rule) => rule.about));
       this.#announce(fill(words.ruleAdded, told));
     };
     const pick = async (kind) => {
