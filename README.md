@@ -77,9 +77,12 @@ To update, delete the old download first, or the new one gets another name, such
 
 #### The Photos library
 
-If Photos on your Mac is set to "Optimize Mac Storage", most of your originals are only in iCloud, and a backup of your folders does not have them. To back them up too, set `enabled` under `photos` in the configuration, and add it if it is not there:
+If Photos on your Mac is set to "Optimize Mac Storage", most of your originals are only in iCloud, and a backup of your folders does not have them. To back them up too, set `enabled` under `photos` in the configuration, and add it if it is not there. It is a setting of its own, and not one of the `folders`:
 
 ```yaml
+folders:
+  - path: ~/Documents
+
 photos:
   enabled: true
   portion: 10GB     # fetched before it is backed up and emptied again

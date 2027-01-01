@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -291,11 +292,28 @@ func explain(err error) error {
 	if !errors.As(err, &wrong) {
 		return err
 	}
-	var lines []string
+	var lines, misplaced []string
 	for _, line := range wrong.Errors {
+		if m := unknownSetting.FindStringSubmatch(line); m != nil && isTopSetting(m[2]) {
+			misplaced = append(misplaced, fmt.Sprintf(`%s"%s" is in the wrong place. It is a setting of its own, like folders, so write it at the very start of a line, without spaces or "-" before it`, m[1], m[2]))
+		}
 		lines = append(lines, unknownSetting.ReplaceAllString(line, `${1}unknown setting "${2}", misspelled or from a newer version of Rootcellar`))
 	}
+	if len(misplaced) > 0 {
+		lines = misplaced // the others may only be what belongs to it
+	}
 	return errors.New(strings.Join(lines, "\n"))
+}
+
+// isTopSetting tells whether the configuration has a setting with this name that is not
+// inside another one.
+func isTopSetting(name string) bool {
+	for f := range reflect.TypeFor[file]().Fields() {
+		if tag, _, _ := strings.Cut(f.Tag.Get("yaml"), ","); tag == name {
+			return true
+		}
+	}
+	return false
 }
 
 // Fingerprint returns a hash that differs between configurations that mean something
