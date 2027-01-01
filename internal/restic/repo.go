@@ -39,6 +39,9 @@ type Repo struct {
 	// folder that Backup was given. It is called on the goroutine that called Backup.
 	OnProgress func(folder string, p Progress)
 
+	// OnRestore is as OnProgress, while Restore runs.
+	OnRestore func(RestoreProgress)
+
 	// CloudFiles makes Backup also read files that are only in the cloud.
 	CloudFiles bool
 
@@ -56,6 +59,10 @@ type Progress struct {
 	BytesDone, TotalBytes int64
 	SecondsLeft           int64 // 0 if restic does not know yet, or hardly moves
 }
+
+// RestoreProgress is how far a restore is. What is done is not verified yet. The total is 0
+// until restic has looked at all folders.
+type RestoreProgress struct{ BytesDone, TotalBytes int64 }
 
 // FileError is a file or folder that could not be read.
 type FileError struct{ Path, Message string }
@@ -81,7 +88,8 @@ type Snapshot struct {
 	Machine string `json:"hostname"`
 	// Summary is about the backup that made it; nil if that was not saved.
 	Summary *struct {
-		Files int `json:"total_files_processed"`
+		Files int       `json:"total_files_processed"`
+		End   time.Time `json:"backup_end"`
 	} `json:"summary"`
 }
 
@@ -125,10 +133,13 @@ type message struct {
 	// summary of a restore, and status of a backup
 	TotalFiles int `json:"total_files"`
 
+	// status and summary of a restore
+	BytesRestored int64 `json:"bytes_restored"`
+
 	// status of a backup
 	FilesDone   int   `json:"files_done"`
 	BytesDone   int64 `json:"bytes_done"`
-	TotalBytes  int64 `json:"total_bytes"`
+	TotalBytes  int64 `json:"total_bytes"` // also of a restore
 	SecondsLeft int64 `json:"seconds_remaining"`
 }
 
@@ -658,6 +669,31 @@ func (r *Repo) RemoveKey(ctx context.Context, id string) error {
 // List returns everything in a snapshot, including the folders above the one
 // that was backed up.
 func (r *Repo) List(ctx context.Context, snapshotID string) ([]Node, error) {
+	return r.list(ctx, snapshotID)
+}
+
+// ListFolder returns what is in one folder of a snapshot, without what is in the folders
+// there. The path is as from List, or "/". The error is NotInSnapshot if there is no such
+// folder.
+func (r *Repo) ListFolder(ctx context.Context, snapshotID, folder string) ([]Node, error) {
+	folder = path.Clean("/" + folder)
+	nodes, err := r.list(ctx, snapshotID, folder)
+	if err != nil {
+		return nil, err
+	}
+	// restic also lists the folder itself, and says nothing if it is not there.
+	found := folder == "/"
+	nodes = slices.DeleteFunc(nodes, func(n Node) bool {
+		found = found || n.Path == folder && n.Type == "dir"
+		return n.Path == folder || path.Dir(n.Path) != folder
+	})
+	if !found {
+		return nil, notReported(NotInSnapshot, "there is no folder %s in the snapshot", folder)
+	}
+	return nodes, nil
+}
+
+func (r *Repo) list(ctx context.Context, snapshotID string, folders ...string) ([]Node, error) {
 	if err := checkSnapshotID(snapshotID); err != nil {
 		return nil, err
 	}
@@ -673,7 +709,7 @@ func (r *Repo) List(ctx context.Context, snapshotID string) ([]Node, error) {
 		} else if n.Message == "node" {
 			nodes = append(nodes, n.Node)
 		}
-	}, "ls", "--json", "--", snapshotID)
+	}, append([]string{"ls", "--json", "--", snapshotID}, folders...)...)
 	if err := errors.Join(r.checkLost(ctx, err), bad); err != nil {
 		return nil, err
 	}
@@ -788,12 +824,6 @@ func (r *Repo) Restore(ctx context.Context, snapshotID, item, targetDir string) 
 		return fmt.Errorf("%s %w", targetDir, ErrNotEmpty)
 	}
 
-	args := []string{"restore", "--json", "--verify", "--target=" + targetDir}
-	item = path.Clean("/" + item)
-	parent, name := path.Split(item)
-	if name != "" {
-		args = append(args, "--include=/"+EscapePattern(name))
-	}
 	restored := 0
 	var items []string
 	seen := map[string]bool{}
@@ -806,8 +836,13 @@ func (r *Repo) Restore(ctx context.Context, snapshotID, item, targetDir string) 
 	lost := ""
 	err = r.run(ctx, func(m message) {
 		switch m.Type {
-		case "summary":
-			restored = m.TotalFiles
+		case "status", "summary":
+			if m.Type == "summary" {
+				restored = m.TotalFiles
+			}
+			if r.OnRestore != nil {
+				r.OnRestore(RestoreProgress{m.BytesRestored, m.TotalBytes})
+			}
 		case "error":
 			if m.Item != "" && !seen[m.Item] {
 				seen[m.Item] = true
@@ -825,26 +860,70 @@ func (r *Repo) Restore(ctx context.Context, snapshotID, item, targetDir string) 
 				lost = m.Error.Message
 			}
 		}
-	}, append(args, "--", snapshotID+":"+parent)...)
+	}, restoreArgs(snapshotID, item, "--verify", "--target="+targetDir)...)
 	var e *Error
 	if errors.As(err, &e) && e.ExitCode == 1 && e.Kind != Interrupted && fileKind != Unknown {
 		return &Error{Kind: fileKind, ExitCode: e.ExitCode, Message: e.Message + "\n" + fileMessage,
 			WrongData: strings.Contains(reason(fileMessage), wrongText)}
 	}
 	if err == nil && restored == 0 {
-		return notReported(NotInSnapshot, "%s is not in the snapshot", item)
+		return notReported(NotInSnapshot, "%s is not in the snapshot", path.Clean("/"+item))
 	}
 	if e != nil && e.Kind == TargetFull && strings.Contains(e.Message, targetDir) {
 		e.Kind = LocalDiskFull
 	}
 	if e != nil && e.Kind == Unknown {
-		if strings.HasPrefix(e.Message, "path ") && reason(e.Message) == "not found" {
+		if isNoPath(e) {
 			e.Kind = NotInSnapshot
 		} else if lost != "" {
 			e.Message = lost
 		}
 	}
 	return r.checkLost(ctx, err)
+}
+
+// restoreArgs returns the arguments to restore item, under its own name.
+func restoreArgs(snapshotID, item string, options ...string) []string {
+	args := append([]string{"restore", "--json"}, options...)
+	parent, name := path.Split(path.Clean("/" + item))
+	if name != "" {
+		args = append(args, "--include=/"+EscapePattern(name))
+	}
+	return append(args, "--", snapshotID+":"+parent)
+}
+
+// isNoPath tells whether a restore found no folder with what was asked for.
+func isNoPath(e *Error) bool {
+	return strings.HasPrefix(e.Message, "path ") && reason(e.Message) == "not found"
+}
+
+// RestoreSize returns how many bytes of files Restore would write in targetDir. It reads the
+// folders in the snapshot, but no files, and writes nothing.
+func (r *Repo) RestoreSize(ctx context.Context, snapshotID, item, targetDir string) (size int64, err error) {
+	if err := checkSnapshotID(snapshotID); err != nil {
+		return 0, err
+	}
+	found := 0
+	err = r.run(ctx, func(m message) {
+		if m.Type == "summary" {
+			found, size = m.TotalFiles, m.TotalBytes
+		}
+	}, restoreArgs(snapshotID, item, "--dry-run", "--target="+targetDir)...)
+	var e *Error
+	if errors.As(err, &e) && e.Kind == Unknown && isNoPath(e) {
+		e.Kind = NotInSnapshot
+	}
+	if err == nil && found == 0 {
+		return 0, notReported(NotInSnapshot, "%s is not in the snapshot", item)
+	}
+	return size, r.checkLost(ctx, err)
+}
+
+// CannotLock tells whether restic stopped as the target did not let it write its lock, such as
+// one that is full. It can still read with Runner.NoLock.
+func CannotLock(err error) bool {
+	var e *Error
+	return errors.As(err, &e) && strings.HasPrefix(e.Message, "unable to create lock in backend: ")
 }
 
 // checkLost returns err as Damaged if it is about a missing data file, unless the

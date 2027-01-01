@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
-// Package paths compares places in the file system.
+// Package paths compares and finds places in the file system.
 package paths
 
 import (
