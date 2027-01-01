@@ -20,7 +20,7 @@ var windowsAMD64 = asset{
 	"b0dd1fd21eea5d8fe1325f55f7118213c21f36de8a261e04c0624a5ab9fd7830",
 }
 
-// assets are by GOOS and GOARCH. Linux is for development and tests.
+// assets are by GOOS and GOARCH.
 var assets = map[string]asset{
 	"darwin_amd64": {
 		"restic_" + Version + "_darwin_amd64.bz2",
@@ -36,6 +36,11 @@ var assets = map[string]asset{
 		"restic_" + Version + "_linux_amd64.bz2",
 		"f415415624dcc452f2a02b8c33641791a8c6d6d3b65bbb3543fcf9a25151585c",
 		"20d4142678d0d95ec11a4759def1b73fd9190abc9ca19e4b62d067c0b387e639",
+	},
+	"linux_arm64": {
+		"restic_" + Version + "_linux_arm64.bz2",
+		"a5f64aaab53d51e311fa3829124c5b703f2d14cf187d8640b6be3b2b49376465",
+		"2fb45ac6f9071b6f20eb883953a188f9e7c7cb6bbe43c67a2e47ada4e85ee7f0",
 	},
 	"windows_amd64": windowsAMD64,
 	// The release has no program for Windows on ARM, which runs this one.

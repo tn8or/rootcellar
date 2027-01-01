@@ -1,12 +1,14 @@
 # Design for version 1
 
-Rootcellar takes encrypted backups of chosen folders on macOS and Windows to a Hetzner Storage Box. It looks after itself and only writes when something needs action. This is the English version of the design approved on 2026-12-27; points changed by later testing are marked **Changed**.
+Rootcellar takes encrypted backups of chosen folders on macOS, Windows and Linux to a Hetzner Storage Box. It looks after itself and only writes when something needs action. This is the English version of the design approved on 2026-12-27; points changed by later testing are marked **Changed**.
 
 ## Scope
 
 **In version 1:** several folders with their own schedules, global and per-folder excludes, retention, background operation, SFTP or a mounted folder or network share as target, restore of files and folders, and mail on failure.
 
-**Not in version 1:** Linux, mobile, central control of several machines, restore of a whole operating system, and readable files directly on the target.
+**On Linux,** there is only the command line and the background job. The desktop app comes later.
+
+**Not in version 1:** mobile, central control of several machines, restore of a whole operating system, and readable files directly on the target.
 
 ## Structure
 
@@ -38,6 +40,14 @@ A Go service runs everything and calls restic.
   - **Network drives:** `install` refuses a drive letter that only the person sees, or that is not there, for the folders, the target and the data folder. It warns about a share, as the service opens that as the computer and not as the person, and fails if the service then cannot open it.
   - **Whose folders:** if the file `home` is missing, `install` shows the home folder of the person who made the data folder, and asks.
   - **`uninstall`** removes the service and the program folder. A program cannot remove itself while it runs, so Windows does that at the next restart if `uninstall` was run with the installed one.
+- **The job on Linux** is a systemd unit named `rootcellar.service`. Everybody has their own, and that of root is one of the system.
+  - **Of a user:** it has only the rights of that user, and `install` needs no administrator. Jobs of a user normally run only while that user is logged in, so `install` also turns on lingering (`loginctl enable-linger`). Where the system refuses that, the job is installed anyway, and `install` shows the command for an administrator. `uninstall` leaves lingering on, as something else may need it by then, and says how to turn it off.
+  - **Of root:** it can read every file, which a server needs. `install` refuses a data folder that belongs to another user, who could otherwise make root read and change any file.
+  - **The program:** a package has it in `/usr/bin`, and the job uses that one. Otherwise `install` copies it to `~/.local/bin`, or to `/usr/local/bin` for root. `uninstall` leaves it, as it can still restore.
+  - **The package** starts the running jobs again after an update, and stops them when it is removed. Without the program, systemd skips the job and does not try again and again.
+  - **When it stops,** systemd signals only Rootcellar, which then interrupts restic, and waits up to 45 seconds. After a failure, systemd starts it again after a minute.
+  - **Without systemd,** `install` refuses, and something else must start `rootcellar run`.
+  - **Secrets** are plain files that only the user can read, in the data folder. A keyring is no use for the job: servers have none, and that of a desktop is locked until the user logs in. Who can read files as the user or as root can therefore also read the keys, as with an SSH key without a passphrase.
 - **Full Disk Access on a Mac:** without it, macOS keeps some files from Rootcellar, such as those of Mail, Messages and Safari, and maybe other folders, such as Documents and Desktop. Everything that it can read is still backed up, and `status --files` lists what could not be read. The service finds out by opening the folders of Mail, Messages and Safari in `~/Library`, but only those that are to be backed up. Of the exclude rules, it understands one with the full path of such a folder or of a folder above it, and not wildcards. It looks when it starts and before each backup. Only the service looks, as a command in Terminal has the access of Terminal, and `uninstall` forgets the answer. The service tells `install`, which opens the page in System Settings, waits, and starts the service again, as macOS gives the access only to a program that starts. `install` succeeds also without the access, and says what is not backed up.
 - **When the service cannot start the backups,** for example because its key, the approved key of the server or restic is missing, it goes on trying every minute. Nobody sees why it ends, so there is a mail after 15 minutes. If the mail password cannot be read either, that is in the log. A configuration that cannot be read has no address for the mail, so only `status` and the log tell about it. The same goes for a state file that cannot be read, as that is where the service remembers which mails it has sent.
 - **The command on a Mac:** the program is inside the app, so `install` shows a line that adds the alias `rootcellar` to `~/.zshrc`. It does not change that file itself. `install` also says which version it installs and which one it replaces.
@@ -74,7 +84,7 @@ alert: { no_success_for: 3d, mail_to: me@example.com, smtp_host: mail.example.co
 - **Cleanup:** old snapshots are removed daily. Space is freed weekly, followed by a check that reads a random 5 percent of the data.
 - **Unfinished backups:** freeing space would also remove what a backup that was cut off has uploaded. So it waits while a folder has never been backed up, or its latest attempt did not succeed, but at most 30 days after the last time, or after the first successful backup if there was none. It does not wait when the target is full. The wait gives no mail about cleanup.
 - **Going on after a backup that was cut off:** restic can only reuse what is in an index, which it saves about every 10 minutes. So before the next backup, the engine lets restic index what was sent (`repair index`). A laptop that is only online for minutes at a time then still gets through a large first backup. Only the files on their way at that moment, normally at most 16 MB each, are sent again. If the indexing fails, the backup runs anyway, unless there is no connection. If it finds that files are gone or damaged, that is reported as damage.
-- **Staying awake:** while restic works, and for about half an hour after a backup was cut off, the computer does not go to sleep by itself if it is plugged in. The screen can still turn off, and a person can still put the computer to sleep or close the lid. On battery nothing is changed. Windows shows it in `powercfg /requests` and macOS in `pmset -g assertions`. `keep_awake: false` turns it off, and the setting is in every new configuration.
+- **Staying awake:** while restic works, and for about half an hour after a backup was cut off, the computer does not go to sleep by itself if it is plugged in. The screen can still turn off, and a person can still put the computer to sleep or close the lid. On battery nothing is changed. Windows shows it in `powercfg /requests` and macOS in `pmset -g assertions`. `keep_awake: false` turns it off, and the setting is in every new configuration. It does nothing on Linux yet.
 - **After a long sleep,** restic stops itself. That is retried like a lost connection: after 5 minutes, and then at most 15 minutes apart. After either, the waits start over if the backup had run for 10 minutes, not counting sleep.
 
 ## The Photos library
@@ -111,7 +121,7 @@ No backup runs until the recovery code has been made and confirmed.
 
 ## Preparing a computer for someone else
 
-One person can make a setup ready and hand it over as one file, which works on macOS and Windows.
+One person can make a setup ready and hand it over as one file, which works on macOS, Windows and Linux.
 
 1. **Prepare:** `rootcellar setup --data-dir <folder>` makes a setup for the other computer, with its own sub-account, SSH key and repository. The person who prepares confirms the recovery code and keeps it.
 2. **Export:** `rootcellar export <file> --data-dir <folder>` writes the file and shows its password once. Send the password another way than the file.
@@ -180,4 +190,6 @@ Mail goes through ordinary SMTP with a separate account. If it cannot be sent, o
 - [ ] Does a program that is signed with a Developer ID keep Full Disk Access when it is updated?
 - [ ] Does macOS remove the originals that Photos has fetched for a backup when the disk gets full, and does it do so before `keep_free` is reached? After 10 minutes, with plenty of free space, they were all there.
 - [ ] Does macOS ask for access to Photos when the background service wants it, and does the answer survive an update?
+- [x] Does the job on Linux start with the computer when nobody is logged in, and does a shutdown during a backup leave a lock at the target? It starts, and there is no lock left. Tested in containers with systemd, on Ubuntu 22.04 and 24.04.
+- [ ] The same on a real Linux machine, over SFTP.
 - [ ] Is Wails 3 stable enough for tray icon, window and notifications on both systems?

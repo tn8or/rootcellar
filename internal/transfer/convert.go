@@ -9,10 +9,10 @@ import (
 )
 
 // systems are those that a setup can move between, and their names.
-var systems = map[string]string{"darwin": "macOS", "windows": "Windows"}
+var systems = map[string]string{"darwin": "macOS", "windows": "Windows", "linux": "Linux"}
 
 // ConfigFor returns the text of config.yaml for a computer with the given system, as in
-// runtime.GOOS. On the system that b is from, that is the original. On the other one,
+// runtime.GOOS. On the system that b is from, that is the original. On another one,
 // the whole home folder replaces the folders and excludes.
 func ConfigFor(b Bundle, system string) (text string, err error) {
 	if b.System == system {

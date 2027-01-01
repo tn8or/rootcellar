@@ -705,9 +705,9 @@ func TestImportNamesMissingFolders(t *testing.T) {
 }
 
 func TestImportFromOtherSystem(t *testing.T) {
-	other := map[string]string{"darwin": "windows", "windows": "darwin"}[runtime.GOOS]
+	other := map[string]string{"darwin": "windows", "windows": "darwin", "linux": "darwin"}[runtime.GOOS]
 	if other == "" {
-		t.Skip("a setup only moves between macOS and Windows")
+		t.Skip("a setup only moves between macOS, Windows and Linux")
 	}
 	w := newWorld(t)
 	b := serverSetup(t)

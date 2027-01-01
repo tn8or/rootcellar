@@ -120,6 +120,7 @@ type HeldError struct {
 	Command string // the one that it runs; may be empty
 	Hosted  bool   // whether the system has started it, and not a person
 	Config  string // from Lock.UseConfig; empty if it has not read its configuration
+	Version string // from Lock.ReportVersion; empty if it is too old to tell
 	// Repository is from Lock.ReportRepository; empty if it has not looked.
 	Repository string
 	// NoFullAccess is from Lock.ReportRepository too: macOS keeps the copy out of some
@@ -150,6 +151,7 @@ type Lock struct {
 	f          *os.File
 	command    string
 	config     string
+	version    string
 	repository string
 	noAccess   bool
 	noShare    bool
@@ -251,7 +253,12 @@ const RepositoryOpened = "opened"
 const (
 	noFullAccess = "no-full-access"
 	noShare      = "no-share"
+	version      = "version " // followed by it
 )
+
+// ReportVersion tells others which version of the program this is. It is told by the next
+// UseConfig.
+func (l *Lock) ReportVersion(v string) { l.version = v }
 
 // ReportNoShare is for HeldError.NoShare. It is told by the next ReportRepository.
 func (l *Lock) ReportNoShare() { l.noShare = true }
@@ -264,17 +271,18 @@ func (l *Lock) ReportRepository(result string, refused bool) error {
 	return l.write()
 }
 
-// write replaces what others are told, one line for each.
+// write replaces what others are told, one line for each. An older program leaves out the
+// notes that it does not know.
 func (l *Lock) write() error {
-	text := l.command + "\n" + l.config
-	if l.repository != "" {
-		text += "\n" + l.repository
-		if l.noAccess {
-			text += "\n" + noFullAccess
-		}
-		if l.noShare {
-			text += "\n" + noShare
-		}
+	text := l.command + "\n" + l.config + "\n" + l.repository
+	if l.version != "" {
+		text += "\n" + version + l.version
+	}
+	if l.repository != "" && l.noAccess {
+		text += "\n" + noFullAccess
+	}
+	if l.repository != "" && l.noShare {
+		text += "\n" + noShare
 	}
 	if _, err := l.f.WriteAt([]byte(text), 0); err != nil {
 		return err
@@ -299,13 +307,19 @@ func (d Dir) Holder() (holder HeldError, held bool) {
 }
 
 func readHolder(f *os.File) HeldError {
-	b := make([]byte, 200)
+	b := make([]byte, 400)
 	n, _ := f.ReadAt(b, 0) // io.EOF, as it is shorter
 	command, rest, _ := strings.Cut(string(b[:n]), "\n")
 	command, hosted := strings.CutSuffix(command, Hosted)
 	config, rest, _ := strings.Cut(rest, "\n")
 	repository, rest, _ := strings.Cut(rest, "\n")
 	notes := strings.Split(rest, "\n")
-	return HeldError{Command: command, Hosted: hosted, Config: config, Repository: repository,
+	h := HeldError{Command: command, Hosted: hosted, Config: config, Repository: repository,
 		NoFullAccess: slices.Contains(notes, noFullAccess), NoShare: slices.Contains(notes, noShare)}
+	for _, note := range notes {
+		if v, ok := strings.CutPrefix(note, version); ok {
+			h.Version = v
+		}
+	}
+	return h
 }

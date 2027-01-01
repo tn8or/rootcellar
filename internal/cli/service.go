@@ -149,6 +149,8 @@ func (c *call) install() error {
 		status = quotedProgram(installed.Program) + strings.TrimPrefix(status, "rootcellar")
 	case onWindows:
 		about += "The command rootcellar is known in windows that you open from now on, so open a new one.\n"
+	default:
+		about, status = onLinux(installed, about, status)
 	}
 	about += "See how it goes with\n\n  " + status
 	switch {
@@ -224,13 +226,13 @@ func (s *session) approve(person string) error {
 		return nil
 	}
 	if err == nil {
-		err = errors.New("nothing was changed")
+		err = errors.New(`Rootcellar was NOT installed, as the answer was not the whole word "yes". Nothing was changed`)
 	} else if errors.Is(err, errNoAnswer) {
-		err = fmt.Errorf("%w. Nothing was changed", err)
+		err = fmt.Errorf("%w. Rootcellar was NOT installed. Nothing was changed", err)
 	} else {
 		return err
 	}
-	return notedError{err, fmt.Sprintf("If ~ should be another folder, write the full paths of the folders instead of ~ in\n\n  %s\n\nand run this again.", s.dir.Config())}
+	return notedError{err, fmt.Sprintf("If these are the right folders, run this again, and type yes:\n\n  %s\n\nIf ~ should be another folder, write the full paths of the folders instead of ~ in\n\n  %s\n\nand run this again.", s.commandHere("install"), s.dir.Config())}
 }
 
 // inTheWay is the error when another copy keeps command from its work.
@@ -425,7 +427,10 @@ func (c *call) uninstall() error {
 		c.say("\nTo restore files, use the program that you installed from, or download it again.")
 	}
 	if job.App != "" {
-		c.say("\nThe app is kept too, as it can still restore your files:\n\n  %s\n\nWhen you no longer need it, put it in the Trash.", job.App)
+		c.say("\n%s", keptText(job.App))
+	}
+	if job.Lingers {
+		c.say("%s", lingersText)
 	}
 	return nil
 }

@@ -1,0 +1,13 @@
+#!/bin/sh
+# After an update, the background jobs that run go on with the new program. A backup that is
+# cut off goes on where it was. Nothing is started that did not run.
+set -e
+
+if [ "$1" = configure ] && [ -n "$2" ] && [ -d /run/systemd/system ]; then
+  systemctl --no-block try-restart rootcellar.service 2> /dev/null || true
+  for folder in /run/user/*; do
+    uid=${folder##*/}
+    [ -S "$folder/bus" ] || continue
+    systemctl --user --machine="$uid@" --no-block try-restart rootcellar.service 2> /dev/null || true
+  done
+fi

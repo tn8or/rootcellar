@@ -180,7 +180,7 @@ func (s *session) handOver(path string, content transfer.Bundle) (err error) {
 		return err
 	}
 
-	where := "It works on macOS and Windows. On the other one of\nthem, the whole home folder is backed up instead of the folders and exclude rules that\nyou have chosen."
+	where := "It works on macOS, Windows and Linux. On\nanother system than this one, the whole home folder is backed up instead of the folders\nand exclude rules that you have chosen."
 	if s.cfg.Target.Host == "" {
 		where = "That must have the same system as this one, and reach the backups at\n" + s.cfg.Target.Path + "."
 	}
