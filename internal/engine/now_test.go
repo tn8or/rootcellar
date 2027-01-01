@@ -147,6 +147,46 @@ func TestFailedBackUpSoonIsTriedAgain(t *testing.T) {
 	}
 }
 
+// The person is not told that it did not happen, so it must not be forgotten.
+func TestBackUpSoonSurvivesStop(t *testing.T) {
+	newRun := func(b *bench) *bench { // after a restart, with what was saved
+		next := newBench(t, b.Cfg.Folders...)
+		next.State, next.StatePath, next.now = b.saved(), b.StatePath, b.now
+		return next
+	}
+	b := newBench(t, every4h("/a"), every4h("/b")).succeeded("/a", "/b").maintained()
+	b.BackUpSoon("/b")
+
+	b = newRun(b) // stopped before it began
+	ctx, stop := context.WithCancel(t.Context())
+	b.repo.during = func(string) { stop() }
+	b.repo.errs["backup /b"] = failure(restic.Interrupted)
+	if err := b.Tick(ctx); err != nil || !slices.Equal(b.repo.calls, []string{"backup /b"}) {
+		t.Fatalf("error %v, calls %q", err, b.repo.calls)
+	}
+
+	b = newRun(b) // stopped halfway
+	b.wantCalls(time.Second, "backup /b")
+	b = newRun(b) // it is done
+	b.wantCalls(2 * time.Second)
+}
+
+// What changed after the backup began may be missing from it.
+func TestBackUpSoonDuringBackup(t *testing.T) {
+	b := newBench(t, every4h("/a")).succeeded("/a").maintained()
+	b.BackUpSoon("/a")
+	b.repo.during = func(string) {
+		if len(b.repo.calls) == 1 {
+			b.BackUpSoon("/a")
+		}
+	}
+	b.wantCalls(time.Second, "backup /a")
+	b.repo.during = nil
+	b.State = b.saved()
+	b.wantCalls(2*time.Second, "backup /a")
+	b.wantCalls(3 * time.Second)
+}
+
 func TestRunDoesNotWaitWhenAsked(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		b := newBench(t, every4h("/a")).maintained()

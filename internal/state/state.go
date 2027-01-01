@@ -78,6 +78,7 @@ type FolderState struct {
 	FailingFiles   map[string]time.Time
 	NoSnapshot     string // why the newest backup was made without a shadow copy, if it should have had one
 	Shadowed       bool   // whether the newest backup read from a shadow copy
+	Asked          bool   // a person asked for a backup, and none has ended since
 	Failures       Failures
 }
 
