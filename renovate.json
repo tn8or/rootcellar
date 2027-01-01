@@ -6,7 +6,8 @@
   ],
   "enabledManagers": [
     "custom.regex",
-    "github-actions"
+    "github-actions",
+    "gomod"
   ],
   "customManagers": [
     {
@@ -32,14 +33,23 @@
       "datasourceTemplate": "npm"
     }
   ],
+  "packageRules": [
+    {
+      "description": "Our own review workflow follows the v1 tag, which moves only after its checks",
+      "matchPackageNames": [
+        "tn8or/ci-workflow"
+      ],
+      "pinDigests": false
+    }
+  ],
+  "postUpdateOptions": [
+    "gomodTidy"
+  ],
   "minimumReleaseAge": "2 days",
   "minimumReleaseAgeBehaviour": "timestamp-optional",
   "prHourlyLimit": 1,
   "timezone": "Europe/Copenhagen",
   "schedule": [
     "at any time"
-  ],
-  "includePaths": [
-    ".github/workflows/site.yml"
   ]
 }

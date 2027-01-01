@@ -4,7 +4,7 @@
     <h1>Backup, der passer sig selv</h1>
     <div>
       <p class="lead">Rootcellar gemmer krypterede kopier af dine mapper fra Mac og Windows på din egen lagerplads. Du hører kun fra den, når noget kræver din hjælp.</p>
-      <p class="status"><strong>Under bygning.</strong> Der er ikke noget at hente endnu. <a href="{{ site.Params.repo }}">Følg med på GitHub</a></p>
+      <p class="status"><strong>Under bygning.</strong> Den virker på Mac og Windows, men har ikke noget vindue endnu. Du kan <a href="{{ site.Params.repo }}#try-it">prøve udviklingsversionen</a> med filer, du kan undvære.</p>
     </div>
   </div>
   {{ partial "scene.html" . }}
@@ -33,10 +33,12 @@
 
 <section class="band progress">
   <h2>Så langt er vi</h2>
+  <p class="asof">Status den <time datetime="2027-01-01">1. januar 2027</time></p>
   <ol>
-    <li class="now"><strong>Motoren</strong> Backup, oprydning og gendannelse fra kommandolinjen. <em>Bygges nu</em></li>
-    <li><strong>Appen</strong> Mapper, historik og gendannelse i et vindue på Mac og Windows.</li>
-    <li><strong>Installation</strong> Pakker til begge systemer og en tjeneste, der kører i baggrunden.</li>
+    <li class="done"><strong>Motoren</strong> Backup, oprydning og gendannelse fra kommandolinjen, prøvet på en rigtig Mac og en rigtig Windows-pc. <em>Virker</em></li>
+    <li class="done"><strong>I baggrunden</strong> Starter selv sammen med computeren eller ved login. På Windows kommer filer, som andre programmer har åbne, også med. <em>Virker</em></li>
+    <li class="now"><strong>Appen</strong> Mapper, historik og gendannelse i et vindue på Mac og Windows. <em>Bygges nu</em></li>
+    <li><strong>Installation</strong> Signerede pakker til begge systemer, så du kan hente og opdatere på almindelig vis.</li>
     <li><strong>Vagten</strong> En separat kontrol, der opdager, hvis en maskine er død eller stjålet.</li>
   </ol>
   <p><a class="button" href="{{ site.Params.repo }}">Følg med på GitHub</a></p>
