@@ -55,5 +55,18 @@ func Write(path string, data []byte, restrict func(path string) error) (err erro
 	return nil
 }
 
+// Replace is Write for a file of the person, which must be there. It keeps who can read and
+// change it, and if path is a link, it replaces the file that it leads to.
+func Replace(path string, data []byte) error {
+	info, err := os.Lstat(path)
+	if err == nil && info.Mode()&os.ModeSymlink != 0 {
+		path, err = filepath.EvalSymlinks(path)
+	}
+	if err != nil {
+		return err
+	}
+	return Write(path, data, func(tmp string) error { return copyRights(path, tmp) })
+}
+
 // Read reads a file that Write may replace at the same time.
 func Read(path string) ([]byte, error) { return read(path) }

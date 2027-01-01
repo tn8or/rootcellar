@@ -1,0 +1,483 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package config
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"math/rand/v2"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+)
+
+const target = "target: sftp://u12345@example.com/backup\n"
+
+func on(b bool) *bool { return &b }
+
+// Each case is the text before and after, without the target.
+func TestEdit(t *testing.T) {
+	every := func(path, every string) Change { return Change{Every: map[string]string{path: every}} }
+	add := func(rules ...string) Change { return Change{Exclude: Rules{Add: rules}} }
+	remove := func(rules ...string) Change { return Change{Exclude: Rules{Remove: rules}} }
+	in := func(path string, r Rules) Change { return Change{ExcludeIn: map[string]Rules{path: r}} }
+	for name, tc := range map[string]struct {
+		before string
+		change Change
+		after  string // "" if it must be refused
+	}{
+		"nothing": {"folders: [{path: /a}] # x\n", Change{}, "folders: [{path: /a}] # x\n"},
+
+		"every": {"folders:\n  - path: ~/a # mine\n    every:   4h  # often\n", every("~/a", "24h"),
+			"folders:\n  - path: ~/a # mine\n    every:   24h  # often\n"},
+		"every, in quotes":    {"folders:\n- path: /a\n  every: \"4h\"\n", every("/a", "1h"), "folders:\n- path: /a\n  every: \"1h\"\n"},
+		"every, in others":    {"folders:\n- path: /a\n  every: '4h'\n", every("/a", "1h"), "folders:\n- path: /a\n  every: '1h'\n"},
+		"every, not there":    {"folders:\n  - path: /a # x\n\n  - path: /b\n", every("/a", "1h"), "folders:\n  - path: /a # x\n    every: 1h\n\n  - path: /b\n"},
+		"every, empty":        {"folders:\n  - path: /a\n    every: # x\n", every("/a", "1h"), "folders:\n  - path: /a\n    every: 1h # x\n"},
+		"every, in one line":  {"folders: [{path: /a}, {path: /b}]\n", every("/a", "1h"), "folders: [{path: /a, every: 1h}, {path: /b}]\n"},
+		"every, in braces":    {"folders:\n  - { every: 4h, path: /a }\n", every("/a", "1h"), "folders:\n  - { every: 1h, path: /a }\n"},
+		"every, by an anchor": {"folders:\n  - path: /a\n    every: &e 4h\n  - {path: /b, every: *e}\n", every("/a", "1h"), ""},
+		"every, by an alias":  {"folders:\n  - path: /a\n    every: &e 4h\n  - {path: /b, every: *e}\n", every("/b", "1h"), ""},
+		"every, home folder":  {"folders:\n  - path: ~\n", every("~", "1h"), "folders:\n  - path: ~\n    every: 1h\n"},
+		"every, no line end":  {"folders:\n  - path: /a", every("/a", "1h"), "folders:\n  - path: /a\n    every: 1h"},
+		"every, Windows":      {"folders:\r\n  - path: /a\r\n", every("/a", "1h"), "folders:\r\n  - path: /a\r\n    every: 1h\r\n"},
+		"every, below":        {"folders:\n  -\n    # x\n    path: /a\n", every("/a", "1h"), "folders:\n  -\n    # x\n    path: /a\n    every: 1h\n"},
+		"every, other letters": {"folders: [{path: '/é👩‍👧', every: 4h}]\n", every("/é👩‍👧", "1h"),
+			"folders: [{path: '/é👩‍👧', every: 1h}]\n"},
+
+		"rule": {"exclude:\n  # Caches\n  - a\n\n  # Mine\n  - 'b' # c\n\n# folders\nfolders: [{path: /a}]\n", add("*.iso"),
+			"exclude:\n  # Caches\n  - a\n\n  # Mine\n  - 'b' # c\n  # Added in the app.\n  - '*.iso'\n\n# folders\nfolders: [{path: /a}]\n"},
+		"rules, twice": {"exclude:\n  # Caches\n  - a\nfolders: [{path: /a}]\n", add("b", "c", "b"),
+			"exclude:\n  # Caches\n  - a\n  # Added in the app.\n  - 'b'\n  - 'c'\nfolders: [{path: /a}]\n"},
+		"rule, no comments": {"exclude:\n- a\nfolders: [{path: /a}]\n", add("it's"), "exclude:\n- a\n- 'it''s'\nfolders: [{path: /a}]\n"},
+		"rule, in a row": {"exclude: [a, \"b,]\", 'c''d' ]  # e\nfolders: [{path: /a}]\n", add("[x]"),
+			"exclude: [a, \"b,]\", 'c''d', '[x]' ]  # e\nfolders: [{path: /a}]\n"},
+		"rule, in rows": {"exclude: [\n  a, # [1]\n  b, # 2\n]\nfolders: [{path: /a}]\n", add("c"),
+			"exclude: [\n  a, # [1]\n  b, 'c', # 2\n]\nfolders: [{path: /a}]\n"},
+		"rule, empty list":     {"exclude: []\nfolders: [{path: /a}]\n", add("a"), "exclude: ['a']\nfolders: [{path: /a}]\n"},
+		"rule, no list":        {"exclude: # x\n  # - a\nfolders: [{path: /a}]\n", add("b"), "exclude: # x\n  - 'b'\n  # - a\nfolders: [{path: /a}]\n"},
+		"rule, null":           {"exclude: null\nfolders: [{path: /a}]\n", add("b"), "exclude: ['b']\nfolders: [{path: /a}]\n"},
+		"rule, no setting":     {"folders: [{path: /a}]", add("b"), "folders: [{path: /a}]\n\n# What to leave out in every folder.\nexclude:\n  - 'b'"},
+		"rule, odd letters":    {"exclude: [a]\nfolders: [{path: /a}]\n", add("x\ny\"\\"), "exclude: [a, \"x\\U0000000Ay\\\"\\\\\"]\nfolders: [{path: /a}]\n"},
+		"rule, there":          {"exclude: [a]\nfolders: [{path: /a}]\n", add("a"), "exclude: [a]\nfolders: [{path: /a}]\n"},
+		"rule, shared list":    {"exclude: &x [a]\nfolders: [{path: /a, exclude: *x}]\n", add("b"), ""},
+		"rule, shared lines":   {"exclude: &x\n  - a\nfolders: [{path: /a, exclude: *x}]\n", add("b"), ""},
+		"rule, before the end": {"folders: [{path: /a}]\nexclude:\n  - a\n...\n", add("b"), "folders: [{path: /a}]\nexclude:\n  - a\n  - 'b'\n...\n"},
+
+		"without a rule": {"exclude:\n  # Caches\n  - a\n  # Mine\n  - 'b' # c\n  - d\nfolders: [{path: /a}]\n", remove("b"),
+			"exclude:\n  # Caches\n  - a\n  # Mine\n  - d\nfolders: [{path: /a}]\n"},
+		"without the last":        {"exclude:\n  # Caches\n  - a\nfolders: [{path: /a}]\n", remove("a"), "exclude:\n  # Caches\nfolders: [{path: /a}]\n"},
+		"without one of two":      {"exclude: [a, b, a]\nfolders: [{path: /a}]\n", remove("a"), "exclude: [b]\nfolders: [{path: /a}]\n"},
+		"without one in a row":    {"exclude: [ a, b, c ]\nfolders: [{path: /a}]\n", remove("c"), "exclude: [ a, b ]\nfolders: [{path: /a}]\n"},
+		"without all in a row":    {"exclude: [ a, b ]\nfolders: [{path: /a}]\n", remove("a", "b"), "exclude: [  ]\nfolders: [{path: /a}]\n"},
+		"without one in rows":     {"exclude: [\n  a, # 1\n  b # 2\n]\nfolders: [{path: /a}]\n", remove("b"), "exclude: [\n  a, # 1\n]\nfolders: [{path: /a}]\n"},
+		"without an anchor":       {"exclude:\n  - &x a\n  - *x\n  - b\nfolders: [{path: /a}]\n", remove("b"), "exclude:\n  - &x a\n  - *x\nfolders: [{path: /a}]\n"},
+		"without what others use": {"exclude: [&x a, b]\nfolders: [{path: /a, exclude: [*x]}]\n", remove("a"), ""},
+		"without one in lines": {"exclude:\n  - |-\n    a\n  - \"b\n    c\"\n  - d\nfolders: [{path: /a}]\n", remove("b c"),
+			"exclude:\n  - |-\n    a\n  - d\nfolders: [{path: /a}]\n"},
+
+		"rule in a folder": {"folders:\n  - path: /a\n    every: 4h\n    # exclude: [x]\n  - path: /b\n", in("/a", Rules{Add: []string{"b"}}),
+			"folders:\n  - path: /a\n    every: 4h\n    exclude:\n      - 'b'\n    # exclude: [x]\n  - path: /b\n"},
+		"rule in a folder, in braces": {"folders: [{path: /a}]\n", in("/a", Rules{Add: []string{"b"}}), "folders: [{path: /a, exclude: ['b']}]\n"},
+		"rule in a folder, more": {"folders:\n  - path: /a\n    exclude: [\"*.x\"] # only here\n", in("/a", Rules{Add: []string{"b"}, Remove: []string{"*.x"}}),
+			"folders:\n  - path: /a\n    exclude: ['b'] # only here\n"},
+
+		"folder": {"# all\nfolders:\n  - path: ~/a\n    every: 4h\n    # x\n\n# end\n", Change{Add: []NewFolder{{"~/My b", "24h", []string{"*.x"}}}},
+			"# all\nfolders:\n  - path: ~/a\n    every: 4h\n    # x\n  - path: ~/My b\n    every: 24h\n    exclude:\n      - '*.x'\n\n# end\n"},
+		"folder, other style": {"folders:\n-   path: ~/a\n", Change{Add: []NewFolder{{`C:\b: #1`, "1h", nil}}},
+			"folders:\n-   path: ~/a\n-   path: 'C:\\b: #1'\n    every: 1h\n"},
+		"folder, in a row":    {"folders: [{path: /a}]\n", Change{Add: []NewFolder{{"~", "1h", []string{"x"}}}}, "folders: [{path: /a}, {path: ~, every: 1h, exclude: ['x']}]\n"},
+		"folder, all in one":  {"{folders: [{path: /a}], TARGET}", Change{Add: []NewFolder{{"/b", "", nil}}, CloudFiles: on(true)}, "{folders: [{path: /a}, {path: /b}], TARGET, cloud_files: true}"},
+		"folder, no line end": {"folders:\r\n  - path: /a", Change{Add: []NewFolder{{"/b", "1h", nil}}}, "folders:\r\n  - path: /a\r\n  - path: /b\r\n    every: 1h"},
+
+		"without a folder": {"folders:\n  # one\n  - path: /a\n    exclude:\n      - x\n    # every: 4h\n\n  # two\n  - path: /b\n", Change{Remove: []string{"/a"}},
+			"folders:\n  # one\n\n  # two\n  - path: /b\n"},
+		"without the last folder":   {"folders:\n  - path: /a\n  - path: /b\n    every: 4h\n# end\n", Change{Remove: []string{"/b"}}, "folders:\n  - path: /a\n# end\n"},
+		"without a folder in a row": {"folders: [{path: /a, exclude: [x, y]}, {path: /b}]\n", Change{Remove: []string{"/a"}}, "folders: [{path: /b}]\n"},
+		"another folder":            {"folders:\n  - path: /a\n", Change{Remove: []string{"/a"}, Add: []NewFolder{{"/b", "", nil}}}, "folders:\n  - path: /b\n"},
+
+		"cloud":              {"cloud_files: false # x\nfolders: [{path: /a}]\n", Change{CloudFiles: on(true)}, "cloud_files: true # x\nfolders: [{path: /a}]\n"},
+		"cloud, old words":   {"cloud_files: no\nfolders: [{path: /a}]\n", Change{CloudFiles: on(true)}, "cloud_files: true\nfolders: [{path: /a}]\n"},
+		"cloud, the same":    {"folders: [{path: /a}]\n", Change{CloudFiles: on(false)}, "folders: [{path: /a}]\n"},
+		"cloud, not there":   {"folders: [{path: /a}]\n", Change{CloudFiles: on(true)}, "folders: [{path: /a}]\n\n" + CloudFilesSetting(true)},
+		"cloud, with a mark": {"\ufefffolders: [{path: /a}]\ncloud_files: false\n", Change{CloudFiles: on(true)}, "\ufefffolders: [{path: /a}]\ncloud_files: true\n"},
+		"a lone return":      {"# a\rfolders: [{path: /a}]\n", Change{CloudFiles: on(true)}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			with := func(s string) string {
+				if s == "" {
+					return ""
+				}
+				if strings.Contains(s, "TARGET") {
+					return strings.ReplaceAll(s, "TARGET", strings.TrimSpace(target))
+				}
+				end := "\n"
+				if strings.Contains(s, "\r\n") {
+					end = "\r\n"
+				}
+				head, mark := strings.TrimSpace(target)+end, "\ufeff"
+				if rest, ok := strings.CutPrefix(s, mark); ok {
+					return mark + head + rest
+				}
+				return head + s
+			}
+			got, err := Edit([]byte(with(tc.before)), tc.change)
+			byHand := (*ByHandError)(nil)
+			if tc.after == "" {
+				if got != nil || !errors.As(err, &byHand) {
+					t.Fatalf("not refused: %v\n%s", err, got)
+				}
+				return
+			}
+			if err != nil || string(got) != with(tc.after) {
+				t.Errorf("%v, got\n%s\nwant\n%s", err, got, with(tc.after))
+			}
+		})
+	}
+}
+
+func TestEditTellsWhere(t *testing.T) {
+	text := target + "exclude: [a]\nfolders:\n  - path: &p /a\n    exclude: &x [b]\n  - path: /b\n    exclude: *x\n"
+	_, err := Edit([]byte(text), Change{ExcludeIn: map[string]Rules{"/b": {Add: []string{"c"}}}})
+	byHand := (*ByHandError)(nil)
+	if !errors.As(err, &byHand) || byHand.Line != 7 || !strings.Contains(err.Error(), "line 7") {
+		t.Errorf("%v", err)
+	}
+	if _, err := Edit([]byte(text), Change{Remove: []string{"/c"}}); !errors.Is(err, ErrNoSuchFolder) {
+		t.Errorf("an unknown folder: %v", err)
+	}
+	if _, err := Edit([]byte("folders: nonsense"), Change{}); err == nil {
+		t.Error("what cannot be read was changed")
+	}
+}
+
+// The configurations that setup and import write are changed without a refusal.
+func TestEditSuggested(t *testing.T) {
+	for _, system := range []string{"darwin", "windows", "linux"} {
+		text := []byte(target + "folders:\n  - path: ~/Documents\n    every: 4h\n\n" + SuggestedExcludes(system) + "\n" + CloudFilesSetting(false) + "\n" + ThreadsSetting(0))
+		w, err := ReadWritten(text)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := Edit(text, Change{Exclude: Rules{Remove: w.Exclude}, CloudFiles: on(true)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for line := range strings.Lines(string(text)) {
+			if isComment(line) && !bytes.Contains(got, []byte(line)) {
+				t.Errorf("%s: lost %q", system, line)
+			}
+		}
+		if again, err := ReadWritten(got); err != nil || len(again.Exclude) > 0 || !again.CloudFiles {
+			t.Errorf("%s: %+v, %v", system, again, err)
+		}
+		if got, err = Edit(got, Change{Exclude: Rules{Add: w.Exclude}}); err != nil {
+			t.Fatal(err)
+		}
+		if again, err := ReadWritten(got); err != nil || !slices.Equal(again.Exclude, w.Exclude) {
+			t.Errorf("%s: %q, %v", system, again.Exclude, err)
+		}
+	}
+}
+
+// intended is what a change means, written without Edit.
+func intended(w Written, c Change) Written {
+	rules := func(now []string, r Rules) []string {
+		var all []string
+		for _, rule := range now {
+			if !slices.Contains(r.Remove, rule) {
+				all = append(all, rule)
+			}
+		}
+		for _, rule := range r.Add {
+			if !slices.Contains(all, rule) {
+				all = append(all, rule)
+			}
+		}
+		return all
+	}
+	out := Written{Exclude: rules(w.Exclude, c.Exclude), CloudFiles: w.CloudFiles}
+	for _, f := range w.Folders {
+		if slices.Contains(c.Remove, f.Path) {
+			continue
+		}
+		if every, ok := c.Every[f.Path]; ok {
+			f.Every = every
+		}
+		f.Exclude = rules(f.Exclude, c.ExcludeIn[f.Path])
+		out.Folders = append(out.Folders, f)
+	}
+	for _, f := range c.Add {
+		f.Exclude = rules(nil, Rules{Add: f.Exclude})
+		out.Folders = append(out.Folders, f)
+	}
+	if c.CloudFiles != nil {
+		out.CloudFiles = *c.CloudFiles
+	}
+	return out
+}
+
+func spelled(w Written) string {
+	text := fmt.Sprintf("%q %v", w.Exclude, w.CloudFiles)
+	for _, f := range w.Folders {
+		text += fmt.Sprintf(" {%q %q %q}", f.Path, f.Every, f.Exclude)
+	}
+	return text
+}
+
+// isPart tells whether all of small is in large, in the same order.
+func isPart(small, large []byte) bool {
+	for _, c := range large {
+		if len(small) > 0 && small[0] == c {
+			small = small[1:]
+		}
+	}
+	return len(small) == 0
+}
+
+// checkEdit makes a change and compares what comes out with what was meant. It tells whether
+// the change was made.
+func checkEdit(t *testing.T, text []byte, c Change) bool {
+	t.Helper()
+	before, err := ReadWritten(text)
+	if err != nil {
+		return false
+	}
+	got, err := Edit(text, c)
+	byHand := (*ByHandError)(nil)
+	if errors.As(err, &byHand) || errors.Is(err, ErrNoSuchFolder) {
+		if got != nil {
+			t.Fatalf("refused, and changed: %s", got)
+		}
+		return false
+	} else if err != nil {
+		t.Fatalf("%v\n%s", err, text)
+	}
+	after, err := ReadWritten(got)
+	if want := intended(before, c); err != nil || spelled(after) != spelled(want) {
+		t.Fatalf("%v\nbefore:\n%s\nafter:\n%s\ngot  %s\nwant %s", err, text, got, spelled(after), spelled(want))
+	}
+	a, _ := decode(text)
+	b, _ := decode(got)
+	a.Folders, b.Folders, a.Exclude, b.Exclude, a.CloudFiles, b.CloudFiles = nil, nil, nil, nil, false, false
+	if !reflect.DeepEqual(a, b) {
+		t.Fatalf("other settings have changed:\n%s\n%s", text, got)
+	}
+	adds := len(c.Add)+len(c.Exclude.Add)+len(c.Every) > 0 || c.CloudFiles != nil
+	removes := len(c.Remove)+len(c.Exclude.Remove)+len(c.Every) > 0 || c.CloudFiles != nil
+	for _, r := range c.ExcludeIn {
+		adds, removes = adds || len(r.Add) > 0, removes || len(r.Remove) > 0
+	}
+	if !removes && !isPart(text, got) {
+		t.Fatalf("something was lost:\n%s\n%s", text, got)
+	}
+	if !adds && !isPart(got, text) {
+		t.Fatalf("something was added:\n%s\n%s", text, got)
+	}
+	return true
+}
+
+// Configurations in many styles, with many changes. Each line that is not about what is changed
+// must be there afterwards, byte for byte.
+func TestEditManyStyles(t *testing.T) {
+	names := []string{"~/Documents", "/a b", "~", "/é 👩‍👧", "/it's", "/x: #1", "~/a,b", "/[x]"}
+	rules := []string{"*.iso", "node_modules", "~/Library/Caches", "a, b", "it's", "#x", "x # y", "[a]", "{b}", "- c", "a: b", "\"q\"", "ünï", "\\d"}
+	made, tried := 0, 0
+	for seed := range uint64(1500) {
+		r := rand.New(rand.NewPCG(seed, 1))
+		chance := func(n int) bool { return r.IntN(n) == 0 }
+		pick := func(from []string, most int) []string {
+			all := slices.Clone(from)
+			r.Shuffle(len(all), func(i, j int) { all[i], all[j] = all[j], all[i] })
+			return all[:r.IntN(min(most, len(all))+1)]
+		}
+		scalar := func(s string) string {
+			switch r.IntN(3) {
+			case 0:
+				return doubleQuoted(s)
+			case 1:
+				if p := quote(s); p == s && !chance(3) {
+					return p
+				}
+			}
+			return singleQuoted(s)
+		}
+		number := 0
+		var fixed []string // what must stay
+		note := func(indent string) string {
+			number++
+			text := fmt.Sprintf("%s# note %d: 'it' [is] {\t} - x", indent, number)
+			fixed = append(fixed, text)
+			return text + "\n"
+		}
+		maybe := func(indent string) string {
+			switch r.IntN(6) {
+			case 0:
+				return note(indent)
+			case 1:
+				return "\n"
+			}
+			return ""
+		}
+		row := func(items []string) string {
+			if chance(3) && len(items) > 0 {
+				var b strings.Builder
+				b.WriteString("[\n")
+				for i, item := range items {
+					b.WriteString("        " + item)
+					if i < len(items)-1 || chance(2) {
+						b.WriteString(",")
+					}
+					if chance(3) {
+						b.WriteString(" # ], 'x")
+					}
+					b.WriteString("\n")
+				}
+				return b.String() + "      ]"
+			}
+			return "[" + strings.Join(items, []string{",", ", ", " , "}[r.IntN(3)]) + []string{"", " "}[r.IntN(2)] + "]"
+		}
+		list := func(indent string, rules []string) string {
+			items := make([]string, len(rules))
+			for i, rule := range rules {
+				items[i] = scalar(rule)
+			}
+			if chance(2) || len(items) == 0 && chance(2) {
+				return " " + row(items) + "\n"
+			}
+			var b strings.Builder
+			b.WriteString([]string{"\n", " # x\n"}[r.IntN(2)])
+			for _, item := range items {
+				b.WriteString(maybe(indent) + indent + "- " + item + []string{"", " # y", " "}[r.IntN(3)] + "\n")
+			}
+			return b.String()
+		}
+		paths := pick(names, 4)
+		if len(paths) == 0 {
+			paths = names[:1]
+		}
+		var b strings.Builder
+		b.WriteString(target + maybe(""))
+		global := pick(rules, 5)
+		excludes := ""
+		if chance(4) {
+			global = nil
+		} else {
+			excludes = "exclude:" + list([]string{"", "  ", "    "}[r.IntN(3)], global) + maybe("")
+		}
+		first := chance(2)
+		if first {
+			b.WriteString(excludes)
+		}
+		own := map[string][]string{}
+		if chance(4) {
+			items := make([]string, len(paths))
+			for i, path := range paths {
+				items[i] = "{path: " + scalar(path) + []string{"", ", every: 4h", ", every: \"36h\""}[r.IntN(3)] + "}"
+			}
+			b.WriteString("folders: " + row(items) + "\n")
+		} else {
+			b.WriteString("folders:\n")
+			indent, gap := []string{"", "  ", "   "}[r.IntN(3)], []string{" ", "   "}[r.IntN(2)]
+			inner := indent + " " + gap
+			for _, path := range paths {
+				b.WriteString(maybe(indent) + indent + "-" + gap + "path: " + scalar(path) + "\n")
+				if chance(2) {
+					b.WriteString(inner + "every: '4h' # z\n")
+				}
+				if chance(2) {
+					own[path] = pick(rules, 3)
+					b.WriteString(inner + "exclude:" + list(inner+[]string{"", "  "}[r.IntN(2)], own[path]))
+				}
+			}
+		}
+		if !first {
+			b.WriteString(excludes)
+		}
+		b.WriteString(maybe("") + "threads: 2 # few\nalert: {no_success_for: 5d}\n" + maybe(""))
+		if chance(2) {
+			b.WriteString("cloud_files: " + []string{"yes", "false"}[r.IntN(2)] + " # clouds\n")
+		}
+		text := b.String()
+		if chance(3) {
+			text = strings.TrimRight(text, "\n")
+		}
+		if chance(4) {
+			text = strings.ReplaceAll(text, "\n", "\r\n")
+		}
+		fixed = append(fixed, strings.TrimSpace(target), "threads: 2 # few", "alert: {no_success_for: 5d}")
+
+		c := Change{Every: map[string]string{}, ExcludeIn: map[string]Rules{}}
+		c.Exclude = Rules{Add: pick(append(rules, "new"), 3), Remove: pick(global, 3)}
+		if len(paths) > 1 && chance(2) {
+			c.Remove = paths[:1+r.IntN(len(paths)-1)]
+		}
+		for _, path := range paths[len(c.Remove):] {
+			if chance(2) {
+				c.Every[path] = "7d"
+			}
+			if chance(2) {
+				c.ExcludeIn[path] = Rules{Add: pick(rules, 2), Remove: pick(own[path], 2)}
+			}
+		}
+		if chance(2) {
+			c.Add = []NewFolder{{"/new: one", "1h", pick(rules, 2)}}
+		}
+		if chance(3) {
+			c.CloudFiles = on(chance(2))
+		}
+		if _, err := ReadWritten([]byte(text)); err != nil {
+			t.Fatalf("the test wrote nonsense: %v\n%s", err, text)
+		}
+		tried++
+		if !checkEdit(t, []byte(text), c) {
+			t.Logf("refused:\n%s\n%+v", text, c)
+			continue
+		}
+		made++
+		got, _ := Edit([]byte(text), c)
+		lines := strings.Split(strings.ReplaceAll(string(got), "\r\n", "\n"), "\n")
+		for _, line := range fixed {
+			// A note further in than the folder above it belongs to that.
+			if !slices.Contains(lines, line) && (len(c.Remove) == 0 || !strings.HasPrefix(line, " ")) {
+				t.Fatalf("lost %q:\n%s\n%s", line, text, got)
+			}
+		}
+		if bytes.Count(got, []byte("\r\n")) != bytes.Count(got, []byte("\n")) && strings.Contains(text, "\r\n") {
+			t.Fatalf("mixed ends of lines:\n%q", got)
+		}
+	}
+	if made != tried {
+		t.Errorf("only %d of %d were changed", made, tried)
+	}
+}
+
+// Any text at all: it is changed as was meant, or not at all.
+func FuzzEdit(f *testing.F) {
+	for _, text := range []string{
+		"exclude: &x [a, 'b', \"c\"]\nfolders:\n  - path: ~\n    exclude: *x\n",
+		"exclude:\n  - |\n    a\n    # b\n  - >-\n    c\nfolders: [{path: /a, every: 4h}, {\"path\":\"/b\"}]\n",
+		"folders:\n- &f\n  path: /a\n- <<: *f\n  path: /b\n  ? exclude\n  : [!!str a]\n---\nx: y\n",
+		"{folders: [{path: /a,},], exclude: [a b, 'c'\n,d]}",
+		"\ufeff# c\r\nfolders:\r\n-\tpath: /a\r\n  every: !!str 4h\r\n  exclude:\r\n  - a\r\n",
+	} {
+		f.Add(target+text, "a", "/a", "new")
+		f.Add(target+text, "c", "~", "/b")
+	}
+	f.Fuzz(func(t *testing.T, text, rule, path, new string) {
+		for _, c := range []Change{
+			{Exclude: Rules{Add: []string{new}}},
+			{Exclude: Rules{Remove: []string{rule}}},
+			{Every: map[string]string{path: "1h"}},
+			{ExcludeIn: map[string]Rules{path: {Add: []string{new}}}},
+			{ExcludeIn: map[string]Rules{path: {Remove: []string{rule}}}},
+			{Add: []NewFolder{{"/new", "1h", []string{"x"}}}},
+			{Remove: []string{path}},
+			{CloudFiles: on(true)},
+		} {
+			checkEdit(t, []byte(text), c)
+		}
+	})
+}
