@@ -31,13 +31,14 @@ func (s *session) cloudNote() string {
 	case !restic.KnowsCloudFiles:
 		return ""
 	case s.cfg.CloudFiles:
-		return `Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are
-fetched and backed up too. They then take up space on this computer. To leave them
-out, set cloud_files to false in the configuration.`
+		return `cloud_files is true, so files that are only in the cloud, as OneDrive, iCloud and Dropbox
+can keep them, are to be fetched and backed up too.
+` + cloudWarning + `
+To leave them out, set cloud_files to false in the configuration.`
 	}
 	return `Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are
 not in the backups. To include them all, set cloud_files to true in the configuration.
-Then they are fetched, and take up space on this computer.`
+` + cloudWarning
 }
 
 func (c *call) status() error {

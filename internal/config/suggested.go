@@ -136,8 +136,10 @@ var anyDeveloper = []string{
 // configuration.
 func CloudFilesSetting(include bool) string {
 	return fmt.Sprintf(`# OneDrive, iCloud and Dropbox can show files that are only in the cloud. false leaves
-# them out. true fetches and backs up all of them, which can take much time and fill
-# the disk.
+# them out. true fetches and backs up all of them, which can take a lot of time.
+# CAREFUL: they stay on the disk. Rootcellar does not free the space again yet, and does
+# not stop when the disk is nearly full, so there must be room for all of them.
+# On Windows, the service cannot fetch them. It lists them as files that cannot be read.
 cloud_files: %v
 `, include)
 }
