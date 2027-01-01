@@ -54,7 +54,7 @@ func TestServiceAppImport(t *testing.T) {
 	i.tool("/usr/bin/codesign", "--force", "--sign", "-", i.program(downloaded)+"-app")
 	i.tool("/usr/bin/codesign", "--force", "--sign", "-", downloaded)
 	// As downloaded with a browser, and allowed by the person to be opened.
-	i.tool("/usr/bin/xattr", "-w", "-r", "com.apple.quarantine", "01c1;00000000;Test;", downloaded)
+	i.tool("/usr/bin/xattr", "-w", "-r", "com.apple.quarantine", "00c1;00000000;Test;", downloaded)
 
 	i.data = data
 	run := i.openedAsApp(downloaded, data, file, password)
