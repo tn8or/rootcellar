@@ -30,6 +30,8 @@ const (
 // their own, which needs no other rights. This file has nothing that needs Linux, so that
 // it can be tested anywhere but on Windows.
 type systemd struct {
+	None // for what only the desktop app needs, which is not on Linux yet
+
 	uid        int
 	home       string
 	root       string // "/"; tests have a folder of their own
