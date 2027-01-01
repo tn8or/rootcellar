@@ -591,7 +591,7 @@ func TestMacCopies(t *testing.T) {
 	want := func(newest string, placed ...Copy) {
 		t.Helper()
 		got, err := m.Copies("")
-		if err != nil || got.This.Path != m.app || !slices.Equal(got.Placed, placed) {
+		if err != nil || !sameFile(got.This.Path, m.app) || !slices.Equal(got.Placed, placed) {
 			t.Errorf("%+v, %v, want %+v", got, err, placed)
 		}
 		if copy, found := got.Newer(); copy.Path != newest || found != (newest != "") {
