@@ -30,5 +30,16 @@
 	<true/>
 	<key>NSHighResolutionCapable</key>
 	<true/>
+	<!-- What macOS shows when it asks the person if Rootcellar may use these. -->
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>Rootcellar backs up your files, and puts those here that you get back.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>Rootcellar backs up your files, and puts those here that you get back.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>Rootcellar backs up your files, and puts those here that you get back.</string>
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>Rootcellar backs up your files, and puts those here that you get back.</string>
+	<key>NSNetworkVolumesUsageDescription</key>
+	<string>Rootcellar backs up your files, and puts those here that you get back.</string>
 </dict>
 </plist>

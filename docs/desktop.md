@@ -17,7 +17,7 @@ The command `wails3` is not used. The tag `production` must be: without it, Wail
 
 `rootcellar-app --self-test <file>` opens the window, waits until the page has called Go, looks for the tray icon, tries to leave the page, and hides the window. The file must not be there before. It writes `{"window":true,"tray":true,"bridge":true}` and ends with 0. If anything fails, or after 30 seconds, it ends with 1, and `detail` in the file says why. CI runs it on both systems.
 
-The page can also be opened in any browser, without Go: `node desktop/ui/test/server.cjs attention` shows one of the states in `desktop/ui/test/states.json`. `node --test desktop/ui/test/*.test.cjs` tests the page so, with Playwright and its Chromium, and CI does too. With `PICTURES=<folder>`, it saves how each state looks in light and dark. Go checks that `states.json`, `setup.json` and `folders.json` have the same fields as what the program sends. In a browser, `node desktop/ui/test/server.cjs none` goes through the pages for the first start too, with any password.
+The page can also be opened in any browser, without Go: `node desktop/ui/test/server.cjs attention` shows one of the states in `desktop/ui/test/states.json`. `node --test desktop/ui/test/*.test.cjs` tests the page so, with Playwright and its Chromium, and CI does too. With `PICTURES=<folder>`, it saves how each state looks in light and dark. Go checks that `states.json`, `setup.json`, `folders.json` and `restore.json` have the same fields as what the program sends. In a browser, `node desktop/ui/test/server.cjs none` goes through the pages for the first start too, with any password.
 
 ## The page and Go
 
@@ -82,6 +82,18 @@ Those for folders and exclude rules:
 | `not-used`, `not-started`, `not-resumed` | The change is saved, but Rootcellar could not use it, did not start again, or does not go on with the backup that was stopped |
 | `not-set-up`, `settings`, `busy`, `other` | The text says it all |
 
+Those for old backups and getting files back:
+
+| Code | What it means for the page |
+|---|---|
+| `partly` | Some files could not be restored. Their names are in the answer |
+| `disk-full` | The disk got full on the way. What is there may be wrong |
+| `cancelled` | The person has stopped it. The text says what is left on the disk |
+| `no-room`, `taken`, `place` | The place cannot be used, so another one is chosen |
+| `no-place` | No place was chosen, so the page asks for one again |
+| `not-listed` | The page asked for something that Go has not shown. It must begin again |
+| `not-there`, `damaged`, `not-reachable`, `no-backups`, `no-key`, `not-set-up`, `busy`, `other` | The text says it all |
+
 `fix` of a problem names a button: `start` and `restart` do it at once, and `install` and `access` open a page.
 
 ## The first start
@@ -96,7 +108,7 @@ Those for folders and exclude rules:
 - **Closed halfway:** before the setup is in place, one begins again with the file. After that, the state says that nothing is backed up by itself, and its button goes on. It opens the backups again first, as it must be known whether another computer has backups there. The file `setup-unfinished` in the app's own folder makes the next start go on with the access and the last page. It is written before the install, as the computer can be turned off at any time, and counts only if the background job is installed. It is removed when the person has seen the last page.
 - **The last page** says that the backups have started only if a backup runs or the level is `ok`. Otherwise it says that Rootcellar is starting, that not all is well, or that it is not known.
 - **Another version that is installed:** an older one is replaced, and the last page tells which. For a newer one, the page asks first, with "Keep the newer one" as the main button. On a Mac, the newer app then opens, and the person goes on there. On Windows, the installed program is told to run the backups. The command `install` replaces it without a question, as before. Programs on Windows have no number, so the time of their commit is compared.
-- **Backups of another computer:** the page offers to get files back first. Until the app can do that, it shows the commands.
+- **Backups of another computer:** the page offers to get files back first, with the pages below. They need the setup, and not the background job. After that, the person comes back here to start the backups.
 
 ### Installing on a Mac
 
@@ -118,6 +130,8 @@ Those for folders and exclude rules:
 
 ### Quit
 
+While files are restored, Quit in the menu of the icon and in the menu of the app asks first, as that stops the restore. The Dock and a logout do not ask. Then, restic is stopped and gets 3 seconds to remove its lock.
+
 Each way to quit asks `quit.Gate`: the icon, the menu, the Dock, and the system when the person logs out. If Rootcellar is just being installed, or stopped and started again, the app waits for that, so that the backups are not left stopped. It waits 4 seconds without a word, then shows a text, and quits by itself when it is done or after a minute. On a Mac, a logout is then called off, and the person must log out again. Windows ends the app after about 5 seconds.
 
 ## Folders and exclude rules
@@ -133,6 +147,23 @@ Each way to quit asks `quit.Gate`: the icon, the menu, the Dock, and the system 
 - **A folder that is removed** keeps its backups, and they never get too old, as restic counts from the newest one of each folder. [The design](design.md) has more.
 - **What is not seen here:** the page does not count the files that a rule leaves out. It refuses only a rule that leaves out a whole folder.
 - To quit the app while the page has changes loses them without a question.
+
+## Old backups, and getting files back
+
+`desktop/ui/restore.js` has the pages, `desktop/internal/getback` what they can ask Go for, and `internal/cli/app_restore.go` does the work. The steps are: which folder, which backup, what of it, where to, and how it went.
+
+- **The page names no place.** Go suggests a new folder on the Desktop, or makes one in the folder that the person chooses in the dialog of the system. Both are called such as "Files from 30 December 2026", by the day of the backup, and "(2)" if that is taken. `restorePlace` tells the page where, and `restore` has no argument for it. Only Go opens the folder afterwards.
+- **Only what was shown:** `App.List` and `App.Restore` refuse a backup or a path that Go has not listed since the pages were opened. What is listed is kept in memory until the person leaves, so that going back costs nothing.
+- **Nothing is overwritten:** it is always a folder that was not there, as the command demands. If it has come meanwhile, nothing is restored.
+- **No lock of ours:** nothing here takes the lock of the background job. restic has its own, with which it can read while a backup runs. If not even that can be written, as the target is full, the app reads without it. The command `restore` does not do that.
+- **With the person's own rights:** nothing asks for an administrator, also on Windows.
+- **Very many files:** the page gets 200 at a time, and Go searches by name in the folder that is shown. There is no search in all of a backup.
+- **Room:** restic adds up the size first, which reads only the folders. If that is more than what is free, nothing begins. If it cannot be told, the page says so, and what happens when the disk gets full.
+- **A restore goes on by itself** in Go, and the page asks every second how it goes. So it goes on when the window is hidden, and is found again. There is a notification at the end if nobody sees the window. The computer is kept awake meanwhile.
+- **Stopped or cut off:** restic makes each file as large as it will be before it fills it, so files that are left can have the right size and wrong content. The text says not to trust them. A new restore starts from the beginning, in another folder.
+- **"Your files are back"** is said only if restic has checked each file and reported nothing. Otherwise the names of what failed are listed.
+- **Times** are written by the page itself, in the time of the computer, as it says "today" and "yesterday". It asks again when it is seen the day after.
+- On a Mac, macOS can ask if Rootcellar may use the Desktop. `Info.plist` has the reason that it shows.
 
 ## What the window may do
 

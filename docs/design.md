@@ -92,6 +92,7 @@ No backup runs until the recovery code has been made and confirmed.
 - **Without the app:** the code works directly in restic.
 - **Lost code:** while the machine works, the app can make a new code. The old one works until the user has entered the new one, and is then revoked. If both machine and code are gone, the data is lost.
 - **Everyday restore:** needs no code. Files go to a new folder by default, so nothing is overwritten.
+- **In the window:** the person chooses a folder, a time and the files. The times are those when each backup began, as changes after that may be missing. [The desktop app](desktop.md) has more.
 - **Trial:** every month the app restores a random file and verifies its content.
 
 ## Preparing a computer for someone else
