@@ -584,14 +584,15 @@ func TestStatusAndTheBackgroundJob(t *testing.T) {
 		background = "Rootcellar runs in the background."
 		starting   = "Rootcellar has started in the background, but does not back up yet. If this does not change within a minute, the log tells why:"
 		stopped    = `Rootcellar is installed, but stopped, so nothing is backed up by itself. Start it with "rootcellar start".`
-		window     = "Rootcellar is running.\n"
+		window     = "Rootcellar runs in a window, and not in the background, so it stops when that is closed."
+		running    = "Rootcellar is running.\n"
 		none       = `Start it with "rootcellar run".`
 		oldWindow  = "Stop it and restart it, or the changes are not used."
 		blocked    = "Rootcellar is running in a window. The background job cannot start until you stop it there."
 		oldJob     = `Run "rootcellar stop" and then "rootcellar start", or the changes are not used.`
 	)
 	const unknown = "Rootcellar cannot tell whether it runs in the background: cannot tell"
-	texts := []string{unknown, background, starting, stopped, window, none, oldWindow, blocked, oldJob}
+	texts := []string{unknown, background, starting, stopped, window, running, none, oldWindow, blocked, oldJob}
 	on, off := service.Status{Installed: true, Running: true}, service.Status{Installed: true}
 	for name, tc := range map[string]struct {
 		status  service.Status
@@ -610,7 +611,7 @@ func TestStatusAndTheBackgroundJob(t *testing.T) {
 		"old job":            {status: on, holder: "run" + datadir.Hosted, old: true, want: []string{oldJob}},
 		"job, but window":    {status: on, holder: "run", want: []string{blocked}},
 		"old window, job":    {status: on, holder: "run", old: true, want: []string{oldWindow}},
-		"job, query fails":   {holder: "run" + datadir.Hosted, failing: true, want: []string{window, unknown}},
+		"job, query fails":   {holder: "run" + datadir.Hosted, failing: true, want: []string{running, unknown}},
 		"stopped":            {status: off, want: []string{stopped}},
 		"stopped, window":    {status: off, holder: "run", want: []string{window}},
 		"stopped, busy":      {status: off, holder: "check", want: []string{stopped}},
@@ -627,7 +628,7 @@ func TestStatusAndTheBackgroundJob(t *testing.T) {
 			if tc.holder != "" {
 				m.job.takeLock(tc.holder, !tc.old)
 			}
-			m.want(0, "status", nil, append(tc.want, "Last backup")...)
+			m.want(0, "status", nil, append(tc.want, "Last backup", m.program.Version)...)
 			for _, text := range texts {
 				if !slices.Contains(tc.want, text) && strings.Contains(m.out.String(), text) {
 					t.Errorf("says %q:\n%s", text, &m.out)
