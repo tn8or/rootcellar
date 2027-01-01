@@ -9,6 +9,7 @@ require (
 	github.com/tn8or/rootcellar v0.0.0
 	github.com/wailsapp/wails/v3 v3.2.0
 	golang.org/x/sys v0.51.0
+	golang.org/x/text v0.45.0
 )
 
 require (
@@ -24,5 +25,4 @@ require (
 	golang.org/x/crypto v0.62.0 // indirect
 	golang.org/x/image v0.45.0 // indirect
 	golang.org/x/term v0.49.0 // indirect
-	golang.org/x/text v0.45.0 // indirect
 )
