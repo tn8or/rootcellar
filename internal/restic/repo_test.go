@@ -517,6 +517,28 @@ func TestBackupRemovesStaleLock(t *testing.T) {
 	}
 }
 
+// On Windows, a restic that starts fails if another one is removing files from the cache.
+func TestCacheChangedByAnother(t *testing.T) {
+	for mode, want := range map[string]struct {
+		runs int
+		ok   bool
+	}{
+		"cache-race":           {3, true},
+		"cache-race-always":    {3, false},
+		"cache-race-elsewhere": {1, false},
+	} {
+		runs := filepath.Join(t.TempDir(), "runs")
+		t.Setenv("ROOTCELLAR_FAKE_LOG", runs)
+		res, err := (&Repo{R: fakeRunner(t, mode), Machine: "m"}).Backup(t.Context(), t.TempDir(), nil)
+		if (err == nil) != want.ok || want.ok && res.SnapshotID != fakeSnapshot {
+			t.Errorf("%s: result %+v, error %v", mode, res, err)
+		}
+		if b, err := os.ReadFile(runs); err != nil || len(b) != want.runs {
+			t.Errorf("%s: %d runs, want %d (%v)", mode, len(b), want.runs, err)
+		}
+	}
+}
+
 // The user must be able to find a snapshot that may be empty.
 func TestBackupNamesSnapshotThatCannotBeListed(t *testing.T) {
 	src := t.TempDir()

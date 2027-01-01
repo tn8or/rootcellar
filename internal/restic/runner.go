@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -62,9 +63,42 @@ func (r *Runner) Run(ctx context.Context, onLine func([]byte), args ...string) e
 	return err
 }
 
+// cacheTries is how many times restic is started when another one is in the way of its cache.
+const cacheTries = 3
+
 // run is Run with text for stdin. It also returns the end of stderr, as restic
 // reports some failures only there and exits with 0.
+//
+// It starts restic again if it ended because of a file in its cache. Every restic that
+// loads the index first removes old packs from the cache. On Windows, a file that another
+// one is removing at that moment cannot be looked at, "Access is denied", and restic
+// 0.19.1 takes that as fatal. A restore during a backup can do that to either of them.
 func (r *Runner) run(ctx context.Context, stdin string, onLine func([]byte), args ...string) (stderrText string, err error) {
+	for try := 1; ; try++ {
+		stderrText, err = r.runOnce(ctx, stdin, onLine, args...)
+		if try == cacheTries || ctx.Err() != nil || !r.cacheInUse(err) {
+			return stderrText, err
+		}
+	}
+}
+
+// cacheInUse tells whether restic could not look at or remove a file in its cache. The
+// reason at the end may be in the language of the system, so it does not count.
+func (r *Runner) cacheInUse(err error) bool {
+	var e *Error
+	cache := r.cacheDir()
+	if !errors.As(err, &e) || cache == "" {
+		return false
+	}
+	for _, op := range []string{"CreateFile ", "remove "} {
+		if strings.HasPrefix(e.Message, op+cache+string(filepath.Separator)) {
+			return true
+		}
+	}
+	return false
+}
+
+func (r *Runner) runOnce(ctx context.Context, stdin string, onLine func([]byte), args ...string) (stderrText string, err error) {
 	if r.Check != nil {
 		if err := r.Check(ctx); err != nil {
 			e := &Error{Kind: CannotStart, ExitCode: -1, Message: err.Error()}
@@ -234,18 +268,23 @@ func (r *Runner) classify(code int, stdout, stderr string) *Error {
 	return classify(code, stdout, stderr, r.localFull)
 }
 
+// cacheDir returns the folder of restic's cache, or "" if it is not known.
+func (r *Runner) cacheDir() string {
+	if r.CacheDir != "" {
+		return filepath.Clean(r.CacheDir)
+	}
+	if dir, err := os.UserCacheDir(); err == nil {
+		return filepath.Join(dir, "restic")
+	}
+	return ""
+}
+
 // localFull tells whether text says that there is no room for restic's cache or
 // its temporary files.
 func (r *Runner) localFull(text string) bool {
 	path := `restic-temp-pack-[0-9]+`
-	cache := r.CacheDir
-	if cache == "" {
-		if dir, err := os.UserCacheDir(); err == nil {
-			cache = filepath.Join(dir, "restic")
-		}
-	}
-	if cache != "" {
-		path += "|" + regexp.QuoteMeta(filepath.Clean(cache)+string(filepath.Separator)) + ".*"
+	if cache := r.cacheDir(); cache != "" {
+		path += "|" + regexp.QuoteMeta(cache+string(filepath.Separator)) + ".*"
 	}
 	full, err := regexp.Compile("(?i)(" + path + "): (no space left on device|disk quota exceeded|there is not enough space on the disk)")
 	return err == nil && full.MatchString(text)

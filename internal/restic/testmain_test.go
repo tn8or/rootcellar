@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"os/exec"
 	"os/signal"
 	"slices"
@@ -205,6 +206,29 @@ func fake(mode string) int {
 			return 11
 		}
 		fmt.Printf(`{"message_type":"summary","total_files_processed":1,"snapshot_id":%q}`+"\n", fakeSnapshot)
+	case "cache-race", "cache-race-always", "cache-race-elsewhere":
+		// Fails the first two times, or always. ROOTCELLAR_FAKE_LOG gets a byte for each run.
+		f, err := os.OpenFile(os.Getenv("ROOTCELLAR_FAKE_LOG"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+		if err != nil {
+			return 1
+		}
+		defer f.Close()
+		f.WriteString("x")
+		info, err := f.Stat()
+		if err != nil {
+			return 1
+		}
+		if mode == "cache-race" && info.Size() > 2 {
+			fmt.Printf(`{"message_type":"summary","total_files_processed":1,"snapshot_id":%q}`+"\n", fakeSnapshot)
+			return 0
+		}
+		dir := os.Getenv("RESTIC_CACHE_DIR")
+		if mode == "cache-race-elsewhere" {
+			dir = "repo"
+		}
+		message := "CreateFile " + filepath.Join(dir, "91ad", "data", "c7", "c72a") + ": Access is denied.\nWalk\ngithub.com/restic"
+		fmt.Fprintf(os.Stderr, `{"message_type":"exit_error","code":1,"message":%q}`+"\n", message)
+		return 1
 	case "local-full":
 		// What restic writes when the disk with its cache, in ROOTCELLAR_FAKE_LOG,
 		// or the one with the temporary files is full.
