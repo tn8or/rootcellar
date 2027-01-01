@@ -2,7 +2,8 @@ Rootcellar is under the Mozilla Public License 2.0, which is at https://mozilla.
 Its source is at https://github.com/tn8or/rootcellar.
 
 It has parts that others made. These are they, with their licences, for the window and
-the command on all systems. Not all parts are in each program.
+the command on all systems. Not all parts are in each program. Of some files, their
+makers are named, and no licence was found with them.
 
 restic, which makes the backups, is not in here. Rootcellar gets it from its makers:
 https://github.com/restic/restic, under the BSD 2-Clause License.

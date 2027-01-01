@@ -27,13 +27,13 @@ jobs:
           go-version-file: go.mod
       - uses: ./.github/actions/restic
       - run: go vet ./...
-      # cmd/rootcellar takes up to 10 minutes, where Go would stop it. On Windows, it takes
-      # longer, and is in the job test-windows.
-      - shell: bash
-        run: |
-          packages=$(go list ./...)
-          if [[ $RUNNER_OS == Windows ]]; then packages=$(grep -v '/cmd/rootcellar$' <<< "$packages"); fi
-          go test -timeout 20m $packages
+      # cmd/rootcellar takes up to 10 minutes, where Go would stop it.
+      - if: runner.os != 'Windows'
+        run: go test -timeout 20m ./...
+      # There it takes longer, and is in the job test-windows. This is PowerShell, as what a
+      # program makes that was started by Git Bash belongs to another owner.
+      - if: runner.os == 'Windows'
+        run: go test -timeout 20m (go list ./... | Where-Object { $_ -notlike '*/cmd/rootcellar' })
       # It tells how close Windows came to refusing a file that is read all the time.
       - if: runner.os == 'Windows'
         run: go test -count=1 -v -run '^TestReadWhileItIsWritten$' ./internal/atomicfile
