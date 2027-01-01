@@ -162,6 +162,9 @@ func TestOverviewOfPhotos(t *testing.T) {
 		"no room": {state: well, report: func(r *photos.Report) { r.Waits, r.KeepFree = "space", 20e9 }, problem: restic.PhotosIncomplete.String(),
 			headline: "The Photos library waits for space on this Mac",
 			facts:    []string{"In the backup: 400 of 1000 photos and videos (5.0 GB)", "Waiting for space: it fetches more when over 20.0 GB is free, and looks about once an hour. What is fetched is safe in the backup. macOS may free some space by itself. To go on sooner, free some on this Mac"}},
+		// The report is from before, as this one did not get as far as to the photos.
+		"failed since": {state: well, report: func(r *photos.Report) { r.Waits, r.KeepFree = "space", 20e9 }, problem: restic.WrongPassword.String(),
+			headline: "This computer can no longer open the backups", facts: []string{"In the backup: 400 of 1000 photos and videos (5.0 GB)", "Waiting for space: it fetches more when over 20.0 GB is free, and looks about once an hour. What is fetched is safe in the backup. macOS may free some space by itself. To go on sooner, free some on this Mac"}},
 		"no connection": {state: well, report: func(r *photos.Report) { r.Waits = "iCloud" }, problem: restic.PhotosIncomplete.String(),
 			headline: "Not all photos are in the backup yet", details: "The Photos library is not done",
 			facts: []string{"In the backup: 400 of 1000 photos and videos (5.0 GB)"}},

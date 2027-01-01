@@ -343,8 +343,10 @@ func (s *session) issues(b background) []alert.Issue {
 			delete(s.state.Problems, problem) // which is not saved
 		}
 	}
-	if s.photosWaitForSpace() { // which is told in another way. A backup that is overdue still counts
-		delete(s.state.Problems, engine.FolderProblem+s.photosFolder()) // which is not saved
+	// That the photos wait for space is told in another way. A backup that is overdue still
+	// counts, and so does one that has failed since, before it got as far as to the photos.
+	if key := engine.FolderProblem + s.photosFolder(); s.state.Problems[key].Kind == restic.PhotosIncomplete.String() && s.photosWaitForSpace() {
+		delete(s.state.Problems, key) // which is not saved
 	}
 	issues := alerter.Issues()
 	for _, found := range s.found(alerter, b) {
