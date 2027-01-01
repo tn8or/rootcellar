@@ -24,6 +24,9 @@ const (
 	longestGap = 30 * time.Second
 	// tooOld is the age at which a report tells nothing about now.
 	tooOld = 2 * time.Minute
+	// longestLeft is the longest time left that is told. A longer one only means that
+	// the backup hardly moves now.
+	longestLeft = 60 * 24 * time.Hour
 )
 
 // Report is how far the backup of Folder was at the time At.
@@ -43,14 +46,23 @@ type Report struct {
 	Worked time.Duration
 }
 
-// Left returns how long the rest takes at the average speed of this attempt, or false if
-// that is not known. The speed of the last minute says little, as small files take far
-// longer for their size than large ones. For the same reason, a tenth must be done.
+// Left returns how long the rest takes at Speed, or false if that is not known. The average
+// speed of this attempt says little, as a backup that goes on after one that was cut off
+// first looks at all that is unchanged, which is far faster. It is only used where Speed
+// is not known. A tenth must be done, as the start is often unlike the rest.
 func (r Report) Left() (time.Duration, bool) {
-	if !r.Counted || r.Worked <= 0 || r.BytesDone <= 0 || r.BytesDone < r.TotalBytes/10 {
+	speed := float64(r.Speed)
+	if !r.SpeedKnown && r.Worked > 0 {
+		speed = float64(r.BytesDone) / r.Worked.Seconds()
+	}
+	if !r.Counted || speed <= 0 || r.BytesDone <= 0 || r.BytesDone < r.TotalBytes/10 {
 		return 0, false
 	}
-	return time.Duration(float64(max(r.TotalBytes-r.BytesDone, 0)) / float64(r.BytesDone) * float64(r.Worked)), true
+	seconds := float64(max(r.TotalBytes-r.BytesDone, 0)) / speed
+	if seconds > longestLeft.Seconds() {
+		return 0, false
+	}
+	return time.Duration(seconds * float64(time.Second)), true
 }
 
 type sample struct {
