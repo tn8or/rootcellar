@@ -25,6 +25,8 @@ func program(t *testing.T) string {
 
 func TestWindowSelfTest(t *testing.T) {
 	app := program(t)
+	// It must not become the updater of Wails, which ends at once.
+	t.Setenv("WAILS_UPDATER_HELPER_MODE", "1")
 	result := filepath.Join(t.TempDir(), "result æ.json")
 	begin := time.Now()
 	out, err := exec.Command(app, "--self-test", result).CombinedOutput()

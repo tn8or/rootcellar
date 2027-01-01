@@ -1,0 +1,56 @@
+# A trial: how the window looks on both systems. It is removed again.
+name: Trial
+on:
+  push:
+    branches: [ROOT-9-desktop-app]
+permissions:
+  contents: read
+jobs:
+  look:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: "**/go.sum"
+      - if: runner.os == 'macOS'
+        run: |
+          packaging/macos/build.sh 0.1.1 - "$RUNNER_TEMP/app"
+          mkdir "$RUNNER_TEMP/shots"; cd "$RUNNER_TEMP/shots"
+          open "$RUNNER_TEMP/app/Rootcellar.app"; sleep 8
+          screencapture -x light.png
+          osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to true' || defaults write -g AppleInterfaceStyle Dark
+          sleep 3; screencapture -x dark.png
+          lsappinfo info -only name,ApplicationType "$(lsappinfo front)"
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          bash packaging/windows/build.sh 0.1.1 "$env:RUNNER_TEMP/app"
+          mkdir "$env:RUNNER_TEMP/shots"
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          function shot($name) {
+            $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
+            $i = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            [System.Drawing.Graphics]::FromImage($i).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+            $i.Save("$env:RUNNER_TEMP/shots/$name.png")
+          }
+          $p = Start-Process "$env:RUNNER_TEMP/app/rootcellar-app.exe" -PassThru
+          Start-Sleep 12; shot light
+          $k = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
+          Set-ItemProperty $k AppsUseLightTheme 0; Set-ItemProperty $k SystemUsesLightTheme 0
+          Stop-Process -Id $p.Id; Start-Sleep 2
+          $p = Start-Process "$env:RUNNER_TEMP/app/rootcellar-app.exe" -PassThru
+          Start-Sleep 10; shot dark
+          Stop-Process -Id $p.Id
+      - uses: actions/upload-artifact@v7
+        with:
+          name: shots-${{ matrix.os }}
+          path: ${{ runner.temp }}/shots

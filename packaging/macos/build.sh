@@ -27,9 +27,10 @@ cd "$source"
 
 for arch in arm64 amd64; do
   GOOS=darwin GOARCH=$arch CGO_ENABLED=0 go build -trimpath -o "$work/$arch" ./cmd/rootcellar
-  # The same oldest macOS as in Info.plist. production: no developer tools in the window.
+  # The same oldest macOS as in Info.plist, which the linker must be told apart, as Wails
+  # asks it for an older one. production: no developer tools in the window.
   (cd desktop && MACOSX_DEPLOYMENT_TARGET=13.0 GOOS=darwin GOARCH=$arch CGO_ENABLED=1 go build -trimpath \
-    -tags production -ldflags "-s -w -X main.number=$version" -o "$work/app-$arch" .)
+    -tags production -ldflags "-s -w -X main.number=$version -extldflags=-mmacosx-version-min=13.0" -o "$work/app-$arch" .)
 done
 
 app=$out/Rootcellar.app

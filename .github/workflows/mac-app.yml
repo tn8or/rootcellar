@@ -32,6 +32,7 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
+          cache-dependency-path: "**/go.sum"
       - name: Put the certificate in a temporary keychain
         env:
           CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
@@ -104,11 +105,24 @@ jobs:
           [[ $first == *'certificate leaf[subject.OU] = '*"$team"* ]] || fail "The designated requirement does not name the Team ID"
           echo "The two builds have the same designated requirement, with dk.rootcellar.app and the Team ID"
 
+          # The program that runs in the background must be the same to macOS as the app, and
+          # have the hardened runtime too, or Apple refuses it.
           program=$app/Contents/MacOS/rootcellar
+          [[ $(requirement "$program") == "$first" ]] || fail "The two programs in the app have different designated requirements"
+          # Read first, as grep -q would end codesign early.
+          details=$(codesign -dv --verbose=4 "$program" 2>&1)
+          grep -q '^CodeDirectory .*flags=.*runtime' <<< "$details" || fail "The hardened runtime is not on for the program in the background"
+
           lipo "$program" -verify_arch arm64 x86_64
+          lipo "$program-app" -verify_arch arm64 x86_64
           version=$("$program" version)
           echo "$version"
           [[ $version == *"$(git rev-parse --short=12 HEAD)"* && $version != *dirty* ]] || fail "The program does not know its commit"
+
+      # With the hardened runtime and the real signature, before Apple is asked.
+      - name: Open the window
+        working-directory: desktop
+        run: ROOTCELLAR_WINDOW=$RUNNER_TEMP/app/Rootcellar.app/Contents/MacOS/rootcellar-app go test -count=1 -v -tags production -run '^TestWindow' .
 
       # Apple usually answers in minutes, but it can take an hour. Without an
       # answer the app is still offered: macOS then asks Apple when it is opened.
@@ -192,7 +206,7 @@ jobs:
           ditto -x -k "$zip" "$RUNNER_TEMP/downloaded"
           # The mark must have followed the program, or this proves nothing.
           xattr -p com.apple.quarantine "$ROOTCELLAR_APP/Contents/MacOS/rootcellar"
-          go test -count=1 -v -timeout 10m -run '^TestServiceInstall$' ./cmd/rootcellar
+          go test -count=1 -v -timeout 10m -run '^TestServiceInstall(WhileOpen)?$' ./cmd/rootcellar
 
   # Adds the app to the pre-release "dev", which CI keeps at the newest main.
   publish:

@@ -17,6 +17,9 @@ import (
 var number string
 
 func main() {
+	// Wails has an updater that replaces files when this is set, before anything else. Another
+	// program could so use the access to files that macOS has given to Rootcellar.
+	os.Unsetenv("WAILS_UPDATER_HELPER_MODE")
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn})))
 	var test *selfTest
 	// Windows adds arguments of its own when a notification is clicked, so others are no error.
