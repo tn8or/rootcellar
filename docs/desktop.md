@@ -34,7 +34,7 @@ The page can also be opened in any browser, without Go: `node desktop/ui/test/se
 - **A problem that the backup that runs now may solve** is a note and not a problem until that has ended, as in `status`.
 - **Cheap:** the page asks every 2 seconds while it can be seen, and the tray icon every 30 seconds otherwise. Each time reads a few files in the data folder. The system is asked about the background job at most every 10 seconds, or when the lock has changed, as that starts `launchctl` on a Mac. The disks with the folders and the target are only looked at once for each version of the configuration, and nobody waits more than a second for them, as they may be on a network.
 - **No secrets are read.** So the window does not tell that the password for mail is missing before a mail has failed, which `status` does.
-- **Files that are read all the time:** Windows does not let a file be replaced while another program reads it. `atomicfile` tries again for half a second, both when it reads and when it replaces.
+- **Files that are read all the time:** Windows does not let a file be replaced while a program reads it in the usual way, and then the service could not save its state. So what the service writes must be read with `atomicfile.Read`, which opens it in a way that allows it.
 - **The tray icon** has a mark of its own shape for each level but "ok", and is pale when the state is not known. `status.IconFor` draws it from the two files in `assets/icon`.
 - **Notifications** come when it gets worse, once for each cause, unless that was gone for an hour. There are none about what was there when the app was opened, or about what may go away by itself, such as no network, before it has lasted too long. `alert.Issue.Waits` tells which those are.
 

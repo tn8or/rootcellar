@@ -43,7 +43,7 @@ func Write(path string, data []byte, restrict func(path string) error) (err erro
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	if err := retry(func() error { return os.Rename(tmp.Name(), path) }); err != nil {
+	if err := replace(tmp.Name(), path); err != nil {
 		return err
 	}
 	// Makes the rename itself survive a power cut. Windows and some file systems
@@ -56,10 +56,4 @@ func Write(path string, data []byte, restrict func(path string) error) (err erro
 }
 
 // Read reads a file that Write may replace at the same time.
-func Read(path string) (data []byte, err error) {
-	err = retry(func() error {
-		data, err = os.ReadFile(path)
-		return err
-	})
-	return data, err
-}
+func Read(path string) ([]byte, error) { return read(path) }
