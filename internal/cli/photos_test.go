@@ -109,7 +109,7 @@ func TestPhotosProgress(t *testing.T) {
 			t.Fatal(err)
 		}
 		m.want(0, "status", nil, "Now: "+doing)
-		if got := strings.Contains(m.out.String(), "9 of 10 files"); got != shown {
+		if got := strings.Contains(m.out.String(), "  Done: "); got != shown {
 			t.Errorf("%s: progress shown %v\n%s", doing, got, &m.out)
 		}
 	}
