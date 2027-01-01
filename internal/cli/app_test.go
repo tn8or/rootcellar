@@ -136,7 +136,7 @@ func TestOverviewLevel(t *testing.T) {
 		"window, installed": {job: off, holder: "run", level: "attention", service: "window", causes: 1},
 		"window, job waits": {job: on, holder: "run", level: "attention", service: "window", causes: 1},
 		"window, unknown":   {failing: true, holder: "run", level: "attention", service: "window", causes: 1},
-		"window, older":     {holder: "run", old: true, level: "attention", service: "window", causes: 1},
+		"window, older":     {holder: "run", old: true, level: "attention", service: "window", headline: "2 problems", causes: 2},
 
 		"overdue": {job: on, holder: hosted, state: func(s *state.State) { s.Folders = folders(s, overdue) },
 			level: "attention", service: "running", headline: `The folder "docs" has not been backed up for too long`, causes: 1},
@@ -198,6 +198,11 @@ func TestOverviewLevel(t *testing.T) {
 			os.Remove(m.dir.State())
 			os.Mkdir(m.dir.State(), 0o700)
 		}, setup: "broken", level: "attention", service: "running", headline: "cannot read its own files", causes: 1},
+		// Who cannot read one file may not see the lock either, so nothing is said about that.
+		"state is a folder, no lock": {job: off, prepare: func(m *machine) {
+			os.Remove(m.dir.State())
+			os.Mkdir(m.dir.State(), 0o700)
+		}, setup: "broken", level: "attention", service: "unknown", headline: "cannot read its own files", causes: 1},
 	} {
 		t.Run(name, func(t *testing.T) {
 			m := newMachine(t)

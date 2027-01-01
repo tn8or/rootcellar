@@ -21,6 +21,7 @@ import (
 	"github.com/tn8or/rootcellar/internal/paths"
 	"github.com/tn8or/rootcellar/internal/progress"
 	"github.com/tn8or/rootcellar/internal/restic"
+	"github.com/tn8or/rootcellar/internal/service"
 	"github.com/tn8or/rootcellar/internal/state"
 )
 
@@ -213,20 +214,25 @@ func (l *look) notSetUp(setup, headline string) {
 // cannotRead is for when the files do not tell how the backups are.
 func (l *look) cannotRead(b background, err error, title, do string) {
 	l.out.Setup = "broken"
-	if b.running {
+	refused := (*fs.PathError)(nil)
+	isRefused := errors.As(err, &refused) // which says nothing about the backups
+	if isRefused {
+		title, do = "Rootcellar cannot read its own files", "Check that you are logged in as the person who made the setup, and that the files can be read."
+	}
+	idle := map[phase]string{jobStarting: "starting", jobSoon: "starting", jobStopped: "stopped", jobMissing: "missing"}
+	switch {
+	case b.running && b.holder.Hosted:
 		l.out.Service = "running"
-		if !b.holder.Hosted {
-			l.out.Service = "window"
-		}
 		do += " Rootcellar still runs, and goes on as before."
-	} else {
-		l.out.Service = map[phase]string{jobStarting: "starting", jobSoon: "starting", jobStopped: "stopped", jobMissing: "missing"}[b.idle()]
-		l.out.Service = cmp.Or(l.out.Service, "unknown")
+	case b.running:
+		l.out.Service = "window"
+		do += " Rootcellar still runs in a window, and goes on as before until that is closed."
+	case isRefused: // and maybe also the file that tells whether it runs
+		l.out.Service = "unknown"
+	default:
+		l.out.Service = cmp.Or(idle[b.idle()], "unknown")
 		do += " No backups are made until this is solved."
 		l.nothingRuns = true
-	}
-	if refused := (*fs.PathError)(nil); errors.As(err, &refused) { // which says nothing about the backups
-		title, do = "Rootcellar cannot read its own files", "Check that you are logged in as the person who made the setup, and that the files can be read."
 	}
 	l.wrong(Problem{Title: title, Do: do, Details: alert.Indent(err.Error())}, "broken "+title)
 	l.serviceTitle = title
@@ -263,13 +269,12 @@ func (l *look) running(s *session, b background) {
 			o.Service, fix = "running", "restart"
 		}
 		l.service("older", "Your changes are not used yet", "Rootcellar runs with older settings. "+restartAdvice(b.holder), fix)
+		if !b.holder.Hosted {
+			l.inWindow(b)
+		}
 	case runsBeside, runsByHand:
 		o.Service = "window"
-		do := leaveWindow
-		if b.job == (background{}).job {
-			do = "To let it run in the background: " + l.installAdvice(l.c)
-		}
-		l.service("window", "Backups end when a window is closed", `Somebody has started "rootcellar run" in a window, and backups are only made until that ends. `+do, "")
+		l.inWindow(b)
 	case jobStarting:
 		l.isStarting()
 	case jobSoon:
@@ -294,6 +299,15 @@ func (l *look) running(s *session, b background) {
 	if now == busy {
 		o.Notes = append(o.Notes, fmt.Sprintf(`Rootcellar is busy with another command ("%s").`, b.holder.Command))
 	}
+}
+
+// inWindow is for a copy that a person has started.
+func (l *look) inWindow(b background) {
+	do := leaveWindow
+	if b.job == (service.Status{}) {
+		do = "To let it run in the background: " + l.installAdvice(l.c)
+	}
+	l.service("window", "Backups end when a window is closed", `Somebody has started "rootcellar run" in a window, and backups are only made until that ends. `+do, "")
 }
 
 // isStarting is for a job that the system has started. It is not trusted for long.
