@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tn8or/rootcellar/internal/engine"
 	"github.com/tn8or/rootcellar/internal/photos"
 	"github.com/tn8or/rootcellar/internal/progress"
 	"github.com/tn8or/rootcellar/internal/restic"
@@ -53,7 +54,22 @@ func TestPhotos(t *testing.T) {
 	if err := errors.Join(err, os.MkdirAll(m.dir.Photos(), 0o700), os.WriteFile(filepath.Join(m.dir.Photos(), "status.json"), b, 0o600)); err != nil {
 		t.Fatal(err)
 	}
-	m.want(0, "status", nil, "400 of 1000 photos and videos (5.0 GB)", "Could not be fetched: 2.", "No longer in Photos: 3.", "19.0 GB, or 60.0 GB with", "more than 20.0 GB")
+	// That it waits for space is no problem, but to have no connection is one.
+	problem := state.Problem{Since: now, Kind: restic.PhotosIncomplete.String(), Text: "400 of 1000"}
+	st := &state.State{MachineID: "m", RecoveryConfirmed: true, Problems: map[string]state.Problem{engine.FolderProblem + folder: problem}}
+	if err := st.Save(m.dir.State()); err != nil {
+		t.Fatal(err)
+	}
+	m.want(0, "status", nil, "400 of 1000 photos and videos (5.0 GB)", "Could not be fetched: 2.", "No longer in Photos: 3.", "19.0 GB, or 60.0 GB with", "over 20.0 GB is free")
+	if strings.Contains(m.out.String(), "PROBLEM") {
+		t.Errorf("waiting is a problem:\n%s", &m.out)
+	}
+	report.Waits = "iCloud"
+	b, err = json.Marshal(report)
+	if err := errors.Join(err, os.WriteFile(filepath.Join(m.dir.Photos(), "status.json"), b, 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	m.want(0, "status", nil, "PROBLEM", "not all photos are in the backup yet")
 
 	// Turned off, what protects the snapshots stays.
 	m.configure(string(config))

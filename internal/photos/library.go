@@ -51,8 +51,9 @@ const (
 	// such as when iCloud is turned off and on, nothing has to be fetched again.
 	keepGone = 30 * 24 * time.Hour
 
-	fetchers       = 4 // assets that are fetched at the same time
-	mostCloudFails = 8 // in a row, before it counts as having no connection
+	fetchers       = 4   // assets that are fetched at the same time
+	worthIt        = 1e9 // how many bytes above KeepFree make another round worth a snapshot
+	mostCloudFails = 8   // in a row, before it counts as having no connection
 	answerWait     = 10 * time.Minute
 	saveEvery      = time.Minute
 )
@@ -269,6 +270,7 @@ func (r *run) sync(ctx context.Context) error {
 	todo := r.missing()
 	for {
 		r.count()
+		before := r.report.Fetched
 		var stopped error
 		todo, stopped = r.fetch(ctx, todo)
 		if err := errors.Join(r.save(), ctx.Err()); err != nil {
@@ -296,6 +298,9 @@ func (r *run) sync(ctx context.Context) error {
 			continue
 		}
 		r.count()
+		if errors.Is(stopped, ErrNoSpace) && r.report.Fetched > before && r.room(ctx, r.KeepFree+min(r.Portion, worthIt)) == nil {
+			stopped = nil // as the files that took the space are empty now
+		}
 		switch {
 		case stopped != nil:
 			return r.waits(stopped)
