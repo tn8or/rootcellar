@@ -228,10 +228,21 @@ func (i *installation) windowPID() int {
 	return pid
 }
 
-// inDock tells if a process has an icon in the Dock, as the app has while its window is open.
-func (i *installation) inDock(pid int) bool {
-	b, _ := exec.Command("/usr/bin/lsappinfo", "info", "-only", "ApplicationType", "-app", "pid="+strconv.Itoa(pid)).Output()
-	return strings.Contains(string(b), "Foreground")
+// What macOS calls an app with and without an icon in the Dock. This one has it while its
+// window is open.
+const (
+	inDock  = "Foreground"
+	notDock = "UIElement"
+)
+
+// appType returns what macOS calls the app of a process, or "".
+func (i *installation) appType(pid int) string {
+	b, _ := exec.Command("/usr/bin/lsappinfo", "list").Output()
+	found := regexp.MustCompile(`\bpid = ` + strconv.Itoa(pid) + `\s+type="([^"]*)"`).FindSubmatch(b)
+	if found == nil {
+		return ""
+	}
+	return string(found[1])
 }
 
 // An update does not disturb the window that is open. When the window is hidden, the new app
@@ -256,15 +267,19 @@ func TestServiceInstallWhileOpen(t *testing.T) {
 	}
 
 	shown := open()
-	i.waitUntil("the window is shown", 20*time.Second, func() bool { return i.inDock(shown) })
+	for begin := time.Now(); i.appType(shown) != inDock; time.Sleep(200 * time.Millisecond) {
+		if time.Since(begin) > 20*time.Second {
+			i.fatalf("the window is not shown: process %d of %d has the type %q", shown, i.windowPID(), i.appType(shown))
+		}
+	}
 	i.install(i.app)
 	if os.SameFile(before, i.installedApp()) {
 		t.Error("the app was not replaced")
 	}
 	i.wantRunning()
 	time.Sleep(15 * time.Second) // longer than the app takes to notice
-	if pid := i.windowPID(); pid != shown || !i.inDock(shown) {
-		i.fatalf("the open window did not stay: process %d became %d", shown, pid)
+	if pid := i.windowPID(); pid != shown || i.appType(shown) != inDock {
+		i.fatalf("the open window did not stay: process %d became %d, with the type %q", shown, pid, i.appType(pid))
 	}
 	kill := func(pid int) {
 		t.Helper()
@@ -277,8 +292,8 @@ func TestServiceInstallWhileOpen(t *testing.T) {
 
 	hidden := open("--args", "--hidden")
 	time.Sleep(8 * time.Second) // longer than it waits for its page
-	if i.inDock(hidden) {
-		t.Error("the window is shown, and should be hidden")
+	if kind := i.appType(hidden); kind != notDock {
+		t.Errorf("the window should be hidden, and the app has the type %q", kind)
 	}
 	i.install(i.app)
 	i.waitUntil("the new app takes over", 40*time.Second, func() bool {
@@ -287,8 +302,8 @@ func TestServiceInstallWhileOpen(t *testing.T) {
 	})
 	renewed := i.windowPID()
 	time.Sleep(8 * time.Second)
-	if i.windowPID() != renewed || i.inDock(renewed) {
-		t.Errorf("the new app did not stay hidden: process %d became %d", renewed, i.windowPID())
+	if pid, kind := i.windowPID(), i.appType(renewed); pid != renewed || kind != notDock {
+		t.Errorf("the new app did not stay hidden: process %d became %d, with the type %q", renewed, pid, kind)
 	}
 	i.wantRunning()
 	kill(renewed)
