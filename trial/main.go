@@ -29,7 +29,7 @@ func trial(name string, share bool) int64 {
 	var mu sync.Mutex
 	seen := map[string]int{}
 	restic := func(cache string, args ...string) {
-		r := &rc.Runner{Bin: os.Getenv("RESTIC_BIN"), Repo: filepath.Join(dir, "repo"), Password: "p", CacheDir: cache,
+		r := &rc.Runner{Bin: os.Getenv("RESTIC_BIN"), Repo: filepath.Join(dir, "repo"), Password: "a long password 7391", CacheDir: cache,
 			Check: func(context.Context) error { starts.Add(1); return nil }}
 		err := r.Run(context.Background(), nil, args...)
 		out := fmt.Sprint(err)
