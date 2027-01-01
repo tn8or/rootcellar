@@ -2,6 +2,7 @@
 package main
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"os"
 	"os/exec"
@@ -10,37 +11,14 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"time"
 )
 
 var ids = regexp.MustCompile(`[0-9a-f]{64}`)
 
 func main() {
-	micro()
 	shared := trial("shared", true)
 	own := trial("own", false)
 	fmt.Printf("failures: %d with a shared cache, %d with one each\n", shared, own)
-}
-
-// micro looks at a file with Lstat while another goroutine removes it.
-func micro() {
-	dir, _ := os.MkdirTemp("", "micro")
-	errs := map[string]int{}
-	stop := time.Now().Add(20 * time.Second)
-	n := 0
-	for ; time.Now().Before(stop); n++ {
-		p := filepath.Join(dir, "f")
-		os.WriteFile(p, []byte("x"), 0o600)
-		done := make(chan struct{})
-		go func() { os.Remove(p); close(done) }()
-		for range 20 {
-			if _, err := os.Lstat(p); err != nil {
-				errs[strings.ReplaceAll(err.Error(), p, "F")]++
-			}
-		}
-		<-done
-	}
-	fmt.Println("micro:", n, "files,", errs)
 }
 
 func trial(name string, share bool) int64 {
@@ -64,31 +42,41 @@ func trial(name string, share bool) int64 {
 			fmt.Printf("--- %s: %s failed: %v\n%s\n", name, args[0], err, text)
 		}
 	}
-	cacheOf := func(who string) string {
+	cacheOf := func(who int) string {
 		if share {
-			who = "shared"
+			who = 0
 		}
-		return filepath.Join(dir, "cache-"+who)
+		return filepath.Join(dir, fmt.Sprint("cache-", who))
 	}
-	restic(cacheOf("first"), "init")
 	src := filepath.Join(dir, "src")
 	os.Mkdir(src, 0o700)
-	stop := time.Now().Add(6 * time.Minute)
-	var wg sync.WaitGroup
-	// One that backs up, as the background job, and ones that read, as a person does.
-	for w, args := range [][]string{{"backup", "--json", src}, {"ls", "latest"}, {"ls", "latest"}} {
-		wg.Go(func() {
-			cache := cacheOf(fmt.Sprint(w))
-			for i := 0; time.Now().Before(stop); i++ {
-				if args[0] == "backup" {
-					os.MkdirAll(filepath.Join(src, fmt.Sprint(i%50)), 0o700)
-					os.WriteFile(filepath.Join(src, fmt.Sprint(i%50), "f"), fmt.Append(nil, i), 0o600)
-				}
-				restic(cache, args...)
+	os.WriteFile(filepath.Join(src, "f"), []byte("x"), 0o600)
+	restic(cacheOf(0), "init")
+	restic(cacheOf(0), "backup", src)
+	restic(cacheOf(1), "ls", "latest")
+	// Packs that are no longer in the repository, as after a prune or a backup that was cut
+	// off. Each restic that starts removes them from the cache.
+	for round := 0; round < 12; round++ {
+		for who := range 2 {
+			data, _ := filepath.Glob(filepath.Join(cacheOf(who), "*", "data"))
+			if len(data) != 1 {
+				panic(fmt.Sprint(data))
 			}
-		})
+			for i := range 1500 {
+				id := fmt.Sprintf("%x", sha256.Sum256(fmt.Append(nil, round, i)))
+				os.Mkdir(filepath.Join(data[0], id[:2]), 0o700)
+				os.WriteFile(filepath.Join(data[0], id[:2], id), []byte("old"), 0o600)
+			}
+			if share {
+				break
+			}
+		}
+		var wg sync.WaitGroup
+		for who := range 2 {
+			wg.Go(func() { restic(cacheOf(who), "ls", "latest") })
+		}
+		wg.Wait()
 	}
-	wg.Wait()
 	fmt.Printf("%s: %d of %d runs failed\n", name, failed.Load(), runs.Load())
 	return failed.Load()
 }
