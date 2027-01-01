@@ -39,6 +39,8 @@ type shell struct {
 	moving sync.Mutex // while the window is shown or hidden
 	first  sync.Once  // the first time that it is shown
 
+	quitting sync.Mutex // locked for good when the person has asked
+
 	telling sync.Mutex
 	watch   status.Watch
 }

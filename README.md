@@ -4,7 +4,7 @@ Cross-platform backup client for Windows and macOS.
 
 Rootcellar takes encrypted backups of the folders you choose to a Hetzner Storage Box, another SFTP server or a mounted folder. It runs in the background and only writes to you when something needs your attention. [restic](https://restic.net) does the encryption, deduplication and snapshots, so you can always get your files back without Rootcellar.
 
-**Status:** early. It works from the command line and in the background on Windows and macOS, but it is not yet for real data, and there is no window.
+**Status:** early. It works from the command line and in the background on Windows and macOS, but it is not yet for real data, and the window does not show your backups yet.
 
 - [Design for version 1](docs/design.md)
 - [Plan for stage 1: the backup engine](docs/superpowers/plans/2026-12-27-backup-engine.md)
@@ -41,7 +41,7 @@ Every pull request also has program files, under "Artifacts" on the page of its 
 
 ### The Mac app
 
-For macOS 13 or newer, there is also a signed app, for both kinds of Mac: [Rootcellar-mac.zip](https://github.com/tn8or/rootcellar/releases/download/dev/Rootcellar-mac.zip). Unpack it. The app has no window, so nothing happens if you open it. The program is inside it, and you run it in Terminal:
+For macOS 13 or newer, there is also a signed app, for both kinds of Mac: [Rootcellar-mac.zip](https://github.com/tn8or/rootcellar/releases/download/dev/Rootcellar-mac.zip). Unpack it. Its window does not show your backups yet, so you use the program inside it, in Terminal:
 
 ```sh
 ~/Downloads/Rootcellar.app/Contents/MacOS/rootcellar help

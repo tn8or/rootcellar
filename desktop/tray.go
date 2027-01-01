@@ -52,6 +52,9 @@ const quitText = "This closes the window and the icon. It does not stop backups 
 
 // quit ends the app. The first time, it says what that means.
 func (s *shell) quit() {
+	if !s.quitting.TryLock() {
+		return // the text is shown now
+	}
 	dir, err := ownFolder()
 	told := filepath.Join(dir, "quit-explained")
 	if err == nil {

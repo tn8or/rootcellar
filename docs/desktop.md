@@ -1,0 +1,79 @@
+# The desktop app
+
+`rootcellar-app` is the window and the icon in the menu bar or the notification area. It makes no backups itself: `rootcellar` does, in the background. [The design](design.md) says what the app does for the person, and [the plan](superpowers/plans/2027-01-01-desktop-app.md) what is still to come.
+
+The code is in `desktop/`, a Go module of its own, so that the command line and the service need nothing of Wails. It uses the rest of the repository through a `replace` in its `go.mod`. `go vet ./...` and `go test ./...` in the root do not see it.
+
+## Build and test
+
+| | Command | Needs |
+| --- | --- | --- |
+| Mac | `packaging/macos/build.sh 0.1.0 - /tmp/app` | A Mac with Apple's developer tools, as Wails uses cgo there |
+| Windows | `packaging/windows/build.sh 0.1.0 /tmp/app` | Nothing but Go and bash. It can be built on any system |
+| Tests without a window | `cd desktop && go test ./internal/... ./ui` | Any system |
+| Tests with a window | `cd desktop && ROOTCELLAR_WINDOW=<the program> go test -tags production -run '^TestWindow' .` | The system that the program is for |
+
+The command `wails3` is not used. The tag `production` must be: without it, Wails builds the window with developer tools.
+
+`rootcellar-app --self-test <file>` opens the window, waits until the page has called Go, looks for the tray icon, tries to leave the page, and hides the window. It writes `{"window":true,"tray":true,"bridge":true}` and ends with 0. If anything fails, or after 30 seconds, it ends with 1, and `detail` in the file says why. CI runs it on both systems.
+
+The page can also be opened in any browser, without Go: serve `desktop/ui` with a `/bridge` that answers.
+
+## The page and Go
+
+- `bridge.call(name, args)` in `bridge.js` is the only way from the page to Go. It posts JSON to `/bridge`, and `desktop/internal/bridge` runs the function with that name. Only names on the list in `newShell` exist.
+- Wails has a way of its own, `/wails/runtime`, with which a page can open files, read the clipboard and more. It answers 404 here, as our handler stands in front of it. So Go cannot send events to the page either: the page asks.
+- A call can be 1 MiB at most, as WebView2 cuts longer ones at about 2 MB.
+- All texts of the window are in `texts.js`. Those of the tray icon, the menus and the dialogs are in Go.
+
+## What the window may do
+
+- **Nothing from elsewhere:** the Content-Security-Policy allows only the files in the program. It does not stop the window itself from going to another page, and Wails has no setting for that. On a Mac we add the missing method to the class of Wails that decides it, and the program logs an error if Wails has changed so that this fails. On Windows, WebView2 is started so that it finds no other computer. On both, the window goes back if it ever shows another page. The self-test tries it.
+- **No permissions:** camera, microphone, location, notifications and clipboard are refused. On Windows, Wails allows all of them if none is named.
+- **No Reload, no developer tools:** the context menu is off, and so is the menu bar of Wails on a Mac, which has Reload and a link to Wails.
+- **No updater:** Wails has one that replaces files when `WAILS_UPDATER_HELPER_MODE` is set, also in a program that does not use it. Another program could start the app that way, and use the access to files that macOS has given it. `main` removes the variable first.
+- **No entitlements:** the window works with the hardened runtime and without any. The web page runs in processes of Apple, which have their own.
+
+## On a Mac
+
+- The bundle has two programs. `rootcellar-app` is the one that opens, and `rootcellar` is the command that launchd runs. Both are signed as `dk.rootcellar.app`, so they have the same designated requirement.
+- **Full Disk Access:** macOS takes `rootcellar` for the app around it. This was tried in CI on macOS 26, with a small app whose second program was started by launchd: the log of `tccd` names the app as the one that asks. The trial asked for another access than Full Disk Access, and GitHub's Macs refuse nothing, so it must still be seen on a real Mac.
+- The icon is in the Dock only while the window is open. `dock.ShowAppIcon` waits for the main thread, so it must not be called on it.
+- The icon in the menu bar cannot have a tooltip in Wails.
+- macOS asks the person about notifications the first time one is sent.
+- Wails tells the linker that the program is for macOS 10.13. `build.sh` corrects it to 13, and CI checks it.
+- An app that is open goes on when `install` replaces it. The new one is used when it is opened the next time.
+
+## On Windows
+
+- The program is built without cgo and does not open a console. Its icon, version and manifest are made by `desktop/internal/syso` at each build. The icon must have the number 3, where Wails looks for it.
+- Without WebView2, Wails shows an empty window. So the app looks for it first, and says in a message box what to do.
+- WebView2 keeps its files in `%LocalAppData%\Rootcellar\WebView2`.
+- For notifications, Wails writes the path of the program in the person's part of the registry, each time that it starts.
+- Each notification is a new one. On a Mac, it takes the place of the last.
+
+## One at a time
+
+A second start shows the window of the first and ends. Wails sends the arguments and the folder of the second to the first, which uses neither.
+
+## Licences
+
+Rootcellar is under MPL-2.0. These are in the finished programs, and all may be distributed with it. `go list -deps` with the right `GOOS` gives the list.
+
+| Module | Licence | In |
+| --- | --- | --- |
+| Go's own library, `golang.org/x/*` | BSD, 3 clauses | Both |
+| `wailsapp/wails/v3` | MIT | Both |
+| Its `webviewloader` | ISC | Windows |
+| Its `go-common-file-dialog` | MIT | Windows |
+| Its `w32`, from the projects W32 and Winc | Names their authors, without a licence text in Wails. To be looked up before the release | Windows |
+| `ebitengine/purego` | Apache-2.0 | Mac |
+| `go-ole/go-ole` | MIT | Windows |
+| `go-toast/v2` | Unlicense or MIT | Windows |
+
+`tc-hib/winres` and what it needs are only used while building.
+
+**Notices:** nearly all of them ask that their text goes with the program. Nothing does that yet, and it must be there before the first release that is not for testing:
+
+- CI collects the licence files of the modules that are linked in, with those inside Wails, into `THIRD-PARTY-NOTICES.txt`. It fails if a module has none, or if one is new with a licence that is not in the table.
+- The file goes in `Contents/Resources` on a Mac and beside the program on Windows, and the page about the app shows it. It also covers restic, which comes with Rootcellar.
