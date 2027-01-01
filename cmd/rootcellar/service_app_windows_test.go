@@ -39,7 +39,7 @@ func (i *installation) asApp(program string, data datadir.Dir, file, password st
 	i.t.Helper()
 	ctx, cancel := context.WithTimeout(i.t.Context(), 6*time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, program, appAct, string(data), file)
+	cmd := exec.CommandContext(ctx, program, appAct, string(data), file, i.back())
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.DETACHED_PROCESS} // as the app, which has no console
 	cmd.Stdin = strings.NewReader(password)
 	var out, errOut bytes.Buffer
@@ -52,6 +52,7 @@ func (i *installation) asApp(program string, data datadir.Dir, file, password st
 // administrator, as the one who runs the test is one already.
 func TestServiceAppImport(t *testing.T) {
 	i := newInstallation(t)
+	i.fill()
 	app, program := i.appIn("My downloads")
 	data, file, password := i.bo(program)
 	// The folder for the backups was checked when it was empty, and has files of the preparer now.
@@ -59,7 +60,9 @@ func TestServiceAppImport(t *testing.T) {
 		t.Fatal(err)
 	}
 	i.data = data
-	i.wantStarted(i.asApp(app, data, file, password))
+	run := i.asApp(app, data, file, password)
+	i.wantStarted(run)
+	i.wantBack(run)
 	if n := i.done(); n != 1 {
 		t.Errorf("%d backups", n)
 	}

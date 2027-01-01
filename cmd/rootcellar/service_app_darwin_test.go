@@ -34,7 +34,7 @@ func (i *installation) openedAsApp(app string, data datadir.Dir, file, password 
 	i.write(out, "")
 	i.write(errOut, "")
 	said, err := exec.CommandContext(ctx, "/usr/bin/open", "-W", "-n", "--stdin", in, "--stdout", out, "--stderr", errOut,
-		app, "--args", appAct, string(data), file).CombinedOutput()
+		app, "--args", appAct, string(data), file, i.back()).CombinedOutput()
 	wrote, _ := os.ReadFile(out)
 	complained, _ := os.ReadFile(errOut)
 	return i.told(string(wrote), string(said)+string(complained), password, err)
@@ -44,6 +44,7 @@ func (i *installation) openedAsApp(app string, data datadir.Dir, file, password 
 // macOS runs the app from a folder that only can be read then.
 func TestServiceAppImport(t *testing.T) {
 	i := newInstallation(t)
+	i.fill()
 	data, file, password := i.bo(i.app)
 	downloaded := filepath.Join(i.dir, "Downloads", "Rootcellar.app")
 	if err := os.Mkdir(filepath.Dir(downloaded), 0o700); err != nil {
@@ -63,6 +64,7 @@ func TestServiceAppImport(t *testing.T) {
 		t.Errorf("it ran as %s", run.Program)
 	}
 	i.wantStarted(run)
+	i.wantBack(run)
 	status, err := service.New().Query()
 	if err != nil || run.App != status.App || !strings.HasSuffix(run.App, "Applications/Rootcellar.app") {
 		t.Errorf("installed %q, and the job is %+v, %v", run.App, status, err)
