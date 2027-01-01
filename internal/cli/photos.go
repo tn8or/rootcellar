@@ -119,6 +119,13 @@ func (r repoWithPhotos) Restore(ctx context.Context, snapshotID, item, targetDir
 		Message: fmt.Sprintf("%s in the snapshot %s is not as it was when it was fetched from Photos", item, snapshotID)}
 }
 
+// photosWaitForSpace tells whether the newest backup of the photos ended well, but for a lack
+// of space to fetch the rest.
+func (c *call) photosWaitForSpace() bool {
+	r, ok := photos.ReadReport(c.dir.Photos())
+	return ok && r.Ended && r.Waits == "space"
+}
+
 // sayPhotos tells how far the backup of the Photos library is. uploading tells whether
 // restic works on it now, and not only what it said about the portion before.
 func (c *call) sayPhotos(runs bool, now time.Time) (uploading bool) {
@@ -145,7 +152,9 @@ func (c *call) sayPhotos(runs bool, now time.Time) (uploading bool) {
 		c.say("  Free on this Mac %s: %s, or %s with what macOS says it can remove by itself", lastTime(r.At, now), size(r.Space.Free), size(r.Space.Usable))
 	}
 	if !runs && r.Waits == "space" {
-		c.say("  Waits for more than %s to be free before it fetches more. It looks about once an hour", size(r.KeepFree))
+		c.say(`  Waiting for space: it fetches more when over %s is free, and looks about once an hour.
+  What is fetched is safe in the backup. macOS may free some space by itself. To go on sooner,
+  free some on this Mac, or set a lower keep_free for photos in the configuration`, size(r.KeepFree))
 	}
 	return !r.Ended && r.Doing == photos.Uploading
 }

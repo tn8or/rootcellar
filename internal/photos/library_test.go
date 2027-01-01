@@ -418,6 +418,40 @@ func TestSpace(t *testing.T) {
 	b.wantSaved(all...)
 }
 
+// freeing is a repository whose backups give room, as the fetched files are emptied after them.
+type freeing struct {
+	*restic.Repo
+	b    *bench
+	room int64
+	made int
+}
+
+func (f *freeing) BackupWith(ctx context.Context, folder string, excludes []string, options ...string) (restic.BackupResult, error) {
+	r, err := f.Repo.BackupWith(ctx, folder, excludes, options...)
+	f.made++
+	f.b.mu.Lock()
+	defer f.b.mu.Unlock()
+	f.b.free += f.room
+	return r, err
+}
+
+// When the fetched files were what took the space, it goes on at once.
+func TestSpaceComesBack(t *testing.T) {
+	b := newBench(t)
+	for n := range 12 {
+		b.add(n + 1)
+	}
+	b.lib.Portion = 100 * fileSize
+	b.free = b.lib.KeepFree + 3*fileSize
+	repo := &freeing{Repo: b.repo, b: b, room: 200 * fileSize}
+	if _, err := b.lib.Backup(t.Context(), repo); err != nil || repo.made != 2 {
+		t.Errorf("%d backups, %v", repo.made, err)
+	}
+	if r, _ := ReadReport(b.lib.Dir); r.Saved != 12 || r.Waits != "" {
+		t.Errorf("report %+v", r)
+	}
+}
+
 func TestTrouble(t *testing.T) {
 	b := newBench(t)
 	b.refused = true

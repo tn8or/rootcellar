@@ -112,6 +112,9 @@ func (c *call) status() error {
 			delete(s.state.Problems, problem) // which is not saved
 		}
 	}
+	if c.photosWaitForSpace() { // which is told in another way. A backup that is overdue still counts
+		delete(s.state.Problems, engine.FolderProblem+c.photosFolder()) // which is not saved
+	}
 	issues := alerter.Issues()
 	anyRuns := false
 	runsNow := ""             // the folder whose backup runs
