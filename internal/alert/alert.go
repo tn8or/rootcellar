@@ -70,6 +70,8 @@ type Alerter struct {
 	// ReadsOpenFiles means that the backups are to be made from shadow copies, which have
 	// the files that programs keep locked. Whether one was, is in the state.
 	ReadsOpenFiles bool
+	// CloudFiles means that files that are only in the cloud are to be backed up too.
+	CloudFiles bool
 
 	failures    int       // to send, in a row
 	lastFailure time.Time // when that Flush began
@@ -319,7 +321,13 @@ func (a *Alerter) filesTodo(folder string) string {
 	if !a.readsOpenFiles(folder) {
 		todo = "Close the programs that use the files, and check that Rootcellar is allowed to read them."
 	}
-	return todo + " If you do not need them in the backup, exclude them in the configuration."
+	todo += " If you do not need them in the backup, exclude them in the configuration."
+	// Windows fetches nothing for a shadow copy, and nothing for a service.
+	if a.CloudFiles && a.ReadsOpenFiles {
+		todo = "Files that are only in the cloud cannot be fetched by Rootcellar when it runs in the background on Windows. " +
+			"Set cloud_files to false in the configuration to leave them out, or let OneDrive or Dropbox always keep them on this computer. For other files: " + todo
+	}
+	return todo
 }
 
 // readsOpenFiles tells whether the newest backup of folder read from a shadow copy.
