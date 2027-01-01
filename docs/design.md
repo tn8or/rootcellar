@@ -67,6 +67,7 @@ alert: { no_success_for: 3d, mail_to: me@example.com, smtp_host: mail.example.co
 - **Suggested excludes:** a new configuration, from `setup` or from an import from the other system, begins with a list for its system in `internal/config/suggested.go`: caches, files that are always locked, what developer tools can fetch again, and Docker. The list is in the file with comments, so the user can change it.
 - **Nothing is left out in secret:** what is not backed up must follow from what the user sees in the configuration. The one exception is the folder with Rootcellar's own files, which holds the keys. The configuration and `status` say so, and files that cannot be read are listed in `status`. The app must show the same.
 - **Files that are only in the cloud:** OneDrive, iCloud and Dropbox can show files that are not on the disk. Reading one makes the system fetch it, and all of them together can be several times larger than what is on the disk. So they are left out on Windows and macOS, and `status` and import say so. `cloud_files: true` includes them. It is one setting for all such services and folders, as restic cannot tell them apart, and the app shows it as a switch.
+- **The Photos library on a Mac:** see [below](#the-photos-library). With "Optimize Mac Storage", most originals are only in iCloud, and neither a backup of the Photos folder nor `cloud_files` gets them. `status` says so until `photos` is turned on.
 - **Retention:** everything for 90 days, then one snapshot a month for at least 12 months more. **Changed:** the 90 days touch up to 5 calendar months, so 17 monthly snapshots are kept in all. The 90 days count from the newest snapshot, and only months with snapshots count, so nothing expires while the machine is off, and old history thins out slowly after a long pause.
 - **Deleted files:** can be restored for at least 90 days after the last backup that held them. A file created and deleted between two runs is never backed up.
 - **Missed runs:** are caught up when the machine is awake and online.
@@ -75,6 +76,21 @@ alert: { no_success_for: 3d, mail_to: me@example.com, smtp_host: mail.example.co
 - **Going on after a backup that was cut off:** restic can only reuse what is in an index, which it saves about every 10 minutes. So before the next backup, the engine lets restic index what was sent (`repair index`). A laptop that is only online for minutes at a time then still gets through a large first backup. Only the files on their way at that moment, normally at most 16 MB each, are sent again. If the indexing fails, the backup runs anyway, unless there is no connection. If it finds that files are gone or damaged, that is reported as damage.
 - **Staying awake:** while restic works, and for about half an hour after a backup was cut off, the computer does not go to sleep by itself if it is plugged in. The screen can still turn off, and a person can still put the computer to sleep or close the lid. On battery nothing is changed. Windows shows it in `powercfg /requests` and macOS in `pmset -g assertions`. `keep_awake: false` turns it off, and the setting is in every new configuration.
 - **After a long sleep,** restic stops itself. That is retried like a lost connection: after 5 minutes, and then at most 15 minutes apart. After either, the waits start over if the backup had run for 10 minutes, not counting sleep.
+
+## The Photos library
+
+Off unless `photos: enabled: true` is in the configuration. It backs up all photos and videos, also what is only in iCloud, without room for them all on the Mac.
+
+- **Reading:** `rootcellar-photos`, a small Swift program in the app, asks Photos for a list and for the files, with Apple's PhotoKit. It never changes anything. Each asset gives its original, both parts of a Live Photo, the edited version and the edits. Hidden photos are included. Shared albums and the shared library of other people are not.
+- **Staging folder:** the files are fetched in portions (`portion`) to `photos/library` in the data folder, as `2024/05/IMG_1234_1a2b3c4d.HEIC`, and restic backs up that folder as any other. Then each file is replaced with a placeholder of the same name, size and time, which takes no space. restic takes it for the unchanged file and points to the data that it has. So every snapshot has every photo fetched so far, and restore, retention, check and the trial restore work as usual.
+- **A placeholder is never backed up as a photo:** it cannot be read, so if restic for any reason wants to read it, that is an error and not a file with zeros. After each backup, the snapshot is compared with the list of what it must have. One that lacks a file is removed, and the file is fetched again.
+- **The only copy is not cleaned up:** if files or the list were lost on this computer, older snapshots may have photos that the newest one lacks. None of the photos' snapshots are then removed until everything is fetched again. The cleanup of other folders goes on.
+- **Free space:** nothing is fetched when less than `keep_free` is free. Photos keeps its own copy of what is fetched. It is not known when macOS removes those, so they can fill the disk down to that limit. The backup of the photos then stops, `status` says why, and it looks again about once an hour. If that lasts for `no_success_for`, there is a mail.
+- **Other folders get their turn:** the first time can take days, so the service stops after an hour, backs up what else is due, and goes on.
+- **Removed photos:** stay in new backups for 30 days after they disappeared from Photos, as they do in Photos itself, and then in the older ones as long as other deleted files. An empty library is taken for a mistake and changes nothing.
+- **Albums and favourites** are in `photos.json` in the backup, with the original names. A restore gives files, and does not put them back in Photos.
+- **Access:** macOS asks the person once. Without an answer, or with access to some photos only, the photos are not backed up, and there is a mail at once. The service asks as Rootcellar. A command in Terminal asks as Terminal.
+- **Restore:** `rootcellar restore latest photos --to ~/restored`, or `photos/2024/05` for a part.
 
 ## Recovery code and restore
 
@@ -120,6 +136,7 @@ One mail per problem, and one when it is solved. A problem that comes back is a 
 | The service cannot start the backups, for example without its key, or as the target is not safe for it | Tries every minute. Mail after 15 minutes |
 | The configuration or the state file cannot be read | No mail. Only `status` and the log tell it |
 | The system refuses access to a target folder on this computer | Mail at once |
+| macOS does not let Rootcellar read the Photos library, which is to be backed up | Mail at once. It asks again within an hour |
 | Data is damaged, found by any operation or the trial restore | Mail at once with the first few lines from restic, and cleanup is paused until the user resumes it |
 | No network, a connection that was lost, or any other failure | Retry, also after a backup that a person asked for before it was due. No mail about it |
 | No successful backup of a folder for `no_success_for`, or for `every` plus that time if `every` is longer | Mail with the reason |
@@ -161,4 +178,6 @@ Mail goes through ordinary SMTP with a separate account. If it cannot be sent, o
 - [x] Can restic read protected folders on macOS when the service has Full Disk Access? Yes, but a program that is not signed loses the access when it is updated. See [the trial](restic-behaviour.md#in-the-background).
 - [ ] Does `install` get Full Disk Access turned on as described, on a real Mac? The Macs at GitHub have System Integrity Protection off, so they refuse nothing. The tests use a folder without read permission instead.
 - [ ] Does a program that is signed with a Developer ID keep Full Disk Access when it is updated?
+- [ ] Does macOS remove the originals that Photos has fetched for a backup when the disk gets full, and does it do so before `keep_free` is reached? After 10 minutes, with plenty of free space, they were all there.
+- [ ] Does macOS ask for access to Photos when the background service wants it, and does the answer survive an update?
 - [ ] Is Wails 3 stable enough for tray icon, window and notifications on both systems?

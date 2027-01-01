@@ -41,7 +41,7 @@ func TestReindexAfterCutOffBackup(t *testing.T) {
 	}
 
 	// These end before anything is sent.
-	for _, kind := range []restic.Kind{restic.SourceMissing, restic.SourceUnreadable, restic.SourceExcluded} {
+	for _, kind := range []restic.Kind{restic.SourceMissing, restic.SourceUnreadable, restic.SourceExcluded, restic.PhotosRefused, restic.PhotosIncomplete} {
 		b := newBench(t, every4h("/a"))
 		b.repo.errs["backup /a"] = failure(kind)
 		b.wantAttempt(0, 0, true)

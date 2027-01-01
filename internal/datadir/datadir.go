@@ -51,6 +51,9 @@ func (d Dir) Progress() string { return d.path("progress.json") }
 
 // Traffic is for the network traffic of the restic that is running now.
 func (d Dir) Traffic() string { return d.path("traffic.json") }
+
+// Photos is for what is fetched from the Photos library of a Mac.
+func (d Dir) Photos() string  { return d.path("photos") }
 func (d Dir) Secrets() string { return d.path("secrets") }
 func (d Dir) SSH() string     { return d.path("ssh") }
 func (d Dir) Restic() string  { return d.path("restic") }

@@ -77,6 +77,36 @@ func TestParseDefaults(t *testing.T) {
 	}
 }
 
+func TestParsePhotos(t *testing.T) {
+	const base = "target: sftp://u12345@host.example/backup\nfolders: [{path: ~/a}]\n"
+	off := mustParse(t, base, t.TempDir())
+	for text, want := range map[string]*Photos{
+		"photos: {enabled: false}": nil,
+		"photos: {enabled: true}":  {Every: day, Portion: 10e9, KeepFree: 20e9},
+		"photos: {enabled: true, every: 48h, portion: 2GB, keep_free: 5 gb}": {Every: 2 * day, Portion: 2e9, KeepFree: 5e9},
+	} {
+		if got := mustParse(t, base+text, t.TempDir()); !reflect.DeepEqual(got.Photos, want) {
+			t.Errorf("%s: %+v", text, got.Photos)
+		}
+	}
+	if off.Photos != nil {
+		t.Errorf("on without the setting: %+v", off.Photos)
+	}
+	for text, want := range map[string]string{
+		"photos: {every: 24h}":                      "photos.enabled",
+		"photos: {enabled: true, keep_free: 4GB}":   "at least 5GB",
+		"photos: {enabled: false, portion: 0GB}":    "photos.portion",
+		"photos: {enabled: true, portion: 10}":      "gigabytes",
+		"photos: {enabled: true, portion: -1GB}":    "at least",
+		"photos: {enabled: true, folder: ~/a}":      "folder",
+		"photos: {enabled: true, keep_free: 1.5GB}": "gigabytes",
+	} {
+		if _, err := Parse([]byte(base+text), t.TempDir()); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v", text, err)
+		}
+	}
+}
+
 func TestParseMailSettings(t *testing.T) {
 	c := mustParse(t, `
 target: sftp://u12345@host.example/backup

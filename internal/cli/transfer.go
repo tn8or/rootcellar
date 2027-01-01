@@ -591,9 +591,9 @@ func (s *session) sayImported(converted bool) {
 	s.say("\nThe setup is in place, to back up\n")
 	var missing []string
 	for _, f := range s.cfg.Folders {
-		s.say("  %s", f.Path)
+		s.say("  %s", s.folderName(f.Path))
 		s.sayOwnFiles(f.Path)
-		if _, err := os.Stat(f.Path); errors.Is(err, fs.ErrNotExist) {
+		if _, err := os.Stat(f.Path); errors.Is(err, fs.ErrNotExist) && !s.isPhotos(f.Path) { // which is made later
 			missing = append(missing, f.Path)
 		}
 	}

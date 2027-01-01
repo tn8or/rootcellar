@@ -108,9 +108,12 @@ func (c *call) status() error {
 	anyRuns := false
 	for _, f := range s.cfg.Folders {
 		st := s.state.Folders[f.Path]
-		c.say("\n%s\n  Last backup: %s", f.Path, lastTime(st.LastSuccess, now))
+		c.say("\n%s\n  Last backup: %s", c.folderName(f.Path), lastTime(st.LastSuccess, now))
 		c.sayOwnFiles(f.Path)
 		runs := (running || held && holder.Command == "backup") && unfinished(st)
+		if c.isPhotos(f.Path) {
+			c.sayPhotos(runs, now)
+		}
 		if runs {
 			anyRuns = true
 			c.say("%s", runningText(st.LastAttempt, now))
@@ -134,6 +137,9 @@ func (c *call) status() error {
 		}
 	}
 
+	if note := s.photosNote(); note != "" {
+		c.say("\n%s", note)
+	}
 	if note := s.cloudNote(); note != "" {
 		c.say("\n%s", note)
 	}

@@ -99,7 +99,7 @@ func (c *call) install() error {
 	}
 	c.say("These folders will be backed up:\n")
 	for _, path := range folderPaths(s.cfg.Folders) {
-		c.say("  %s", path)
+		c.say("  %s", c.folderName(path))
 	}
 	if err := s.approve(person.Name); err != nil {
 		return err

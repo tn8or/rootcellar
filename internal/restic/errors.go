@@ -34,6 +34,10 @@ const (
 	NoFullAccess  // macOS keeps this program out of some folders; restic never says so
 	CannotStart   // something that a backup needs is not there, before restic starts
 	TargetRefused // a local target that the system does not let us open
+
+	// About the Photos library of a Mac; restic never says so.
+	PhotosRefused    // we may not read it
+	PhotosIncomplete // the backup is good, but not all photos are in it yet
 )
 
 // kindNames are stored in the state, so they must never change.
@@ -43,6 +47,7 @@ var kindNames = map[Kind]string{
 	SourceMissing: "source-missing", SourceUnreadable: "source-unreadable", SourceExcluded: "source-excluded",
 	Damaged: "damaged", Interrupted: "interrupted", NotInSnapshot: "not-in-snapshot", LocalDiskFull: "local-disk-full",
 	NoFullAccess: "no-full-access", CannotStart: "cannot-start", TargetRefused: "target-refused",
+	PhotosRefused: "photos-refused", PhotosIncomplete: "photos-incomplete",
 }
 
 func (k Kind) String() string {

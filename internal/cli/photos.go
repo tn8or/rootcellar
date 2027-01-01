@@ -1,0 +1,163 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/tn8or/rootcellar/internal/config"
+	"github.com/tn8or/rootcellar/internal/engine"
+	"github.com/tn8or/rootcellar/internal/photos"
+	"github.com/tn8or/rootcellar/internal/restic"
+)
+
+// photosWord is what a person writes for the Photos library instead of a folder.
+const photosWord = "photos"
+
+func (c *call) photosFolder() string { return photos.Folder(c.dir.Photos()) }
+
+func (c *call) isPhotos(folder string) bool { return folder == c.photosFolder() }
+
+// folderName is what a folder from the configuration is called.
+func (c *call) folderName(folder string) string {
+	if c.isPhotos(folder) {
+		return "The Photos library"
+	}
+	return folder
+}
+
+// addPhotos adds the folder for the Photos library to those in cfg, so that it gets its
+// times, problems and mails as they do. It is in the data folder, which leaveOut keeps out
+// of all others.
+func (c *call) addPhotos(cfg *config.Config) error {
+	if cfg.Photos == nil {
+		return nil
+	}
+	if c.Photos == nil {
+		return errors.New("photos: only a Mac has a Photos library. Set enabled to false, or remove the setting")
+	}
+	cfg.Folders = append(cfg.Folders, config.Folder{Path: c.photosFolder(), Every: cfg.Photos.Every})
+	return nil
+}
+
+// expandItem is expandHome for a folder or file that is backed up, which may be photosWord
+// or something below it. A file in the current folder with that name needs "./".
+func (c *call) expandItem(given string) (string, error) {
+	first, rest, _ := strings.Cut(given, "/")
+	if c.Photos != nil && first == photosWord {
+		return filepath.Join(c.photosFolder(), filepath.FromSlash(path.Clean("/"+rest))), nil
+	}
+	return c.expandHome(given)
+}
+
+// photosTurn is how long the background job fetches photos before it looks whether another
+// folder is due. The first time, all of them can take days.
+const photosTurn = time.Hour
+
+// repoWithPhotos does for the Photos library what restic cannot do alone.
+type repoWithPhotos struct {
+	*restic.Repo
+	library *photos.Library
+}
+
+// withPhotos returns what the engine uses as the repository. repo may be nil.
+func (s *session) withPhotos(repo *restic.Repo) engine.Repo {
+	if repo == nil {
+		return repo
+	}
+	dir := s.dir.Photos()
+	library := &photos.Library{Dir: dir, Now: time.Now}
+	if set := s.cfg.Photos; set != nil {
+		library.Portion, library.KeepFree, library.Turn = set.Portion, set.KeepFree, s.photosTurn
+		library.Open = func(ctx context.Context) (photos.Source, error) { return s.Photos(ctx, dir) }
+	} else if _, err := os.Stat(dir); err != nil {
+		return repo // also if it was turned off, its snapshots must not be removed too early
+	}
+	return repoWithPhotos{repo, library}
+}
+
+func (r repoWithPhotos) Backup(ctx context.Context, folder string, excludes []string) (restic.BackupResult, error) {
+	if folder == photos.Folder(r.library.Dir) {
+		return r.library.Backup(ctx, r.Repo) // all of it, so no exclude rules
+	}
+	return r.Repo.Backup(ctx, folder, excludes)
+}
+
+func (r repoWithPhotos) Forget(ctx context.Context, keepAllDays, keepMonthly int) error {
+	keep, err := r.library.KeepSnapshots(ctx, r.Repo)
+	if err != nil {
+		return err
+	}
+	if keep {
+		return r.Repo.ForgetExcept(ctx, photos.Folder(r.library.Dir), keepAllDays, keepMonthly)
+	}
+	return r.Repo.Forget(ctx, keepAllDays, keepMonthly)
+}
+
+// Restore also compares a photo with what was fetched, as the trial restore has no original
+// to compare it with.
+func (r repoWithPhotos) Restore(ctx context.Context, snapshotID, item, targetDir string) error {
+	if err := r.Repo.Restore(ctx, snapshotID, item, targetDir); err != nil {
+		return err
+	}
+	want := r.library.Checksum(snapshotID, item)
+	if want == "" {
+		return nil
+	}
+	got, err := photos.Sum(filepath.Join(targetDir, path.Base(item)))
+	if err != nil || got == want {
+		return err
+	}
+	return &restic.Error{Kind: restic.Damaged, ExitCode: -1, WrongData: true,
+		Message: fmt.Sprintf("%s in the snapshot %s is not as it was when it was fetched from Photos", item, snapshotID)}
+}
+
+// sayPhotos tells how far the backup of the Photos library is.
+func (c *call) sayPhotos(runs bool, now time.Time) {
+	r, ok := photos.ReadReport(c.dir.Photos())
+	if !ok {
+		return
+	}
+	if r.Total > 0 {
+		c.say("  In the backup: %d of %d photos and videos (%s)", r.Saved, r.Total, size(r.Bytes))
+	}
+	if r.Failed > 0 {
+		c.say("  Could not be fetched: %d. \"rootcellar status --files\" lists them", r.Failed)
+	}
+	if r.Gone > 0 {
+		c.say("  No longer in Photos: %d. New backups leave them out 30 days after they disappeared", r.Gone)
+	}
+	if runs && !r.Ended {
+		c.say("  Now: %s", r.Doing)
+		if r.Fetched > 0 {
+			c.say("  Fetched this time: %s", size(r.Fetched))
+		}
+	}
+	if r.Space.Free > 0 {
+		c.say("  Free on this Mac %s: %s, or %s with what macOS says it can remove by itself", lastTime(r.At, now), size(r.Space.Free), size(r.Space.Usable))
+	}
+	if !runs && r.Waits == "space" {
+		c.say("  Waits for more than %s to be free before it fetches more. It looks about once an hour", size(r.KeepFree))
+	}
+}
+
+// photosNote tells that the Photos library is not backed up, or is "" if that is not so, or
+// there is none.
+func (s *session) photosNote() string {
+	if s.Photos == nil || s.cfg.Photos != nil {
+		return ""
+	}
+	if _, err := os.Stat(filepath.Join(s.home, "Pictures", "Photos Library.photoslibrary")); err != nil {
+		return ""
+	}
+	return `The Photos library is not backed up as such. If this Mac has "Optimize Mac Storage" turned
+on, most originals are only in iCloud, and not in the backups of your folders either. To
+back them up, set enabled to true under photos in the configuration.`
+}

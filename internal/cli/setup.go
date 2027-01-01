@@ -44,6 +44,7 @@ func exampleFor(system string) []byte {
 		"{{cloud_files}}", config.CloudFilesSetting(false),
 		"{{threads}}", config.ThreadsSetting(0),
 		"{{connections}}", config.ConnectionsSetting(0),
+		"{{photos}}", config.PhotosSetting(system),
 		"{{keep_awake}}", config.KeepAwakeSetting(true)).Replace(exampleText))
 }
 
