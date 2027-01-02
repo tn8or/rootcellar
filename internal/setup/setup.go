@@ -88,7 +88,8 @@ func (s *Setup) Begin(ctx context.Context) (code string, err error) {
 
 	for _, k := range keys {
 		if s.isLeftover(k, keys) {
-			if err := repo.RemoveKey(ctx, k.ID); err != nil {
+			// With a rule of the storage against it, the key is removed after the rule is.
+			if err := repo.RemoveKey(ctx, k.ID); err != nil && restic.KindOf(err) != restic.KeptByTarget {
 				return "", err
 			}
 		}

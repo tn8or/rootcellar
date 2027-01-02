@@ -155,7 +155,7 @@ func TestClassifyMessageKeepsSSHLines(t *testing.T) {
 
 func TestKindNames(t *testing.T) {
 	seen := map[string]bool{}
-	for kind := Unknown; kind <= PhotosIncomplete; kind++ {
+	for kind := Unknown; kind <= lastKind; kind++ {
 		if seen[kind.String()] {
 			t.Errorf("kind %d has the name %s of another one", kind, kind)
 		}

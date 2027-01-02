@@ -136,7 +136,7 @@ func (s *session) nextStep() (string, error) {
 	if s.state.RecoveryConfirmed {
 		return "done", nil
 	}
-	if t.Host != "" {
+	if t.IsServer() {
 		if key, err := s.ssh.PinnedKey(t.Host, t.Port); err != nil {
 			return "", err
 		} else if key == nil {

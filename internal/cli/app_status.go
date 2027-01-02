@@ -497,6 +497,9 @@ func (l *look) backups(s *session, setup *loadedSetup, b background) {
 	if s.state.CleanupPaused {
 		l.note("cleanup-paused", "Cleanup is paused, so no old backups are deleted.")
 	}
+	if note := s.keepsBackups(); note != "" {
+		l.note("storage-keeps", note)
+	}
 	l.leftOut(s, setup)
 }
 

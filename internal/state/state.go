@@ -49,6 +49,7 @@ type State struct {
 	Reported      []string // problems that were reported, but not yet as solved
 	TargetDown    bool     // it could not be reached or used since the last success
 	TargetFull    []string // the jobs that found it full and have not succeeded since
+	TargetKeeps   []string // the jobs that a rule of the storage has kept from deleting since they last succeeded
 	LocalDiskFull bool     // on this machine, since the last success
 	NoFullAccess  bool     // macOS kept the copy that looked last out of some folders
 

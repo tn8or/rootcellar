@@ -356,8 +356,10 @@ func (f Files) RemoveTagged() {
 // RepoURL returns the restic repository for t. A path on an SFTP server stays
 // relative or absolute as it is.
 func RepoURL(t config.Target) string {
-	if t.Host == "" {
+	if t.IsLocal() {
 		return t.Path
+	} else if t.IsBucket() {
+		return t.BucketURL()
 	}
 	return "sftp:" + hostAlias + ":" + t.Path
 }

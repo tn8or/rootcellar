@@ -12,9 +12,11 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"net"
 	"net/mail"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"reflect"
 	"regexp"
@@ -51,11 +53,41 @@ type Config struct {
 	Alert     Alert
 }
 
-// Target is where the backups go. Host == "" means a local or network path.
+// Target is where the backups go: a local or network path, a server with SFTP, or a bucket in
+// an S3-compatible storage.
 type Target struct {
-	User, Host string
+	User, Host string // User is only for a server
 	Port       int
-	Path       string // on an SFTP server, relative to the login folder unless it starts with "/"
+	Path       string // on a server, relative to the login folder unless it starts with "/"; in a bucket, "" for all of it
+	// Bucket and Plain are left out when empty, so that they do not change older fingerprints.
+	Bucket string `json:",omitempty"`
+	Plain  bool   `json:",omitempty"` // the storage is asked over http, and not https
+}
+
+// IsLocal tells whether t is a path, which can also be on the network.
+func (t Target) IsLocal() bool { return t.Host == "" }
+
+// IsServer tells whether t is on a server with SFTP.
+func (t Target) IsServer() bool { return t.Host != "" && t.Bucket == "" }
+
+// IsBucket tells whether t is in a bucket.
+func (t Target) IsBucket() bool { return t.Bucket != "" }
+
+// BucketURL returns t, which is in a bucket, as it is written in the configuration. restic
+// takes the same text.
+func (t Target) BucketURL() string { return bucketPrefix + t.StorageURL("/"+t.Bucket+"/"+t.Path) }
+
+// StorageURL returns the address of path at the storage that has the bucket.
+func (t Target) StorageURL(path string) string {
+	u := url.URL{Scheme: "https", Host: t.Host, Path: strings.TrimSuffix(path, "/")}
+	usual := defaultTLSPort
+	if t.Plain {
+		u.Scheme, usual = "http", defaultPlainPort
+	}
+	if t.Port != usual || strings.Contains(t.Host, ":") {
+		u.Host = net.JoinHostPort(t.Host, strconv.Itoa(t.Port))
+	}
+	return u.String()
 }
 
 // Retention says how long snapshots are kept.
@@ -95,6 +127,8 @@ const (
 	defaultEvery        = day
 	defaultNoSuccessFor = 3 * day
 	defaultSFTPPort     = 22
+	defaultTLSPort      = 443
+	defaultPlainPort    = 80
 	defaultThreads      = 4
 	defaultConnections  = 4
 	defaultHistory      = 100 // about 16 days if a folder is backed up every 4 hours
@@ -403,18 +437,21 @@ func (c *Config) ExcludesFor(f Folder) []string {
 	return all
 }
 
-// parseTarget reads an sftp:// URL or an absolute local or network path.
+// parseTarget reads an sftp:// URL, an s3: address or an absolute local or network path.
 // Its errors never repeat the value, which may hold a password.
 func parseTarget(s, home string) (Target, error) {
 	if s == "" {
 		return Target{}, errors.New("missing")
+	}
+	if isBucket(s) {
+		return parseBucket(s)
 	}
 	if !isURL(s) {
 		path := ExpandHome(s, home)
 		// A UNC path is only absolute on Windows. Elsewhere it names a local
 		// file, so it must not pass.
 		if !filepath.IsAbs(path) {
-			return Target{}, errors.New("must be an sftp:// URL or an absolute path")
+			return Target{}, errors.New("must be an sftp:// URL, an s3:https:// address or an absolute path")
 		}
 		return Target{Path: path}, nil
 	}
@@ -452,6 +489,49 @@ func parseTarget(s, home string) (Target, error) {
 			return Target{}, errors.New("not a port number")
 		}
 		t.Port = int(n)
+	}
+	return t, nil
+}
+
+// bucketPrefix starts an address of a bucket, as it does for restic.
+const bucketPrefix = "s3:"
+
+func isBucket(target string) bool { return strings.HasPrefix(target, bucketPrefix) }
+
+// parseBucket reads s3:https://host/bucket/path.
+func parseBucket(s string) (Target, error) {
+	wrong := errors.New("needs the address of the storage and a bucket: s3:https://host/bucket/path")
+	u, err := url.Parse(strings.TrimPrefix(s, bucketPrefix))
+	if err != nil || u.Scheme != "https" && u.Scheme != "http" || u.Hostname() == "" {
+		return Target{}, wrong
+	}
+	if u.User != nil {
+		return Target{}, errors.New("must not contain the access key, which setup asks for")
+	}
+	if strings.ContainsAny(s, "?#") {
+		return Target{}, errors.New("write ? as %3F and # as %23")
+	}
+	t := Target{Host: u.Hostname(), Port: defaultTLSPort, Plain: u.Scheme == "http"}
+	if t.Plain {
+		t.Port = defaultPlainPort
+	}
+	if p := u.Port(); p != "" {
+		n, err := strconv.ParseUint(p, 10, 16)
+		if err != nil || n == 0 {
+			return Target{}, errors.New("not a port number")
+		}
+		t.Port = int(n)
+	}
+	t.Bucket, t.Path, _ = strings.Cut(strings.Trim(u.Path, "/"), "/")
+	if t.Bucket == "" {
+		return Target{}, wrong
+	}
+	// Names in a bucket are only texts, so restic cleans the path. What we show must be that.
+	if whole := t.Bucket + "/" + t.Path; path.Clean("/"+whole) != "/"+strings.TrimSuffix(whole, "/") {
+		return Target{}, errors.New(`the path must not hold "." or "..", or two slashes together`)
+	}
+	if strings.ContainsFunc(t.Bucket+t.Path, unicode.IsControl) {
+		return Target{}, errors.New("path must not hold control characters")
 	}
 	return t, nil
 }

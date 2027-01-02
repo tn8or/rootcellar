@@ -38,7 +38,24 @@ const (
 	// About the Photos library of a Mac; restic never says so.
 	PhotosRefused    // we may not read it
 	PhotosIncomplete // the backup is good, but not all photos are in it yet
+
+	// About a bucket.
+	KeyRejected  // the storage does not accept the access key, or does not let it do this
+	NoBucket     // the storage answers, but the bucket is not there
+	KeptByTarget // a rule of the storage protects the backups, so nothing is deleted
+	LocksKept    // such a rule also protects restic's locks, which must come and go
+
+	lastKind = LocksKept
 )
+
+// Kinds returns every Kind.
+func Kinds() []Kind {
+	var all []Kind
+	for k := Unknown; k <= lastKind; k++ {
+		all = append(all, k)
+	}
+	return all
+}
 
 // kindNames are stored in the state, so they must never change.
 var kindNames = map[Kind]string{
@@ -48,6 +65,7 @@ var kindNames = map[Kind]string{
 	Damaged: "damaged", Interrupted: "interrupted", NotInSnapshot: "not-in-snapshot", LocalDiskFull: "local-disk-full",
 	NoFullAccess: "no-full-access", CannotStart: "cannot-start", TargetRefused: "target-refused",
 	PhotosRefused: "photos-refused", PhotosIncomplete: "photos-incomplete",
+	KeyRejected: "key-rejected", NoBucket: "no-bucket", KeptByTarget: "kept-by-target", LocksKept: "locks-kept",
 }
 
 func (k Kind) String() string {
@@ -126,9 +144,11 @@ var lostSSH = regexp.MustCompile(`(?im)((^|: )ssh command exited: exit status 25
 const gone = `(no such file or directory|file does not exist|the system cannot find the (file|path) specified\.?)`
 
 // lostData matches messages about a missing data file of the repository, both
-// with the reason last and, with a stack trace, with the reason first.
+// with the reason last and, with a stack trace, with the reason first. The last line is for a
+// storage with buckets.
 var lostData = regexp.MustCompile(`(?i)^((path .*: )?ReadFull\(<data/[0-9a-f]+>\): open .*` + gone + `(\n|$)` +
-	`|(open .*: )?` + gone + `\n(ReadFull\(<data/|Open .*/data/[0-9a-f]{2}/[0-9a-f]{64}\n))`)
+	`|(open .*: )?` + gone + `\n(ReadFull\(<data/|Open .*/data/[0-9a-f]{2}/[0-9a-f]{64}\n)` +
+	`|(path .*: )?(ReadFull\(<data/[0-9a-f]+>\)|Load\(<data/[0-9a-f]+>, [0-9]+, [0-9]+\) failed): The specified key does not exist\.?)`)
 
 // Classify turns the result of a restic run into an *Error, or nil if exitCode is
 // 0. It does not know which paths are local, so it never returns LocalDiskFull.

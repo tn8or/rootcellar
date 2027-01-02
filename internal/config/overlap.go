@@ -11,7 +11,7 @@ import (
 // CheckOverlap refuses a local target in a folder that is backed up, as each backup
 // would then hold the ones before, and the other way around.
 func (c *Config) CheckOverlap() error {
-	if c.Target.Host != "" {
+	if !c.Target.IsLocal() {
 		return nil
 	}
 	target := paths.Resolve(c.Target.Path)
