@@ -406,6 +406,11 @@ yet. When you have turned on the access, run "rootcellar restart". To back up wi
 	} else if err != nil {
 		return err
 	}
+	if waits { // as the question said, whatever the job finds; with the access, it changes nothing
+		if err := c.dir.RequestWithoutAccess(); err != nil {
+			return err
+		}
+	}
 	c.say("\nStarting Rootcellar again...")
 	now, runs, err := c.startAnew(c.ctx, version)
 	switch {
@@ -418,11 +423,6 @@ yet. When you have turned on the access, run "rootcellar restart". To back up wi
 	case now.Repository == "":
 		c.say("\nRootcellar runs again, but has not told yet if it has the access. See it with\n\n  %s", c.command("status"))
 	case now.NoFullAccess:
-		if waits { // as the question said
-			if err := c.dir.RequestWithoutAccess(); err != nil {
-				return err
-			}
-		}
 		later("still does not have")
 	default:
 		c.say("\nRootcellar now has Full Disk Access, and backs up those files too.")

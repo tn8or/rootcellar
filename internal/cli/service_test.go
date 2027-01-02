@@ -1007,6 +1007,19 @@ func TestInstallWaitsForAccess(t *testing.T) {
 	}
 }
 
+// The answer counts also if the job is too slow to tell what it found.
+func TestInstallGoesOnWithoutAnAnswerAboutAccess(t *testing.T) {
+	m := newMachine(t)
+	m.save(func(s *state.State) { s.Folders = nil })
+	m.program.In = strings.NewReader("\n")
+	m.job.refused = 1
+	m.program.openAccessSettings = func(context.Context) error { m.job.silent = true; return nil }
+	m.want(0, "install", append(slices.Clone(installedAnew), "stop while run has the lock", "start"), "has not told yet")
+	if !m.dir.WithoutAccessRequested() {
+		t.Error("the first backup still waits")
+	}
+}
+
 // After the answer, a job that does not start must not look like one that has the access.
 func TestInstallCannotRestartForAccess(t *testing.T) {
 	for name, tc := range map[string]struct {
