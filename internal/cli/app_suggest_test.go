@@ -11,6 +11,16 @@ import (
 	"github.com/tn8or/rootcellar/internal/config"
 )
 
+// onItsOwn returns a machine whose home folder is a new one. The target cannot be in the home
+// folder, and on Windows the folders of a test are in that of the person.
+func onItsOwn(t *testing.T) *machine {
+	m := newMachine(t)
+	if err := m.dir.SetHome(t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
 // asOn lets the machine be another system for the suggestions.
 func asOn(t *testing.T, system string) {
 	was := systemName
@@ -59,7 +69,7 @@ const docker = "~/Library/Containers/com.docker.docker/Data/vms"
 
 func TestSuggestions(t *testing.T) {
 	asOn(t, "darwin")
-	m := newMachine(t)
+	m := onItsOwn(t)
 	m.withHome("GPUCache", "~/.cache", docker)
 	a := m.app()
 	m.wantSuggestions(a, "GPUCache", "~/.cache", docker)
@@ -93,7 +103,7 @@ func TestSuggestions(t *testing.T) {
 // What the person removes was on the list, and so it is not suggested to them.
 func TestRemovedRulesAreNotSuggested(t *testing.T) {
 	asOn(t, "darwin")
-	m := newMachine(t)
+	m := onItsOwn(t)
 	m.withHome()
 	a := m.app()
 	m.wantSuggestions(a)
@@ -112,7 +122,7 @@ func TestRemovedRulesAreNotSuggested(t *testing.T) {
 
 func TestSuggestionsFitTheFolders(t *testing.T) {
 	asOn(t, "darwin")
-	m := newMachine(t)
+	m := onItsOwn(t)
 	set := func(folders, exclude string) {
 		t.Helper()
 		m.configure("target: " + quotedYAML(t.TempDir()) + "\nfolders:\n" + folders + "exclude: " + exclude + "\n")
@@ -138,7 +148,7 @@ func TestSuggestionsFitTheFolders(t *testing.T) {
 }
 
 func TestSuggestionsWithoutASetup(t *testing.T) {
-	m := newMachine(t)
+	m := onItsOwn(t)
 	if err := os.Remove(m.dir.Config()); err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +161,7 @@ func TestAllSuggestionsCanBeAdded(t *testing.T) {
 	for _, system := range []string{"darwin", "linux", "windows"} {
 		t.Run(system, func(t *testing.T) {
 			asOn(t, system)
-			m := newMachine(t)
+			m := onItsOwn(t)
 			m.configure("target: " + quotedYAML(t.TempDir()) + "\nfolders:\n  - path: '~'\n")
 			a := m.app()
 			all := m.suggestions(a)
@@ -173,7 +183,7 @@ func TestAllSuggestionsCanBeAdded(t *testing.T) {
 // The example is written for the person to change, so what they remove before the window sees it
 // counts too.
 func TestSetupKeepsWhatItSuggests(t *testing.T) {
-	m := newMachine(t)
+	m := onItsOwn(t)
 	if err := os.Remove(m.dir.Config()); err != nil {
 		t.Fatal(err)
 	}
