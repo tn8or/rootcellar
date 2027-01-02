@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -25,6 +26,7 @@ type Change struct {
 	ExcludeIn  map[string]Rules  `json:"excludeIn"`  // by folder
 	CloudFiles *bool             `json:"cloudFiles"` // nil to leave it
 	Photos     *PhotosChange     `json:"photos"`     // nil to leave it
+	Mail       *MailChange       `json:"mail"`       // nil to leave it
 	// Target is nil to leave it. The page for folders cannot change it.
 	Target *string `json:"-"`
 }
@@ -35,6 +37,20 @@ type PhotosChange struct {
 	Enabled  bool `json:"enabled"`
 	Portion  int  `json:"portion"`
 	KeepFree int  `json:"keepFree"`
+}
+
+// MailChange is who gets mail about problems, and how it is sent. What is empty is taken out of
+// the configuration, and so is all of it if it is turned off.
+type MailChange struct {
+	Enabled bool   `json:"enabled"`
+	To      string `json:"to"`
+	From    string `json:"from"` // "" for the same as To
+	Host    string `json:"host"`
+	Port    int    `json:"port"` // 0 for the usual one
+	User    string `json:"user"` // "" if the server needs no login
+	// Password is not for the configuration, and Edit does not look at it. "" keeps the one
+	// that is stored.
+	Password string `json:"password"`
 }
 
 // Rules are exclude rules to add and to remove.
@@ -132,6 +148,11 @@ func Edit(text []byte, change Change) ([]byte, error) {
 	}
 	if change.Photos != nil {
 		if err := e.setPhotos(*change.Photos); err != nil {
+			return nil, err
+		}
+	}
+	if change.Mail != nil {
+		if err := e.setMail(*change.Mail); err != nil {
 			return nil, err
 		}
 	}
@@ -496,6 +517,77 @@ func (e *editor) setPhotos(c PhotosChange) error {
 		return set("keep_free", keepFree, func(p *photos) { p.KeepFree = keepFree })
 	}
 	return nil
+}
+
+// setMail changes what is different. The other settings under alert stay.
+func (e *editor) setMail(c MailChange) error {
+	if !c.Enabled {
+		c = MailChange{}
+	}
+	number := func(port int) string {
+		if port == 0 {
+			return ""
+		}
+		return strconv.Itoa(port)
+	}
+	was := e.means.rest.Alert
+	for _, s := range []struct {
+		name, was, now string
+		means          func(*meaning)
+	}{
+		{"mail_to", was.MailTo, c.To, func(m *meaning) { m.rest.Alert.MailTo = c.To }},
+		{"mail_from", was.MailFrom, c.From, func(m *meaning) { m.rest.Alert.MailFrom = c.From }},
+		{"smtp_host", was.SMTPHost, c.Host, func(m *meaning) { m.rest.Alert.SMTPHost = c.Host }},
+		{"smtp_port", number(was.SMTPPort), number(c.Port), func(m *meaning) { m.rest.Alert.SMTPPort = c.Port }},
+		{"smtp_user", was.SMTPUser, c.User, func(m *meaning) { m.rest.Alert.SMTPUser = c.User }},
+	} {
+		if s.was == s.now {
+			continue
+		}
+		if err := e.setAlert(s.name, s.now, s.means); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// setAlert changes one setting under alert, or removes it if the value is "".
+func (e *editor) setAlert(name, value string, means func(*meaning)) error {
+	in, ok := find(e.root, "alert", e.limit)
+	text := name + ": " + quote(value)
+	switch {
+	case !ok:
+		return e.addSetting("alert: {"+text+"}", "alert:\n  "+text+"\n", means)
+	case isNothing(in.value):
+		at := e.offset(in.value)
+		return e.step(in.key.Line, at, at, " {"+text+"}", means)
+	case in.value.Kind != yaml.MappingNode:
+		return &ByHandError{in.key.Line}
+	}
+	old, has := find(in.value, name, in.next)
+	switch {
+	case has && value == "":
+		return e.removeEntry(in.value, old, means)
+	case has:
+		return e.setScalar(old, value, means)
+	case len(in.value.Content) == 0:
+		return e.addToFlow(in.value, text, means)
+	}
+	last, _ := find(in.value, in.value.Content[len(in.value.Content)-2].Value, in.next)
+	return e.addEntry(in.value, last, text, means)
+}
+
+// removeEntry removes a setting from a mapping. Comments above it and below it stay.
+func (e *editor) removeEntry(from *yaml.Node, old entry, means func(*meaning)) error {
+	if isFlow(from) {
+		for i := 0; i < len(from.Content); i += 2 {
+			if from.Content[i] == old.key {
+				return e.removeFromFlow(from, i/2, means)
+			}
+		}
+	}
+	line := old.key.Line
+	return e.step(line, e.start(line), e.start(e.afterAlone(line, old.next)), "", means)
 }
 
 // isSize tells whether what is written means this many gigabytes.

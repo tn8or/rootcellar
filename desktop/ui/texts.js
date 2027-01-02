@@ -298,6 +298,9 @@ export const texts = {
     foldersHint: "You can change this later under Backup settings, and see there what is excluded.",
     noFolders: "Add at least one folder.",
 
+    mailTitle: "Do you want a mail when a backup fails?",
+    mailText: "You can skip this, and turn it on later under Backup settings.",
+
     codeTitle: "Keep your recovery code",
     codeMaking: "Making the place ready. This can take a minute.",
     codeText: "If you lose this computer, only this code can open your backups. Nobody can give you a new one then.",
@@ -317,6 +320,31 @@ export const texts = {
   change: "Backup settings…",
 
   // The page about folders and exclude rules.
+  mail: {
+    title: "Mail",
+    text: "Without mail, you only see problems when you open this app.",
+    switch: "Send me a mail when a backup fails",
+    to: "Your mail address",
+    host: "Mail server",
+    hostHint: "For outgoing mail (SMTP), for example smtp.gmail.com",
+    user: "User name",
+    password: "Password",
+    passwordHint: "It is stored on this computer, where the system protects it.",
+    passwordKept: "Leave it empty to keep the one that is stored.",
+    from: "Sender",
+    fromHint: "Leave it empty to use your own address.",
+    port: "Port",
+    portHint: "Leave it empty for the usual one, 587.",
+    gmail: "Gmail needs an app password here, and not your usual one. You make it in your Google Account, where 2-Step Verification must be on.",
+    icloud: "iCloud needs an app-specific password here, and not your usual one. You make it at account.apple.com.",
+    outlook: "Outlook.com and Hotmail do not let Rootcellar send with a password. The mail can go to this address, but another account must send it.",
+    test: "Send a test mail",
+    testing: "Sending a test mail…",
+    sent: "A test mail was sent to {to}. Look if it has arrived, also in the spam folder.",
+    noAddress: "Type your mail address first.",
+    noServer: "The mail server is missing.",
+    noServerDo: "Your mail provider can tell you its name.",
+  },
   edit: {
     title: "Backup settings",
     text: "Nothing is changed before you press Save.",

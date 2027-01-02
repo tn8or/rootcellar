@@ -59,6 +59,10 @@ func (e *fake) SaveFolders(_ context.Context, c config.Change, version string) e
 	e.change, e.savedQuiet = c, e.pages.Quiet.Load()
 	return e.saveErr
 }
+func (e *fake) TestMail(_ context.Context, m config.MailChange) error {
+	e.note("mail to " + m.To)
+	return e.saveErr
+}
 func (e *fake) RunningBackup(context.Context) (string, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -126,9 +130,10 @@ func TestPages(t *testing.T) {
 	want("within", `{"draft":{"folders":[{"path":"/b","rules":[],"removed":true}],"rules":[]}}`, `"path":"/b"`, `"in":"/a"`, `"leftOut":true`)
 	want("pickRule", `{"kind":"file","folders":["/a"]}`, `"rule":"/f"`)
 	want("pickRule", `{"kind":"folder","folders":["/a"]}`, `"result":null`) // the person has changed their mind
+	want("testMail", `{"mail":{"to":"me@example.com","host":"mail.example.com","port":0,"user":"","from":"","password":""}}`, `"result":null`)
 	want("pickRule", `{"kind":"other","folders":[]}`, `"code":"bad-arguments"`)
 	want("checkRule", `{"rule":"*.iso","folders":["/a","/b"]}`, `"rule":"*.iso"`)
-	if did := []string{"folders", "new /d", "beside /a without x,y", "within /b", "leave out /f", "rule *.iso for /a,/b"}; !slices.Equal(e.did, did) {
+	if did := []string{"folders", "new /d", "beside /a without x,y", "within /b", "leave out /f", "mail to me@example.com", "rule *.iso for /a,/b"}; !slices.Equal(e.did, did) {
 		t.Errorf("did %q", e.did)
 	}
 }

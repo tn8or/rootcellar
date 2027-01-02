@@ -70,7 +70,7 @@ if (require.main === module) {
   // Without a file: the key is unknown to the server until it is added.
   let allowed = false;
   Object.assign(answers, { begunSetup: setup.begun, pickPlace: { path: "/Volumes/Backup disk" }, askServer: setup.offered, approveServer: null, ownKey: setup.key,
-    newCode: setup.code, confirmCode: { others: null }, copyText: null, openHelp: null });
+    newCode: setup.code, confirmCode: { others: null }, copyText: null, openHelp: null, testMail: null });
   // What is restored takes 20 seconds here.
   let began = 0;
   const restoring = () => {

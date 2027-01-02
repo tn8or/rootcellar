@@ -191,6 +191,7 @@ export class Setup {
       page: (...args) => this.#page(...args),
       work: (...args) => this.#work(...args),
       say: (...args) => this.#say(...args),
+      announce: this.#announce,
       leave: () => this.leave(),
       resume: () => this.resume(),
       finished: (imported) => this.#imported(imported),

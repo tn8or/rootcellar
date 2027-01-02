@@ -4,6 +4,8 @@
 // up, and the recovery code. The code is last, as the setup counts from then on. Whoever closes
 // the window before that goes on from there, and gets a new code.
 import { bridge } from "./bridge.js";
+import { button, field, make, paragraph } from "./fields.js";
+import { MailPart } from "./mail.js";
 import { baseName, showPath } from "./paths.js";
 import { fill, texts } from "./texts.js";
 
@@ -11,49 +13,10 @@ const words = texts.newSetup;
 const every = texts.edit.every;
 const storageBox = /^(u\d+(-sub\d+)?)\.your-storagebox\.de\.?$/i;
 
-function make(name, className, ...children) {
-  const made = document.createElement(name);
-  if (className) made.className = className;
-  made.append(...children);
-  return made;
-}
-
-const paragraph = (text, className = "") => make("p", className, text);
-
-function button(text, onclick, label = text) {
-  const made = make("button", "", text);
-  made.type = "button";
-  if (label !== text) made.ariaLabel = label;
-  made.onclick = onclick;
-  return made;
-}
-
 function pathIn(name, className, text, base) {
   const made = make(name, `path ${className}`);
   showPath(made, text, base);
   return made;
-}
-
-let fields = 0;
-
-// field is a labelled input. Its value is in input.
-function field(label, { value = "", hint = "", type = "text", mono = false } = {}) {
-  const input = make("input", mono ? "" : "plain");
-  input.id = `new-${++fields}`;
-  Object.assign(input, { type, value, autocomplete: "off", spellcheck: false });
-  input.setAttribute("autocapitalize", "none");
-  input.setAttribute("autocorrect", "off");
-  const name = make("label", "strong", label);
-  name.htmlFor = input.id;
-  const line = make("div", "field", input);
-  const all = make("div", "entry", name, line);
-  if (hint) {
-    const text = paragraph(hint, "quiet");
-    text.id = `${input.id}-hint`;
-    input.setAttribute("aria-describedby", text.id);
-    all.append(text);
-  }
-  return { all, input, line };
 }
 
 // kinds are the kinds of place, in the order on the page. form returns what is filled in for
@@ -117,7 +80,7 @@ const kinds = {
   },
 };
 
-// NewSetup shows the pages on a stage, which Setup gives it: page, work, say and leave as there,
+// NewSetup shows the pages on a stage, which Setup gives it: page, work, say, announce and leave as there,
 // finished for when the recovery code was confirmed, and resume for when it was before.
 export class NewSetup {
   #stage;
@@ -366,20 +329,43 @@ export class NewSetup {
         add: there().filter((folder) => folder.isNew).map(({ path, every }) => ({ path, every, exclude: [] })),
         remove: this.#folders.filter((folder) => folder.removed && !folder.isNew).map((folder) => folder.path),
         every: Object.fromEntries(there().filter((folder) => !folder.isNew && was.get(folder.path) !== folder.every).map((folder) => [folder.path, folder.every])),
-        exclude: { add: [], remove: [] }, excludeIn: {}, cloudFiles: null, photos: null,
+        exclude: { add: [], remove: [] }, excludeIn: {}, cloudFiles: null, photos: null, mail: null,
       };
       if (!await work(words.saving, "saveFolders", { change, version: this.#was.version, use: true })) return;
-      if (this.#joins) this.#join();
-      else this.#makeCode();
+      this.#askMail();
     };
     update();
     page("folders", { title: words.foldersTitle, text: words.foldersText, body: [list, add, paragraph(words.foldersHint, "quiet")], main: [texts.setup.goOn, next], back });
   }
 
+  // askMail is a step that can be passed without doing anything.
+  #askMail() {
+    const { page, work, say } = this.#stage;
+    const back = [texts.setup.back, () => this.#chooseFolders()];
+    const read = async () => {
+      const settings = await work(texts.edit.reading, "folders");
+      if (settings) show(settings);
+    };
+    const show = ({ mail: was, version }) => {
+      const mail = new MailPart({ was, test: (args) => work(texts.mail.testing, "testMail", args), say, announce: this.#stage.announce });
+      const next = async () => {
+        if (!mail.check()) return;
+        const change = { add: [], remove: [], every: {}, exclude: { add: [], remove: [] }, excludeIn: {}, cloudFiles: null, photos: null, mail: mail.change() };
+        if (change.mail && !await work(words.saving, "saveFolders", { change, version, use: true })) return;
+        mail.forget();
+        if (this.#joins) this.#join();
+        else this.#makeCode();
+      };
+      page("mail", { title: words.mailTitle, text: words.mailText, body: mail.body, main: [texts.setup.goOn, next], back });
+    };
+    page("mail", { title: words.mailTitle, main: [texts.setup.again, read], back });
+    read();
+  }
+
   // makeCode also makes the place ready.
   #makeCode() {
     const { page, work } = this.#stage;
-    const back = [texts.setup.back, () => this.#chooseFolders()];
+    const back = [texts.setup.back, () => this.#askMail()];
     const ask = async () => {
       const code = await work(words.codeMaking, "newCode", {}, {
         cancel: true,
@@ -401,11 +387,11 @@ export class NewSetup {
     const box = make("div", "box", paragraph(words.codeLabel, "quiet"), shown, paragraph(words.codeOpens, "quiet"), make("p", "copy", code.address));
     this.#stage.page("code", { title: words.codeTitle, text: words.codeText, body: [box, this.#copy("code"), paragraph(words.codeWhere, "note")],
       main: [words.codeKept, () => this.#typeCode({ title: words.typeTitle, text: words.typeText, name: "confirmCode", back: [texts.setup.back, () => this.#showCode(code)] })],
-      back: [texts.setup.back, () => this.#chooseFolders()] });
+      back: [texts.setup.back, () => this.#askMail()] });
   }
 
   #join() {
-    this.#typeCode({ title: words.joinTitle, text: words.joinText, name: "joinBackups", back: [texts.setup.back, () => this.#chooseFolders()] });
+    this.#typeCode({ title: words.joinTitle, text: words.joinText, name: "joinBackups", back: [texts.setup.back, () => this.#askMail()] });
   }
 
   #typeCode({ title, text, name, back }) {

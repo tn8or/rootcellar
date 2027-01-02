@@ -18,7 +18,7 @@ const has = async (page, text) => page.getByText(text).first().waitFor();
 const focused = (page) => page.evaluate(() => document.activeElement.ariaLabel || document.activeElement.textContent);
 const heard = (page) => page.evaluate(() => document.querySelector("#announce").textContent);
 const row = (page, n) => page.locator("#edit-folders > li").nth(n);
-const nothing = { add: [], remove: [], every: {}, exclude: { add: [], remove: [] }, excludeIn: {}, cloudFiles: null, photos: null };
+const nothing = { add: [], remove: [], every: {}, exclude: { add: [], remove: [] }, excludeIn: {}, cloudFiles: null, photos: null, mail: null };
 
 async function start(t, answers, options) {
   const opened = await open(t, good(answers), options);
@@ -450,6 +450,10 @@ test("all of it with the keyboard", async (t) => {
   assert.deepEqual(saved().change.exclude.remove, ["*.tmp"]);
 });
 
+const mailBox = (page) => page.getByRole("switch", { name: "Send me a mail when a backup fails" });
+const mailOn = { to: "anna@example.com", from: "", host: "mail.example.com", port: 465, user: "anna" };
+const withMail = { folders: { ...folders.settings, mail: mailOn }, testMail: null };
+
 const windows = { about: { ...about, system: "windows" } };
 const openAll = (page) => page.locator("#edit details").evaluateAll((all) => all.forEach((d) => { d.open = true; }));
 const pages = {
@@ -462,8 +466,51 @@ const pages = {
     async (page) => { await button(page, "Remove *.tmp").click(); await button(page, "Save").click(); await page.locator("#edit-answer").waitFor(); }],
   "7-saved": [{}, async (page) => { await button(page, "Remove *.tmp").click(); await button(page, "Save").click(); await has(page, "Your changes are saved"); await page.locator("#folders").waitFor(); }],
   "9-photos": [{}, async (page) => { await photosBox(page).check(); await page.getByRole("heading", { name: "Photos library" }).evaluate((e) => e.scrollIntoView()); }],
+  "10-mail": [withMail, async (page) => { await page.getByRole("heading", { name: "Mail", exact: true }).evaluate((e) => e.scrollIntoView()); }],
   "8-odd": [{ folders: folders.odd }, async (page) => { await openAll(page); }],
 };
+
+test("mail can be turned on", async (t) => {
+  const { page, saved } = await start(t, { testMail: null });
+  assert.ok(!await mailBox(page).isChecked());
+  await mailBox(page).check();
+  assert.equal(await page.evaluate(() => document.activeElement.labels[0].textContent), "Your mail address");
+  await page.keyboard.type("anna@hotmail.com");
+  await has(page, "another account must send it");
+  await page.getByLabel("Mail server").fill("mail.example.com");
+  await page.getByText("More choices").click();
+  await page.getByLabel("Port").fill("smtp");
+  await button(page, "Save").click();
+  await has(page, "This is not a port.");
+  assert.equal(saved(), undefined);
+  await page.getByLabel("Port").fill("");
+  await button(page, "Send a test mail").click();
+  await has(page, "A test mail was sent to anna@hotmail.com.");
+  await button(page, "Save").click();
+  await has(page, "Your changes are saved");
+  assert.deepEqual(saved().change, { ...nothing, mail: { enabled: true, to: "anna@hotmail.com", from: "", host: "mail.example.com", port: 0, user: "", password: "" } });
+});
+
+test("mail can be changed and turned off", async (t) => {
+  for (const [change, want] of [
+    [(page) => page.getByLabel("Password").fill("new"), { enabled: true, ...mailOn, password: "new" }],
+    [(page) => mailBox(page).uncheck(), { enabled: false, to: "", from: "", host: "", port: 0, user: "", password: "" }],
+  ]) {
+    const { page, saved } = await start(t, withMail);
+    assert.ok(await mailBox(page).isChecked());
+    await has(page, "Leave it empty to keep the one that is stored.");
+    assert.equal(await page.getByLabel("Port").inputValue(), "465");
+    await change(page);
+    await button(page, "Save").click();
+    await has(page, "Your changes are saved");
+    assert.deepEqual(saved().change, { ...nothing, mail: want });
+  }
+  // Without a change, nothing is saved.
+  const { page, count } = await start(t, withMail);
+  await button(page, "Save").click();
+  await page.locator("#folders").waitFor();
+  assert.equal(count("saveFolders"), 0);
+});
 
 test("what is opened at the end comes in sight, above the buttons", async (t) => {
   for (const key of ["click", "Enter"]) {

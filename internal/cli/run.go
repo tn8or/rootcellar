@@ -517,15 +517,18 @@ func (c *call) testMail() error {
 	}
 	ctx, cancel := context.WithTimeout(c.ctx, mailTimeout)
 	defer cancel()
-	host := hostName()
-	err = s.mailer().Send(ctx, "Rootcellar on "+host+": test mail",
-		"This is a test from Rootcellar, which backs up the computer \""+host+"\".\n\nMail works. You do not need to do anything.\n")
-	if err != nil {
+	if err := sendTest(ctx, s.mailer()); err != nil {
 		return fmt.Errorf("the mail was not sent: %w", err)
 	}
 	c.say("A test mail was sent to %s.", cfg.MailTo)
 	s.mailWorks()
 	return nil
+}
+
+func sendTest(ctx context.Context, mailer alert.Mailer) error {
+	host := hostName()
+	return mailer.Send(ctx, "Rootcellar on "+host+": test mail",
+		"This is a test from Rootcellar, which backs up the computer \""+host+"\".\n\nMail works. You do not need to do anything.\n")
 }
 
 // mailWorks makes status forget why the last mail was not sent. While another copy

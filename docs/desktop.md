@@ -99,6 +99,8 @@ Those for a setup without a file, beside `cancelled`, `not-reachable`, `running`
 | Code | What it means for the page |
 |---|---|
 | `bad-place` | The place cannot be used. The page stays, with what was typed |
+| `bad-mail` | The settings for mail cannot be used as they are typed, or the password is missing. Nothing was saved |
+| `mail-failed` | The test mail was not sent. The text has what the mail server said |
 | `no-place`, `not-approved` | A step before this one is missing |
 | `key-rejected` | The server does not know the key of this computer yet, so the page for that is next |
 | `wrong-password` | The Storage Box does not take the password. The page stays |
@@ -160,7 +162,7 @@ Those for old backups and restoring files:
 
 `newsetup.js`, `first/new.go` and `app_new.go` are the same three parts for a setup that the person makes here. It is the command `setup` in steps that can each be done again.
 
-- **The order:** the place, the server's fingerprint, the key, the folders, and the recovery code last. The setup counts from the moment the code is confirmed, so there is no state with backups and no code.
+- **The order:** the place, the server's fingerprint, the key, the folders, mail for who wants it, and the recovery code last. The setup counts from the moment the code is confirmed, so there is no state with backups and no code.
 - **Another kind of place** is one more entry in `kinds` in `newsetup.js` and in `placeKinds` in `app_new.go`. Go tells the page what comes next (`next` in `cli.NewSetup`), so a kind without a server to approve needs no other change to the way through the pages.
 - **The place** is written to the configuration at once. If there was none, or only the example of `setup`, a new one is made, with the whole home folder and the suggested excludes. Otherwise only `target` is changed, and the rest stays as it was written. Nothing is made at the place before the recovery code is.
 - **A disk or a network folder** is chosen in the dialog of the system. Go remembers it, and the page cannot name one. The backups get the folder `Rootcellar` in it, unless what was chosen has backups itself. Windows is asked at once if the service may use it, by the same rules as `install`, and not first at the end.
@@ -169,7 +171,7 @@ Those for old backups and restoring files:
 - **Backups that are there already:** the place is opened with the own key, or one that fits nothing. If there are backups that it does not open, the page says so, and the person can join them with their recovery code or choose another place. Nothing is ever made over them. After joining, the page about another computer comes, as with a file.
 - **Closed halfway:** the first page says that the setup is not finished, and its button goes on from what is there. A code that was shown but not confirmed is replaced by a new one. After the code was confirmed, it goes on as after an import. The file `setup-unfinished.own` lets the last page know that there is no setup file to delete.
 - **The code and the key** are copied by Go, from its own memory. The page can only say which of them. It can also open two pages at Hetzner in the browser, by name and not by address.
-- **Mail** is not part of it. It is set in the configuration, as before.
+- **Mail** is off until the person turns it on, so the step can be passed with Continue. See [Mail](#mail).
 
 ### An update
 
@@ -222,6 +224,16 @@ Each way to quit asks `quit.Gate`: the icon, the menu, the Dock, and the system 
 - **A folder within another one:** Go tells if it is, and if the other one leaves it out, with the folders and rules as they are on the page. The page asks again after each change, and says nothing that it has no answer for.
 - **Links:** restic reads a folder that is a link where it leads to, and compares a rule with that path. So a file or folder that is chosen, and a full path that is typed, becomes a rule with the path that restic sees, and one for each folder if they differ. A link inside a folder is left out as the link that it is.
 - **What is not seen here:** the page does not show what a rule leaves out before it is saved. That is ROOT-39. It refuses only a rule that leaves out a whole folder.
+
+### Mail
+
+`mail.js` has the fields for both the first setup and the page for the settings, and `app_mail.go` is behind them.
+
+- **Turned on,** it writes `mail_to`, `smtp_host` and what else is filled in under `alert`. **Turned off,** it removes those and the password. `no_success_for` stays as it is.
+- **The password** is stored with the other secrets and never in the configuration. The page is not told if there is one. Without a new one, the old one is kept, but only for the same server and user. So a password is never sent to another server than the one it was typed for.
+- **If the settings cannot be saved,** the password is put back as it was.
+- **The test mail** uses what is on the page, and saves nothing.
+- **What the address tells:** for Gmail and iCloud, the page fills in the server and says that an app password is needed. Outlook.com takes no passwords from programs, so it says that another account must send. What the person has typed is not replaced.
 
 ## Old backups, and restoring files
 

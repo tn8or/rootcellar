@@ -3,6 +3,7 @@
 // The page about which folders are backed up and what is left out. It keeps what the person
 // does in a draft, and sends only the difference when they press Save.
 import { bridge } from "./bridge.js";
+import { MailPart } from "./mail.js";
 import { baseName, shortName, showPath } from "./paths.js";
 import { fill, texts } from "./texts.js";
 
@@ -54,6 +55,7 @@ export class FoldersPage {
   #rules = [];
   #cloud = "";
   #photos = null; // on, portion and keepFree, the last two as in their fields
+  #mail = null; // the MailPart on the page
   #editors = new Set(); // of the rules on the page
   #told = false; // what Go knows of changes that are not saved
   #asks = 0; // about the folders that are new or removed
@@ -126,6 +128,14 @@ export class FoldersPage {
       make("section", "", make("h2", "", words.always), make("p", "quiet", words.alwaysText), pathIn("p", "always copy", settings.ownFiles)),
     ];
     if (settings.cloud) body.push(this.#cloudSwitch());
+    this.#mail = new MailPart({
+      was: settings.mail,
+      test: (args) => this.#work(texts.mail.testing, "testMail", args, null, {}),
+      say: (text, what) => this.#say(text, what),
+      announce: this.#announce,
+      changed: () => this.#tell(),
+    });
+    body.push(make("section", "", make("h2", "", texts.mail.title), make("p", "quiet", texts.mail.text), ...this.#mail.body));
     const old = button(words.deleteOld, words.deleteOld, () => this.#goDelete());
     old.id = "delete-old";
     const advanced = make("details", "", make("summary", "", words.advanced), make("p", "quiet", words.advancedText), old);
@@ -456,7 +466,7 @@ export class FoldersPage {
   // change is what the person has changed.
   #change() {
     const change = { add: [], remove: [], every: {}, exclude: difference(this.#was.rules, this.#rules), excludeIn: {},
-      cloudFiles: this.#cloud === this.#was.cloud ? null : this.#cloud === "on", photos: this.#photosChange() };
+      cloudFiles: this.#cloud === this.#was.cloud ? null : this.#cloud === "on", photos: this.#photosChange(), mail: this.#mail.change() };
     for (const f of this.#folders) {
       if (!f.was) change.add.push({ path: f.path, every: f.every, exclude: names(f.rules) });
       else if (f.removed) change.remove.push(f.path);
@@ -472,7 +482,7 @@ export class FoldersPage {
   #isChanged() {
     if (!this.#was) return false;
     const c = this.#change();
-    return c.add.length + c.remove.length + Object.keys(c.every).length + Object.keys(c.excludeIn).length > 0 || !isSame(c.exclude) || c.cloudFiles !== null || c.photos !== null ||
+    return c.add.length + c.remove.length + Object.keys(c.every).length + Object.keys(c.excludeIn).length > 0 || !isSame(c.exclude) || c.cloudFiles !== null || c.photos !== null || c.mail !== null ||
       Array.from(this.#editors).some((e) => e.used());
   }
 
@@ -497,6 +507,7 @@ export class FoldersPage {
       wrong.focus();
       return;
     }
+    if (!this.#mail.check()) return;
     // Without an answer, it is not known if this stops a backup.
     const overview = await this.#work(words.saving, "overview", {});
     if (!overview) return;
@@ -516,8 +527,9 @@ export class FoldersPage {
     if (saved) this.#close({ text: words[saved.state], do: words[`${saved.state}Do`] ?? "", start: saved.state === "waits", good: saved.state === "used" });
   }
 
-  // work calls Go. It returns null if that failed, which failed can tell about.
-  async #work(text, name, args, failed) {
+  // work calls Go. It returns null if that failed, which failed can tell about, and nothing if
+  // Go has nothing to return.
+  async #work(text, name, args, failed, nothing = null) {
     if (this.#working) return null;
     const visit = this.#visit;
     this.#say("");
@@ -535,7 +547,7 @@ export class FoldersPage {
     element("edit-body").inert = false;
     this.#busy("");
     if (error && !failed?.(error)) this.#fault(error, name === "saveFolders");
-    return error ? null : result;
+    return error ? null : result ?? nothing;
   }
 
   #busy(text, working = text !== "") {
