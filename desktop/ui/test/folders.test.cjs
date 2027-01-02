@@ -139,7 +139,7 @@ test("removing a folder tells what becomes of its backups", async (t) => {
   await button(page, "Remove Pictures").click();
   await has(page, "this folder is no longer backed up");
   const text = await row(page, 1).innerText();
-  for (const part of ["no longer backed up", "are kept", "until somebody deletes them"]) assert.ok(text.includes(part), part);
+  for (const part of ["no longer backed up", "are kept", "until you delete them under Advanced"]) assert.ok(text.includes(part), part);
   assert.equal(await focused(page), "Keep backing up Pictures");
   await row(page, 1).getByText("Details").click();
   for (const part of ["30 days", "at least 12 months"]) await row(page, 1).getByText(part).waitFor();

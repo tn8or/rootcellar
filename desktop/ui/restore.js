@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: MPL-2.0
 
 // The pages for getting files back: which folder, which backup, what of it, where to, how it
-// goes, and how it went. The page never names a place: only Go chooses that.
+// goes, and how it went. The page never names a place: only Go chooses that. The pages for
+// deleting old backups are here too, as they look the same.
 import { bridge } from "./bridge.js";
 import { at, clock, dayOf, sameDay, within } from "./dates.js";
 import { baseName, isPhotos, shortName, showPath } from "./paths.js";
 import { fill, texts } from "./texts.js";
 
 const words = texts.restore;
+const deleting = texts.deleting;
 const lookEvery = 1000; // while files are restored and the window can be seen
 const daysAtATime = 30;
 const manyFiles = 20; // from this on, a name can be looked for
@@ -149,14 +151,14 @@ export class RestorePages {
   }
 
   // page shows a new page. It gets the keyboard, and so a screen reader reads its title.
-  #page(step, { title, text = "", body = [], main, other, back }) {
+  #page(step, { title, text = "", body = [], main, other, back, danger = false }) {
     this.#step = step;
     this.#visit++;
     this.#working = false;
     this.#day = new Date().toDateString();
     clearTimeout(this.#timer);
     clearTimeout(this.#finding);
-    for (const id of ["begin", "tabs", "status", "setup"]) element(id).hidden = true;
+    for (const id of ["begin", "tabs", "status", "setup", "edit"]) element(id).hidden = true;
     const page = element("past");
     page.hidden = false;
     page.dataset.step = step;
@@ -168,6 +170,7 @@ export class RestorePages {
     element("past-body").replaceChildren(...body);
     this.#say("");
     element("past-work").hidden = true;
+    element("past-main").classList.toggle("danger", danger);
     this.#buttons(main, other, back);
     element("main").scrollTop = 0;
     this.#announce("");
@@ -587,6 +590,88 @@ export class RestorePages {
     if (!this.#history) this.#load();
     else if (sameFolder && this.#source) this.#times(this.#source);
     else this.#first();
+  }
+
+  // openDelete shows the folders with backups, to delete those of one. leave is called when the
+  // person has left the pages.
+  openDelete(leave) {
+    this.#leave = leave;
+    this.#history = this.#source = this.#backup = this.#item = null;
+    this.#old();
+  }
+
+  async #old() {
+    const back = [words.back, () => this.#close()];
+    this.#page("old", { title: deleting.title, back });
+    const old = await this.#work(words.looking, "oldBackups", {}, { cancel: true, failed: (error) => {
+      if (error.code === "cancelled") this.#close();
+      else this.#buttons([words.again, () => this.#old()], null, back);
+      return error.code === "cancelled";
+    } });
+    if (!old) return;
+    const rows = old.folders.map((folder) => {
+      const name = nameOf(folder.folder);
+      const head = make("span", "line", pathIn("span", "strong", name));
+      if (this.#whose(folder)) head.append(make("span", "tag", this.#whose(folder)));
+      const facts = [head];
+      if (name !== folder.folder && !isPhotos(folder.folder)) facts.push(pathIn("span", "quiet where", folder.folder, name));
+      facts.push(this.#span(folder));
+      if (folder.inUse || old.partly) {
+        if (folder.inUse) facts.push(make("span", "quiet", deleting.inUse));
+        return make("li", "", make("div", "row", ...facts));
+      }
+      const choose = make("button", "row", ...facts);
+      choose.type = "button";
+      choose.onclick = () => { if (!this.#working) this.#confirmDelete(folder); };
+      return make("li", "", choose);
+    });
+    const body = old.partly ? [paragraph(deleting.partly, "note")] : [];
+    body.push(rows.length ? list("card rows", ...rows) : paragraph(deleting.none));
+    if (old.folders.some((folder) => folder.other)) body.push(paragraph(words.otherText, "quiet"));
+    this.#page("old", { title: deleting.title, text: rows.length && !old.partly ? deleting.text : "", body, back });
+  }
+
+  // span tells how many backups there are, and from when.
+  #span(folder) {
+    return date(make("span"), (at) => {
+      at.textContent = fill(count(deleting.backups, folder.count), { oldest: within(folder.oldest, false), newest: within(folder.newest, false) });
+    });
+  }
+
+  // confirmDelete asks for the recovery code, which Go checks before it deletes anything.
+  #confirmDelete(folder) {
+    const field = make("input");
+    Object.assign(field, { id: "past-code", type: "password", autocomplete: "off", spellcheck: false });
+    field.setAttribute("autocapitalize", "none");
+    field.setAttribute("aria-describedby", "past-code-hint");
+    const label = make("label", "strong", deleting.code);
+    label.htmlFor = field.id;
+    const show = button(texts.setup.show, texts.setup.show, () => {
+      const hidden = field.type === "password";
+      field.type = hidden ? "text" : "password";
+      show.textContent = hidden ? texts.setup.hide : texts.setup.show;
+    });
+    show.setAttribute("aria-controls", field.id);
+    const hint = paragraph(deleting.codeHint, "quiet");
+    hint.id = "past-code-hint";
+    const remove = async () => {
+      const deleted = await this.#work(deleting.checking, "deleteBackups", { id: folder.id, code: field.value }, { failed: (error) => {
+        if (error.code === "wrong-code") field.focus();
+        if (["wrong-code", "locked"].includes(error.code)) return false; // and can be tried again
+        field.value = "";
+        if (error.code !== "no-answer") return false;
+        this.#say(texts.noAnswer, deleting.unsure);
+        return true;
+      } });
+      if (!deleted) return;
+      field.value = "";
+      this.#page("deleted", { title: deleting.doneTitle, text: count(deleting.done, deleted.count), body: [paragraph(deleted.paused ? deleting.paused : deleting.space)],
+        other: [deleting.more, () => this.#old()], back: [words.done, () => this.#close()] });
+    };
+    const what = make("div", "box", isPhotos(folder.folder) ? paragraph(texts.photos, "strong") : pathIn("p", "strong copy", folder.folder, nameOf(folder.folder)), make("p", "", this.#span(folder)));
+    const body = [what, ...(folder.other ? [paragraph(deleting.other, "note")] : []), paragraph(deleting.kept), label, make("div", "field", field, show), hint];
+    this.#page("delete", { title: deleting.confirmTitle, text: deleting.confirmText, body, danger: true,
+      main: [count(deleting.delete, folder.count), remove], back: [words.back, () => this.#old()] });
   }
 
   // seen is for when the window is hidden or shown.

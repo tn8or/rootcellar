@@ -321,6 +321,7 @@ const setup = new Setup({
 });
 
 const folders = new FoldersPage({
+  deleteOld: () => past.openDelete(() => folders.open()),
   system: () => system,
   announce: (text) => { element("announce").textContent = text; },
   leave: leftWith,

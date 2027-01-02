@@ -73,6 +73,16 @@ func (e *fake) Restoring() cli.RestoreProgress {
 }
 func (e *fake) ForgetHistory() { e.note("forget") }
 
+func (e *fake) OldBackups(context.Context) (cli.OldBackups, error) {
+	e.note("old")
+	return cli.OldBackups{Folders: []cli.OldFolder{{ID: "m:/docs"}}}, e.err
+}
+
+func (e *fake) DeleteBackups(ctx context.Context, id, code string) (cli.Deleted, error) {
+	e.note("delete %s %s", id, code)
+	return cli.Deleted{Count: 2}, errors.Join(ctx.Err(), e.err)
+}
+
 func (e *fake) wantDid(t *testing.T, want ...string) {
 	t.Helper()
 	e.mu.Lock()
@@ -245,4 +255,22 @@ func TestReadingIsCancelled(t *testing.T) {
 	until(t, "begun", begun(2))
 	ask(t, p, "cancelReading", `{}`)
 	all.Wait()
+}
+
+func TestDeleteBackups(t *testing.T) {
+	e := &fake{wait: make(chan struct{})}
+	p := &Pages{Engine: e, Work: &sync.Mutex{}}
+	ask(t, p, "oldBackups", `{}`, `"id":"m:/docs"`)
+	ask(t, p, "deleteBackups", `{"id":"m:/docs","code":"the code"}`, `"count":2`)
+	e.wantDid(t, "old", "delete m:/docs the code")
+	// What is being restored may have no lock at the target.
+	p.place, p.placeFor = "/new", "one"
+	ask(t, p, "restore", `{"snapshot":"one","path":"/docs"}`)
+	ask(t, p, "deleteBackups", `{"id":"m:/docs","code":"the code"}`, `"code":"busy"`)
+	p.Stop(time.Minute)
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if slices.ContainsFunc(e.did, func(did string) bool { return strings.HasPrefix(did, "delete") }) {
+		t.Errorf("did %q", e.did)
+	}
 }

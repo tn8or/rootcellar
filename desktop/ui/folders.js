@@ -40,9 +40,10 @@ const difference = (was, now) => ({ add: without(names(now), names(was)), remove
 const isSame = ({ add, remove }) => add.length + remove.length === 0;
 
 // FoldersPage is shown in place of the state. leave is called when the person has left it, with
-// what to tell them there.
+// what to tell them there, and deleteOld when they go on to delete old backups.
 export class FoldersPage {
   #leave;
+  #deleteOld;
   #system;
   #announce;
   #shown = false;
@@ -56,8 +57,9 @@ export class FoldersPage {
   #told = false; // what Go knows of changes that are not saved
   #asks = 0; // about the folders that are new or removed
 
-  constructor({ leave, system, announce }) {
+  constructor({ leave, deleteOld, system, announce }) {
     this.#leave = leave;
+    this.#deleteOld = deleteOld;
     this.#system = system;
     this.#announce = announce;
     element("edit-title").textContent = words.title;
@@ -123,7 +125,20 @@ export class FoldersPage {
       make("section", "", make("h2", "", words.always), make("p", "quiet", words.alwaysText), pathIn("p", "always copy", settings.ownFiles)),
     ];
     if (settings.cloud) body.push(this.#cloudSwitch());
+    const old = button(words.deleteOld, words.deleteOld, () => this.#goDelete());
+    old.id = "delete-old";
+    const advanced = make("details", "", make("summary", "", words.advanced), make("p", "quiet", words.advancedText), old);
+    advanced.id = "advanced";
+    body.push(make("section", "", advanced));
     element("edit-body").replaceChildren(...body);
+  }
+
+  // goDelete leaves for the pages where old backups are deleted. What is changed here would be
+  // lost by that, and a folder that is removed counts only when that is saved.
+  #goDelete() {
+    if (this.#working) return;
+    if (this.#isChanged()) this.#say(words.saveFirst, words.saveFirstDo);
+    else this.#close(null, this.#deleteOld);
   }
 
   // there are the folders that are backed up after this, as they are written.
@@ -499,7 +514,7 @@ export class FoldersPage {
     });
   }
 
-  #close(told) {
+  #close(told, leave = this.#leave) {
     this.#shown = false;
     this.#visit++;
     this.#busy("");
@@ -508,6 +523,6 @@ export class FoldersPage {
     this.#tell();
     element("edit").hidden = true;
     element("edit-body").replaceChildren();
-    this.#leave(told);
+    leave(told);
   }
 }

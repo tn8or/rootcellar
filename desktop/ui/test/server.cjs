@@ -74,7 +74,7 @@ if (require.main === module) {
     const percent = Math.floor((Date.now() - began) / 200);
     return percent < 100 ? { ...restore.fetching, progress: { ...restore.fetching.progress, percent } } : restore.done;
   };
-  Object.assign(answers, { backups: state.setup === "done" ? restore.history : restore.others, restorePlace: restore.place });
+  Object.assign(answers, { backups: state.setup === "done" ? restore.history : restore.others, restorePlace: restore.place, oldBackups: restore.old, deleteBackups: restore.deleted });
   serve((name, args) => {
     if (name === "historyOf") return [5, 4].includes(args.id) ? history.failed : history.files;
     if (name === "listBackup") return args.path.endsWith("/Documents") ? restore.top : restore.work;

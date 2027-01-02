@@ -254,7 +254,7 @@ export const texts = {
     removed: "When you save, this folder is no longer backed up.",
     removedWithin: "When you save, this folder is still backed up as a part of {other}, but no longer by itself.",
     removedLeftOut: "When you save, this folder is no longer backed up. {other} still is, but without this folder.",
-    removedKept: "The backups you already have are kept, and you can still get files back from them. They stay, and take up space, until somebody deletes them.",
+    removedKept: "The backups you already have are kept, and you can still get files back from them. They stay, and take up space, until you delete them under Advanced on this page.",
     removedDetails: "All from the {days} days before the newest one are kept, and one a month from before that, for at least {months} months.",
     removedDetailsDays: "All from the {days} days before the newest one are kept.",
     last: "At least one folder must be backed up. Add another one before you remove this.",
@@ -291,6 +291,12 @@ export const texts = {
       darwin: "If it is on, all of them are fetched to this computer and backed up. That can take long. They stay on the disk, and there must be room for all of them, as Rootcellar does not free the space again yet.",
       windows: "If it is on, Rootcellar tries to back them up, but it cannot fetch them while it runs in the background, and lists them as files that could not be read. Let OneDrive or Dropbox always keep them on this computer instead.",
     },
+
+    advanced: "Advanced",
+    advancedText: "Backups of a folder that is no longer backed up stay until you delete them. You need the recovery code for that.",
+    deleteOld: "Delete old backups…",
+    saveFirst: "You have changes here that are not saved.",
+    saveFirstDo: "Save them or press Cancel first, and open this page again.",
 
     saving: "Saving…",
     savingAndStarting: "Saving, and starting Rootcellar again. This can take a minute.",
@@ -421,6 +427,32 @@ export const texts = {
     done: "Done",
     lostTitle: "Rootcellar does not know how it went",
     lostText: "Rootcellar has started again meanwhile, so some of your files may not be back. If the name of the folder ends with “(not finished)”, do not trust what is in it, and get the files once more. They are put in another new folder.",
+  },
+
+  // The pages for deleting old backups.
+  deleting: {
+    title: "Delete old backups",
+    text: "Choose the folder whose backups you no longer need. Nothing is deleted before you have typed the recovery code.",
+    backups: { one: "1 backup, from {newest}", more: "{count} backups, from {oldest} to {newest}" },
+    inUse: "Still backed up, so these are kept. To delete them, remove the folder from what is backed up first.",
+    none: "There are no backups.",
+    partly: "Some backups could not be read, so nothing can be deleted now. Ask the person who helps you with Rootcellar.",
+
+    confirmTitle: "Delete these backups for good?",
+    confirmText: "This cannot be undone. Files that are only in these backups are lost, and nobody can get them back.",
+    other: "Another computer has made these. If it is still in use, it loses all its backups of this folder.",
+    kept: "Nothing is deleted on the computer itself, and the backups of other folders are kept.",
+    code: "Recovery code",
+    codeHint: "It is seven groups of four characters, and was shown when the backups were set up. If somebody else did that for you, ask that person.",
+    delete: { one: "Delete 1 backup", more: "Delete {count} backups" },
+    checking: "Checking the code, and deleting the backups. This can take a few minutes.",
+    unsure: "It is not known if the backups were deleted. Go back to see what is left.",
+
+    doneTitle: "The backups are deleted",
+    done: { one: "1 backup is deleted.", more: "{count} backups are deleted." },
+    space: "The space is freed the next time Rootcellar cleans up, usually within a week.",
+    paused: "The space is not freed yet, as the cleanup is paused because of damage. The first page tells more.",
+    more: "Delete more",
   },
 
   looking: "Looking at your backups…",

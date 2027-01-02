@@ -790,7 +790,7 @@ func TestBackUpNow(t *testing.T) {
 			if tc.asked {
 				want = []string{m.folder}
 			}
-			if got := m.dir.TakeRequests([]string{m.folder}).Backups; !slices.Equal(got, want) {
+			if got := m.dir.TakeRequests([]string{m.folder}, nil).Backups; !slices.Equal(got, want) {
 				t.Errorf("requests for %q", got)
 			}
 		})

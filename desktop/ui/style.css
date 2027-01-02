@@ -648,6 +648,11 @@ input[type="checkbox"] {
   margin-top: 0.9rem;
 }
 
+#past-body > label {
+  display: block;
+  margin-top: 1.3rem;
+}
+
 #past-body > label + .field {
   margin-top: 0.35rem;
 }
@@ -1035,6 +1040,13 @@ button.main {
 
 button.main:hover {
   background: color-mix(in srgb, var(--accent) 88%, var(--on-accent));
+}
+
+/* What cannot be undone. */
+button.main.danger {
+  border-color: var(--stopped);
+  background: var(--stopped);
+  color: var(--surface);
 }
 
 button[aria-disabled="true"] {
