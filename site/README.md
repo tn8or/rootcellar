@@ -2,7 +2,7 @@
 
 The front page of [rootcellar.dk](https://rootcellar.dk/), in Danish. Hugo builds it and a small Cloudflare Worker serves it, the same way as Tommy's other sites.
 
-- **Text:** `layouts/home.html`. Keep it in step with [the design](../docs/design.md) and update "Så langt er vi" and its date when a stage is done.
+- **Text:** `layouts/home.html`. Keep it in step with [the design](../docs/design.md) and update "Så langt er vi" and its date when a stage is done. "På den længere bane" follows the order in the ROOT document "Implementation plan".
 - **Drawing:** `layouts/_partials/scene.html`. The shelves show the retention rule.
 - **Styles:** `assets/css/main.css`. The CSP in `worker/index.js` blocks inline scripts and styles.
 - **Fonts:** Gabarito and Figtree, in `static/fonts/`. Browsers keep them for 30 days, so give a changed font file a new name.
