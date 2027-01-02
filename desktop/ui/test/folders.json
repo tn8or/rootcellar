@@ -7,9 +7,9 @@
       { "path": "~/Pictures", "full": "/Users/anna/Pictures", "every": "36h", "everyText": "36 hours", "rules": [], "missing": true }
     ],
     "rules": [
-      { "rule": ".DS_Store", "about": "Files that macOS makes, and the trash." },
-      { "rule": "~/.Trash", "about": "Files that macOS makes, and the trash." },
-      { "rule": "~/Library/Logs", "about": "Files that macOS makes, and the trash." },
+      { "rule": ".DS_Store", "about": "Files that macOS makes, such as the search index of Spotlight, and the trash. macOS keeps some of them closed while the screen is locked." },
+      { "rule": "~/.Trash", "about": "Files that macOS makes, such as the search index of Spotlight, and the trash. macOS keeps some of them closed while the screen is locked." },
+      { "rule": "~/Library/Logs", "about": "Files that macOS makes, such as the search index of Spotlight, and the trash. macOS keeps some of them closed while the screen is locked." },
       { "rule": "~/Library/Caches", "about": "Caches. Programs fill them again." },
       { "rule": "GPUCache", "about": "Caches. Programs fill them again." },
       { "rule": "*.tmp", "about": "" },
