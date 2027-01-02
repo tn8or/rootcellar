@@ -1584,3 +1584,11 @@ func TestForgetKeepsAFolderThatWasRemoved(t *testing.T) {
 		}
 	}
 }
+
+func TestFileThatWasNotFetched(t *testing.T) {
+	r := &Repo{R: fakeRunner(t, "cloud-file"), Machine: "m"}
+	res, err := r.Backup(t.Context(), t.TempDir(), nil)
+	if want := []FileError{{"/x/a", "open /x/a: only in the cloud, and not fetched to this computer"}}; err != nil || !slices.Equal(res.Unreadable, want) {
+		t.Errorf("%+v, %v", res, err)
+	}
+}

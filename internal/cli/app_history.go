@@ -9,6 +9,7 @@ import (
 
 	"github.com/tn8or/rootcellar/internal/alert"
 	"github.com/tn8or/rootcellar/internal/engine"
+	"github.com/tn8or/rootcellar/internal/restic"
 	"github.com/tn8or/rootcellar/internal/runlog"
 	"github.com/tn8or/rootcellar/internal/state"
 )
@@ -92,7 +93,7 @@ func (a *App) HistoryOf(ctx context.Context, id int, folder string) (RunDetails,
 		for i, path := range g.Paths {
 			files[i] = alert.Clean(s.withoutPhotosFolder(path))
 		}
-		out.Unread = append(out.Unread, RunUnread{s.withoutPhotosFolder(g.Why), files})
+		out.Unread = append(out.Unread, RunUnread{restic.PlainReason(s.withoutPhotosFolder(g.Why)), files})
 		out.NotListed -= len(files)
 	}
 	return out, nil
