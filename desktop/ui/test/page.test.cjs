@@ -8,7 +8,7 @@ const { test } = require("node:test");
 const { noneTooWide, open, seen, tooPale } = require("./helper.cjs");
 const { about, states } = require("./server.cjs");
 
-const levels = { ok: "All is well", working: "Working", attention: "Needs attention", stopped: "Not backing up", unknown: "Not known" };
+const levels = { ok: "All is well", working: "Working", attention: "Needs attention", stopped: "Stopped", unknown: "Unknown" };
 
 for (const [name, state] of Object.entries(states)) {
   if (["none", "unfinished", "odd"].includes(name)) continue;
@@ -102,14 +102,14 @@ test("the progress of a backup", async (t) => {
 test("the Photos library has a name and how many are backed up, and no path", async (t) => {
   const { page, calls } = await open(t, { overview: states.photos, backUpNow: null });
   const row = page.locator("#folders li").nth(1);
-  assert.equal(await row.locator("h3 .unseen").textContent(), "The Photos library");
+  assert.equal(await row.locator("h3 .unseen").textContent(), "Photos library");
   const text = await row.innerText();
   for (const line of states.photos.folders[1].photos) assert.ok(text.includes(line), line);
   assert.ok(await row.locator(".where").isHidden());
   assert.ok(await page.locator("#lead .where").isHidden());
   assert.ok(await page.locator("#folders li").first().locator(".photos").isHidden());
   assert.ok(await page.locator("#folders li").first().locator(".where").isVisible());
-  await page.getByRole("button", { name: "Back up The Photos library now" }).click();
+  await page.getByRole("button", { name: "Back up Photos library now" }).click();
   assert.deepEqual(calls.find((c) => c.name === "backUpNow").args, { folder: "photos" });
 });
 
@@ -249,7 +249,7 @@ test("an old answer is not shown when the window is opened again", async (t) => 
   await page.clock.setSystemTime(await page.evaluate(() => Date.now() + 8 * 3600 * 1000));
   const heard = await page.textContent("#announce");
   await seen(page, "visible");
-  assert.equal(await level(), "Not known");
+  assert.equal(await level(), "Unknown");
   assert.equal(await page.textContent("#headline"), "Looking at your backups…");
   assert.equal(await page.locator("#folders").isVisible(), false);
   assert.equal(await page.getByRole("button", { name: /Back up/ }).count(), 0);
@@ -267,7 +267,7 @@ test("an old answer is not shown after the computer has slept", async (t) => {
   // Timers stand still meanwhile, and the clock does not.
   await page.clock.setSystemTime(await page.evaluate(() => Date.now() + 8 * 3600 * 1000));
   await page.clock.runFor(1100);
-  assert.equal(await page.textContent("#level"), "Not known");
+  assert.equal(await page.textContent("#level"), "Unknown");
   answer = () => states.stopped;
   old?.(); // what was asked before the sleep
   await page.waitForTimeout(200);
@@ -301,7 +301,7 @@ test("a screen reader hears a new state, and not each percent", async (t) => {
   state = states.stopped;
   await page.clock.runFor(2100);
   await page.getByRole("heading", { name: "Backups are stopped" }).waitFor();
-  assert.equal(await page.textContent("#announce"), "Not backing up. Backups are stopped");
+  assert.equal(await page.textContent("#announce"), "Stopped. Backups are stopped");
 });
 
 test("a screen reader hears a new problem, and the welcome page", async (t) => {
@@ -334,7 +334,7 @@ test("no old state is shown when there is no answer", async (t) => {
   await page.waitForTimeout(200);
   await page.clock.runFor(16000);
   await page.getByRole("heading", { name: "The window gets no answer from Rootcellar" }).waitFor();
-  assert.equal(await page.textContent("#level"), "Not known");
+  assert.equal(await page.textContent("#level"), "Unknown");
   assert.equal(await page.locator("#folders").isVisible(), false);
   answer = () => { throw { code: "other", text: "The disk <b>is</b> gone", do: "Look for it." }; };
   await page.clock.runFor(2100);
@@ -347,7 +347,7 @@ test("no old state is shown when there is no answer", async (t) => {
 
 test("a level that the page does not know is not ok", async (t) => {
   const { page } = await open(t, { overview: { ...states.ok, level: "constructor" } });
-  assert.equal(await page.textContent("#level"), "Not known");
+  assert.equal(await page.textContent("#level"), "Unknown");
 });
 
 test("a backup while nothing runs offers Start", async (t) => {
@@ -367,7 +367,7 @@ test("a backup while nothing runs offers Start", async (t) => {
 });
 
 test("start and start again", async (t) => {
-  for (const [name, label, call] of [["stopped", "Start", "start"], ["older", "Start again", "restart"]]) {
+  for (const [name, label, call] of [["stopped", "Start", "start"], ["older", "Restart", "restart"]]) {
     let done;
     const { page, count } = await open(t, { overview: states[name], [call]: () => new Promise((_, fail) => { done = () => fail({ code: "other", text: "macOS said no", do: "" }); }) });
     await page.getByRole("button", { name: label, exact: true }).click();
@@ -383,8 +383,8 @@ test("start and start again", async (t) => {
 
 test("each problem that the window can solve has its button", async (t) => {
   const { page, calls } = await open(t, { overview: states.several, restart: null });
-  await page.getByRole("button", { name: "Start again", exact: true }).waitFor();
-  assert.equal(await page.getByRole("button", { name: "Start again", exact: true }).count(), 1); // once, at the top
+  await page.getByRole("button", { name: "Restart", exact: true }).waitFor();
+  assert.equal(await page.getByRole("button", { name: "Restart", exact: true }).count(), 1); // once, at the top
   const second = page.locator("#problems .trouble, #lead .trouble", { has: page.getByText("An older version of Rootcellar makes your backups") });
   await second.getByRole("button", { name: "Update…" }).click();
   await page.getByRole("heading", { name: "Update Rootcellar" }).waitFor();

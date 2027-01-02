@@ -28,7 +28,7 @@ test("each backup has its day, time, folder and how it went", async (t) => {
   for (const row of await page.locator(".run").all()) rows.push(await words(row));
   assert.deepEqual(rows, [
     "12:04 Documents 12 new and 30 changed files · 148.2 MB added · took 5 minutes 1,204 files could not be read Details",
-    "10:25 The Photos library 820 new and 0 changed files · 9.8 GB added · took 1 hour and 15 minutes Ended early, so that other folders got their turn 2 files could not be read Details",
+    "10:25 Photos library 820 new and 0 changed files · 9.8 GB added · took 1 hour and 15 minutes Ended early, so that other folders got their turn 2 files could not be read Details",
     "08:00 Documents 1 new and 4 changed files · 2.1 MB added · took 1 minute",
     "03:40 Documents The backup storage cannot be reached Tried 37 times, from yesterday at 08:02 to today at 03:40 Details",
     "07:58 Pictures The folder \"Pictures\" is missing Took 3 minutes Details",
@@ -82,7 +82,7 @@ test("the state has no list of files, but a way to it", async (t) => {
 test("one folder can be chosen", async (t) => {
   const { page } = await openHistory(t);
   const choice = page.getByRole("combobox", { name: "Folder" });
-  assert.deepEqual(await choice.locator("option").allTextContents(), ["All folders", "Documents", "Pictures", "The Photos library"]);
+  assert.deepEqual(await choice.locator("option").allTextContents(), ["All folders", "Documents", "Pictures", "Photos library"]);
   await choice.selectOption("Pictures");
   assert.equal(await page.locator(".run").count(), 2);
   await choice.selectOption("All folders");

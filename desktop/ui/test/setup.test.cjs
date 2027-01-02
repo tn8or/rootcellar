@@ -234,10 +234,10 @@ test("another computer has backups", async (t) => {
 test("the Photos library is called by its name", async (t) => {
   const { page } = await open(t, good({ openSetup: { ...setup.preview, folders: [{ path: "photos", missing: false }] }, useSetup: { others: { ...setup.others.others, folder: "photos" } } }));
   await until(page, "preview");
-  assert.ok((await page.locator("#setup").textContent()).includes("The Photos library"));
+  assert.ok((await page.locator("#setup").textContent()).includes("Photos library"));
   await steps.use(page);
   await title(page, "Does this computer replace another one?");
-  assert.ok((await page.locator("#setup").textContent()).includes("The Photos library"));
+  assert.ok((await page.locator("#setup").textContent()).includes("Photos library"));
 });
 
 test("Windows is not allowed to install, and then is", async (t) => {

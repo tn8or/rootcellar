@@ -33,9 +33,9 @@ func (s *shell) chooseWhat(kind folders.Kind) (string, error) {
 	d := s.app.Dialog.OpenFile()
 	switch kind {
 	case folders.File: // not what an alias leads to, as that is another file
-		d = d.SetTitle("Choose a file to leave out").CanChooseFiles(true).ResolvesAliases(false)
+		d = d.SetTitle("Choose a file to exclude").CanChooseFiles(true).ResolvesAliases(false)
 	case folders.Item:
-		d = d.SetTitle("Choose a folder to leave out").CanChooseFiles(false).CanChooseDirectories(true).ResolvesAliases(false)
+		d = d.SetTitle("Choose a folder to exclude").CanChooseFiles(false).CanChooseDirectories(true).ResolvesAliases(false)
 	default:
 		d = d.SetTitle("Choose a folder to back up").CanChooseFiles(false).CanChooseDirectories(true).CanCreateDirectories(true).ResolvesAliases(true)
 	}

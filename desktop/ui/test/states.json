@@ -479,7 +479,7 @@
    {
     "code": "older",
     "title": "Your changes are not used yet",
-    "do": "Rootcellar runs with older settings. Press Start again. Until then, the changes are not used.",
+    "do": "Rootcellar runs with older settings. Press Restart. Until then, the changes are not used.",
     "since": "",
     "folder": "",
     "details": "",
@@ -1003,7 +1003,7 @@
       {
         "code": "source-unreadable",
         "title": "The folder \"/Users/anna/Documents\" cannot be read",
-        "do": "Give Rootcellar access to it. On a Mac, open System Settings, Privacy & Security, Full Disk Access, and turn it on for Rootcellar. Then press Start again.",
+        "do": "Give Rootcellar access to it. On a Mac, open System Settings, Privacy & Security, Full Disk Access, and turn it on for Rootcellar. Then press Restart.",
         "since": "31 December 2026 at 09:10",
         "folder": "/Users/anna/Documents",
         "details": "  open /Users/anna/Documents: operation not permitted",

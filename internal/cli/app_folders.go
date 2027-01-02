@@ -312,7 +312,7 @@ func leavesOutAll(before, after *config.Config) error {
 }
 
 func leavesOut(rule, folder string) error {
-	return fmt.Errorf(`"%s" would leave out all of %s.`, rule, folder) //nolint:staticcheck // It is for the window.
+	return fmt.Errorf(`"%s" would exclude all of %s.`, rule, folder) //nolint:staticcheck // It is for the window.
 }
 
 // RunningBackup returns a name for the backup that runs now, which no other one gets, or "" if
@@ -504,7 +504,7 @@ func (a *App) NewFolder(ctx context.Context, path string, draft Draft) (_ Picked
 		return PickedFolder{}, err
 	}
 	if err := leavesOutAll(nil, cfg); err != nil {
-		return PickedFolder{}, &AppError{"refused", err.Error(), "That is on the list of what is left out in all folders. Remove it there first, or choose another folder."}
+		return PickedFolder{}, &AppError{"refused", err.Error(), "That is on the list of what is excluded everywhere. Remove it there first, or choose another folder."}
 	}
 	if isShare(path) {
 		p.Notes = append(p.Notes, "It is on the network. Rootcellar opens it as this computer, and not as you. Some servers refuse that, and then the first page tells it.")
@@ -569,7 +569,7 @@ func (a *App) RuleForPath(ctx context.Context, path string, folders []string) (_
 	defer a.shown(&err)
 	return a.newRules(ctx, folders, func(home string) ([]string, error) {
 		if !utf8.ValidString(path) || !filepath.IsAbs(path) {
-			return nil, &AppError{"bad-rule", "The name cannot be written in the settings.", "Leave out the folder that it is in."}
+			return nil, &AppError{"bad-rule", "The name cannot be written in the settings.", "Exclude the folder that it is in."}
 		}
 		path := filepath.Clean(path)
 		// A link that is chosen is left out, and not what it leads to, unless only that is in a
@@ -586,7 +586,7 @@ func (a *App) RuleForPath(ctx context.Context, path string, folders []string) (_
 				}
 				rule := writeRule(restic.EscapePattern(stored), home)
 				if !restic.LeavesOutAll(config.ExpandHome(rule, home), stored) {
-					return nil, &AppError{"bad-rule", "The name cannot be written in the settings.", "Leave out the folder that it is in."}
+					return nil, &AppError{"bad-rule", "The name cannot be written in the settings.", "Exclude the folder that it is in."}
 				}
 				rules = append(rules, rule)
 			}

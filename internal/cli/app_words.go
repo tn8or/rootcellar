@@ -26,12 +26,12 @@ var (
 		`Start it with "rootcellar start".`, `Press Start to start it.`,
 		`To ask now, run "rootcellar backup photos"`, `To ask now, press Back up now`,
 		`Exclude those in the configuration,`, `Leave those out on the page `+changePage+`,`,
-		`exclude them in the configuration`, `leave them out on the page `+changePage,
-		`to exclude in the configuration, and restart in the same way`, `to what is left out, on the page `+changePage,
+		`exclude them in the configuration`, `exclude them on the page `+changePage,
+		`to exclude in the configuration, and restart in the same way`, `to what is excluded, on the page `+changePage,
 		`To include them all, set cloud_files to true in the configuration.`, `To include them all, turn on `+cloudSwitch+` on the page `+changePage+`.`,
 		`cloud_files is true, so files`, `Files`,
-		`To leave them out, set cloud_files to false in the configuration.`, `To leave them out, turn off `+cloudSwitch+` on the page `+changePage+`.`,
-		`Set cloud_files to false in the configuration to leave them out,`, `Turn off `+cloudSwitch+` on the page `+changePage+` to leave them out,`,
+		`To leave them out, set cloud_files to false in the configuration.`, `To exclude them, turn off `+cloudSwitch+` on the page `+changePage+`.`,
+		`Set cloud_files to false in the configuration to leave them out,`, `Turn off `+cloudSwitch+` on the page `+changePage+` to exclude them,`,
 	)
 )
 
@@ -81,11 +81,11 @@ func (l *look) todo(i alert.Issue, b background) (do, fix string) {
 	case i.Code == restic.SourceMissing.String() && !l.c.isPhotos(i.Folder):
 		return "If it is on a disk, connect the disk. If it was deleted by mistake, restore it from a backup. If it was moved or renamed, press " + changePage + ", add it where it is now, and remove this one. If you no longer need it, remove it there.", ""
 	case i.Code == restic.SourceExcluded.String() && !l.c.isPhotos(i.Folder):
-		return "Press " + changePage + ", and remove the rule that leaves everything out, or the folder. If its files are only in the cloud, ask OneDrive or iCloud to always keep them on this computer, or choose on that page to back them up too.", ""
+		return "Press " + changePage + ", and remove the rule that excludes everything, or the folder. If its files are only in the cloud, ask OneDrive or iCloud to always keep them on this computer, or choose on that page to back them up too.", ""
 	case !strings.Contains(i.Todo, alert.StartAgain):
 		return i.Todo, ""
 	case ours && b.running && b.holder.Hosted:
-		return strings.Replace(i.Todo, alert.StartAgain, " Then press Start again.", 1), "restart"
+		return strings.Replace(i.Todo, alert.StartAgain, " Then press Restart.", 1), "restart"
 	}
 	return strings.Replace(i.Todo, alert.StartAgain, " Then stop Rootcellar, and start it again.", 1), ""
 }

@@ -193,7 +193,7 @@ func (a *App) BackUpNow(ctx context.Context, folder string) (err error) {
 // restartAdvice is restart for someone who has the window.
 func restartAdvice(running datadir.HeldError) string {
 	if running.Hosted {
-		return "Press Start again. Until then, the changes are not used."
+		return "Press Restart. Until then, the changes are not used."
 	}
 	return `Stop the command in the window that it runs in, and run it again. Until then, the changes are not used.`
 }

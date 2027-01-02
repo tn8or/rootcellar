@@ -36,7 +36,7 @@ async function start(t, more, options) {
 const steps = {
   times: async (page) => { await title(page, "Which folder?"); await page.getByRole("button", { name: /^Documents/ }).click(); await title(page, "Which backup?"); },
   browse: async (page) => { await steps.times(page); await button(page, "Today at 11:46").click(); await title(page, "Documents"); },
-  place: async (page) => { await steps.browse(page); await button(page, "Restore notes.txt").click(); await title(page, "Where do you want the files?"); },
+  place: async (page) => { await steps.browse(page); await button(page, "Restore notes.txt").click(); await title(page, "Restore to"); },
   run: async (page) => { await steps.place(page); await button(page, "Restore the files").click(); await title(page, "Restoring your files"); },
 };
 
@@ -51,14 +51,14 @@ test("from the state to a file that is back", async (t) => {
   await button(page, "Yesterday at 14:58").click();
   await title(page, "Documents");
   assert.deepEqual(last("listBackup"), { snapshot: restore.history.folders[0].backups[3].id, path: docs, find: "", from: 0 });
-  assert.match(await body(page), /This is what the backup has of this folder[^]*began yesterday at 14:58 and was done at 15:02[^]*left out, only in the cloud, or could not be read/);
+  assert.match(await body(page), /This is what the backup has of this folder[^]*began yesterday at 14:58 and was done at 15:02[^]*excluded, only in the cloud, or could not be read/);
   assert.match(await page.locator("#past-list > li").nth(5).innerText(), /notes\.txt[^]*512 bytes[^]*today at 10:02/);
 
   await button(page, "Open Work").click();
   await title(page, "Work");
   assert.equal(last("listBackup").path, `${docs}/Work`);
   await button(page, "Restore offer.pdf").click();
-  await title(page, "Where do you want the files?");
+  await title(page, "Restore to");
   const text = await body(page);
   for (const part of ["offer.pdf", "yesterday at 14:58", "/Users/anna/Desktop/Files from 1 January 2027", "Nothing that you have is changed"]) assert.ok(text.includes(part), part);
   assert.deepEqual(last("restorePlace"), { snapshot: restore.history.folders[0].backups[3].id, choose: false });
@@ -102,17 +102,17 @@ test("photos are found by the name of their library, and never as a folder of Ro
   await title(page, "Which folder?");
   const clean = async () => assert.ok(!(await page.locator("#past").textContent()).includes("Application Support"));
   await clean();
-  await page.getByRole("button", { name: /^The Photos library/ }).click();
+  await page.getByRole("button", { name: /^Photos library/ }).click();
   await title(page, "Which backup?");
   await clean();
   await button(page, "Yesterday at 22:10").click();
-  await title(page, "The Photos library");
+  await title(page, "Photos library");
   await clean();
   const text = await body(page);
   for (const part of ["2026", "photos.json", "not fetched yet are missing", "import them into Photos"]) assert.ok(text.includes(part), part);
   assert.deepEqual(last("listBackup").path, library);
   await button(page, "Restore all…").click();
-  await title(page, "Where do you want the files?");
+  await title(page, "Restore to");
   await clean();
   await button(page, "Restore the files").click();
   await title(page, "Restoring your files");
@@ -156,7 +156,7 @@ test("browsing up and down, with the keyboard on what is new", async (t) => {
   assert.equal(last("listBackup").path, docs);
   // All of a folder, also the first one.
   await button(page, "Restore all…").click();
-  await title(page, "Where do you want the files?");
+  await title(page, "Restore to");
   await button(page, "Restore the files").click();
   await title(page, "Restoring your files");
   assert.equal(last("restore").path, docs);
@@ -174,7 +174,7 @@ test("it can be seen that a folder opens, and its whole line does it", async (t)
   await title(page, "Documents");
   // To get it back does not open it, and a file has nothing to open.
   await row.getByRole("button", { name: "Restore Work" }).click();
-  await title(page, "Where do you want the files?");
+  await title(page, "Restore to");
   await button(page, "Back").click();
   await title(page, "Documents");
   const file = page.locator("#past-list > li:not(.opens)").first();
@@ -277,7 +277,7 @@ test("a restore that is stopped says what is left, and is never done", async (t)
   await button(page, "Open the folder").waitFor();
   // The same can be tried again without finding it once more.
   await button(page, "Try again").click();
-  await title(page, "Where do you want the files?");
+  await title(page, "Restore to");
   assert.match(await body(page), /notes\.txt/);
   await button(page, "Restore the files").click();
   await title(page, "Restoring your files");
@@ -362,7 +362,7 @@ test("when nothing was restored, the place can be chosen again", async (t) => {
   const { page, run, count } = await start(t);
   await steps.run(page);
   run.now = restore.nothing;
-  await title(page, "Where do you want the files?");
+  await title(page, "Restore to");
   await page.getByRole("alert").getByText("only 20.1 GB is free").waitFor();
   assert.equal(count("restorePlace"), 2); // as the first place is used up
   run.now = restore.none;
@@ -427,7 +427,7 @@ test("the day after, only the days are written anew", async (t) => {
   await page.getByText("began yesterday at 11:46").waitFor();
   await page.getByText("Changed yesterday at 10:02").waitFor();
   await button(page, "Restore notes.txt").click();
-  await title(page, "Where do you want the files?");
+  await title(page, "Restore to");
   await button(page, "Choose another place…").click();
   const asked = count("restorePlace");
   await sleep(3);
@@ -506,7 +506,7 @@ test("several computers and odd names are told apart, and are text", async (t) =
   await page.locator("#past-list").waitFor();
   await none();
   await page.getByRole("button", { name: /^Restore "quotes"/ }).click();
-  await title(page, "Where do you want the files?");
+  await title(page, "Restore to");
   await none();
 });
 
@@ -531,7 +531,7 @@ test("with the keyboard only", async (t) => {
   await press("Open Work");
   await title(page, "Work");
   await press("Restore offer.pdf");
-  await title(page, "Where do you want the files?");
+  await title(page, "Restore to");
   await press("Restore the files");
   await title(page, "Restoring your files");
 });
