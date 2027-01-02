@@ -99,7 +99,21 @@
         <p id="ask-text"></p>
         <div id="ask-buttons"></div>
       </dialog>
-      <div id="status" hidden>
+      <div id="tabs" role="tablist" hidden>
+        <button id="status-tab" type="button" role="tab" aria-controls="status" aria-selected="true"></button>
+        <button id="history-tab" type="button" role="tab" aria-controls="history" aria-selected="false" tabindex="-1"></button>
+      </div>
+      <div id="history" role="tabpanel" aria-labelledby="history-tab" hidden>
+        <div class="head">
+          <h1 id="history-title"></h1>
+          <label id="history-which"><span></span> <select></select></label>
+        </div>
+        <p id="history-text" class="quiet"></p>
+        <ul id="history-days" class="days" role="list"></ul>
+        <button id="history-older" type="button" hidden></button>
+        <p id="history-keep" class="quiet"></p>
+      </div>
+      <div id="status" role="tabpanel" aria-labelledby="status-tab" hidden>
         <header id="state">
           <svg class="symbol" aria-hidden="true"><use id="symbol" href="#unknown"/></svg>
           <div class="words">

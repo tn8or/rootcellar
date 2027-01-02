@@ -100,8 +100,8 @@ type Event struct {
 	Solved  bool // Kind and Text are not set
 }
 
-// Engine runs everything for one machine. All fields but AfterTick, KeepAwake, Access and
-// Done must be set. Only one of its methods may run at a time, but AfterTick and Done may
+// Engine runs everything for one machine. All fields but AfterTick, KeepAwake, Access,
+// Done and Remember must be set. Only one of its methods may run at a time, but AfterTick and Done may
 // call BackUpSoon and ResumeCleanup.
 type Engine struct {
 	Cfg       *config.Config
@@ -125,6 +125,9 @@ type Engine struct {
 
 	// Done is called after each backup, unless ctx ended it.
 	Done func(f config.Folder, result restic.BackupResult, err error)
+
+	// Remember, if set, is called just before Done, also with when the backup began and ended.
+	Remember func(f config.Folder, began, ended time.Time, result restic.BackupResult, err error)
 
 	counted  time.Time       // when running time was last added
 	reported map[string]bool // open problems with an event in this pass
@@ -597,6 +600,9 @@ func (p *pass) backup(ctx context.Context, f config.Folder) bool {
 	p.holdPrune(p.now())
 	p.save()
 	p.reportSolved()
+	if p.Remember != nil {
+		p.Remember(f, started, s.LastAttempt, result, err)
+	}
 	if p.Done != nil {
 		p.Done(f, result, err)
 	}

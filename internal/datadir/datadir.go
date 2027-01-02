@@ -40,6 +40,9 @@ func (d Dir) path(name string) string { return filepath.Join(string(d), name) }
 func (d Dir) Config() string { return d.path("config.yaml") }
 func (d Dir) State() string  { return d.path("state.json") }
 
+// History is how the backups went, as runlog.Add saves it.
+func (d Dir) History() string { return d.path("history.json") }
+
 // HomeFile is where SetHome saves the home folder.
 func (d Dir) HomeFile() string { return d.path("home") }
 

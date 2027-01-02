@@ -17,7 +17,7 @@ The command `wails3` is not used. The tag `production` must be: without it, Wail
 
 `rootcellar-app --self-test <file>` opens the window, waits until the page has called Go, looks for the tray icon, tries to leave the page, and hides the window. The file must not be there before. It writes `{"window":true,"tray":true,"bridge":true}` and ends with 0. If anything fails, or after 90 seconds, it ends with 1, and `detail` in the file says why. CI runs it on both systems.
 
-The page can also be opened in any browser, without Go: `node desktop/ui/test/server.cjs attention` shows one of the states in `desktop/ui/test/states.json`. `node --test desktop/ui/test/*.test.cjs` tests the page so, with Playwright and its Chromium, and CI does too. With `PICTURES=<folder>`, it saves how each state looks in light and dark. `docs/window.png` in the README is `ok-light.png` from there, with the invented data of `states.json`: make it again when the window looks different. Go checks that `states.json`, `setup.json`, `folders.json` and `restore.json` have the same fields as what the program sends. In a browser, `node desktop/ui/test/server.cjs none` goes through the pages for the first start too, with any password.
+The page can also be opened in any browser, without Go: `node desktop/ui/test/server.cjs attention` shows one of the states in `desktop/ui/test/states.json`. `node --test desktop/ui/test/*.test.cjs` tests the page so, with Playwright and its Chromium, and CI does too. With `PICTURES=<folder>`, it saves how each state looks in light and dark. `docs/window.png` in the README is `ok-light.png` from there, with the invented data of `states.json`: make it again when the window looks different. Go checks that `states.json`, `setup.json`, `folders.json`, `history.json` and `restore.json` have the same fields as what the program sends. In a browser, `node desktop/ui/test/server.cjs none` goes through the pages for the first start too, with any password.
 
 The app writes warnings and errors of its own to `app.log`, in `~/Library/Application Support/dk.rootcellar.app` on a Mac and `%LocalAppData%\Rootcellar` on Windows, as nobody sees the standard error of a program that was opened from the desktop. It begins anew at 200 kB, and the one before that is kept as `app.log.old`. It must never have a secret or a list of files in it, but a message can name the one file or folder that it is about. The background job has its own log in the data folder. The self-test writes none.
 
@@ -48,6 +48,17 @@ The app writes warnings and errors of its own to `app.log`, in `~/Library/Applic
 - **Files that are read all the time:** Windows does not let a file be replaced while a program reads it in the usual way, and then the service could not save its state. So what the service writes must be read with `atomicfile.Read`, which opens it in a way that allows it.
 - **The tray icon** has a mark of its own shape for each level but "ok", and is pale when the state is not known. `status.IconFor` draws it from the two files in `assets/icon`.
 - **Notifications** come once for each new cause, also if something else has been wrong for long. A cause that was gone for an hour is new again. There are none about what was there when the app was opened, about what happens while the person is on the pages for the first start, or about what may go away by itself, such as no network, before it has lasted too long. `alert.Issue.Waits` tells which those are.
+
+### The history
+
+The tab "History" shows how each backup went. Status has only what is wrong now, and its button "Show the files" opens the newest backup with files that could not be read.
+
+- **What is kept:** the engine tells `Remember` after each backup, and `internal/runlog` adds it to `history.json` in the data folder: when it began and ended, the snapshot, how much was new, the error, and the files that could not be read, by reason. Of those, it lists 1000 for each backup, and counts the rest. The cleanup, the checks and the trial restores are not in it, and neither is a backup that Rootcellar itself stopped, as when the computer is turned off.
+- **How many:** `history` in the configuration, 100 of each folder by default, with no upper limit. 0 turns it off and removes the file at the next backup. It is in every new configuration. An older one without it means 100.
+- **The same failure again** is added to the one before it, if nothing else has happened to that folder in between. Otherwise a day without network would push out everything else.
+- **From before there was a history,** or when it is turned off, `App.History` takes the newest good backup of each folder from the state. It has no reasons and no amounts.
+- **Cheap:** the page asks for the list when the tab is opened, and after that when the state shows a change, which it does once a minute as it tells the age of the last backup. The files of a backup are only sent when its details are opened.
+- **A damaged file** is begun anew at the next backup, as no backup depends on it. One from a newer version is left alone.
 
 ### Codes
 
@@ -91,6 +102,8 @@ Those for folders and exclude rules:
 | `refused`, `bad-rule`, `there`, `outside` | The setting, the rule or the folder cannot be used. The text says why |
 | `not-used`, `not-started`, `not-resumed` | The change is saved, but Rootcellar could not use it, did not start again, or does not go on with the backup that was stopped |
 | `not-set-up`, `settings`, `busy`, `other` | The text says it all |
+
+`not-there` from `historyOf` means that a backup is no longer in the history.
 
 Those for old backups and getting files back:
 

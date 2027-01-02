@@ -65,6 +65,25 @@ func (s *shell) overview(ctx context.Context, _ struct{}) (cli.Overview, error) 
 	return o, nil
 }
 
+func (s *shell) history(ctx context.Context, _ struct{}) (cli.Runs, error) {
+	runs, err := s.engine.History(ctx)
+	if err != nil {
+		return runs, first.Shown(err)
+	}
+	return runs, nil
+}
+
+func (s *shell) historyOf(ctx context.Context, args struct {
+	ID     int
+	Folder string
+}) (cli.RunDetails, error) {
+	details, err := s.engine.HistoryOf(ctx, args.ID, args.Folder)
+	if err != nil {
+		return details, first.Shown(err)
+	}
+	return details, nil
+}
+
 // look keeps the tray icon right while nobody has the window open. While it can be seen, its
 // page asks far more often, and the tray icon shows that too.
 func (s *shell) look() {

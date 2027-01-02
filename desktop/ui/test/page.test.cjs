@@ -156,7 +156,7 @@ test("before anything is set up", async (t) => {
 test("names are text, and never run", async (t) => {
   const { page } = await open(t, { overview: states.odd });
   await page.click("#left-out summary");
-  for (const details of await page.locator("#lead summary, #problems summary").all()) await details.click();
+  for (const details of await page.locator("#lead summary:visible, #problems summary:visible").all()) await details.click();
   assert.equal(await page.title(), "Rootcellar");
   assert.equal(await page.locator("main img:visible, #status script").count(), 0);
   const names = await page.locator("#folders .where").evaluateAll((all) => all.map((e) => [e.title, e.querySelector(".unseen").textContent, e.querySelector(".seen").textContent]));
@@ -207,10 +207,10 @@ test("with the keyboard only", async (t) => {
     reached.push(at);
   }
   // Chromium stops at a list that scrolls too, which these do not.
-  assert.deepEqual(reached, ["Details", "Back up all now", "Get files back…", "Change what is backed up…", "Back up Documents now", "Back up Pictures now", "Details", "What is not backed up", "Licences"]);
-  await page.locator("#problems summary").first().focus();
+  assert.deepEqual(reached, ["Status", "Details", "Back up all now", "Get files back…", "Change what is backed up…", "Back up Documents now", "Back up Pictures now", "Show the files", "What is not backed up", "Licences"]);
+  await page.locator("#lead summary").focus();
   await page.keyboard.press("Enter");
-  assert.ok(await page.locator("#problems pre").first().isVisible());
+  assert.ok(await page.locator("#lead pre").isVisible());
   await page.getByRole("button", { name: "Back up Pictures now" }).focus();
   await page.keyboard.press("Space");
   await page.getByText("has been asked to back up").waitFor();
@@ -221,7 +221,6 @@ test("with the keyboard only", async (t) => {
 test("an update leaves alone what the person does", async (t) => {
   let state = states.attention;
   const { page, count } = await open(t, { overview: () => state }, { clock: true });
-  await page.locator("#problems summary").first().click();
   await page.locator("#lead summary").click();
   await page.locator("#lead .todo").evaluate((e) => getSelection().selectAllChildren(e));
   const selected = await page.evaluate(() => String(getSelection()));
@@ -232,7 +231,6 @@ test("an update leaves alone what the person does", async (t) => {
   await page.clock.runFor(2100);
   await page.getByText("Last backup: just now").waitFor();
   assert.ok(count("overview") > before);
-  assert.ok(await page.locator("#problems pre").first().isVisible());
   assert.ok(await page.locator("#lead pre").isVisible());
   assert.equal(await page.evaluate(() => String(getSelection())), selected);
   assert.ok(selected.length > 10);

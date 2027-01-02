@@ -80,6 +80,8 @@ func newShell(test *selfTest, hidden bool) *shell {
 		"licences":  bridge.Call(func(context.Context, struct{}) (string, error) { return notices.Text, nil }),
 		"ready":     bridge.Call(s.ready),
 		"overview":  bridge.Call(s.overview),
+		"history":   bridge.Call(s.history),
+		"historyOf": bridge.Call(s.historyOf),
 		"backUpNow": bridge.Call(s.backUpNow),
 		"start":     bridge.Call(s.start),
 		"restart":   bridge.Call(s.restart),

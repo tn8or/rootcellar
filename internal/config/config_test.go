@@ -49,6 +49,7 @@ func TestParseDesignExample(t *testing.T) {
 		Threads:     4,
 		Connections: 4,
 		KeepAwake:   true,
+		History:     100,
 		Retention:   Retention{KeepAllDays: 90, KeepMonthly: 12},
 		Folders: []Folder{
 			{Path: filepath.Join(home, "Documents"), Every: 4 * time.Hour},
@@ -450,7 +451,7 @@ func TestKeepAwake(t *testing.T) {
 		t.Error("the fingerprint does not follow the meaning")
 	}
 	// From before there was such a setting.
-	if got := (&Config{KeepAwake: true}).Fingerprint(); got != "58db691b1c775b077607656be5ab9a8d590f7dbeb41756d8d39c50d3c3b635ac" {
+	if got := (&Config{KeepAwake: true, History: 100}).Fingerprint(); got != "58db691b1c775b077607656be5ab9a8d590f7dbeb41756d8d39c50d3c3b635ac" {
 		t.Errorf("the default changes older fingerprints: %s", got)
 	}
 	for setting, want := range map[string]bool{"": true, "keep_awake: false\n": false} {
@@ -458,6 +459,29 @@ func TestKeepAwake(t *testing.T) {
 		if err != nil || mustParse(t, string(b), t.TempDir()).KeepAwake != want || !strings.Contains(string(b), "\nkeep_awake: ") {
 			t.Errorf("for the other system, %q: %s, %v", setting, b, err)
 		}
+	}
+}
+
+func TestHistory(t *testing.T) {
+	const text = "target: sftp://u@h/b\nfolders: [{path: ~/a}]\n"
+	home := t.TempDir()
+	seen := map[string]string{}
+	for setting, want := range map[string]int{"": 100, "history: 100\n": 100, "history: 0\n": 0, "history: 12345\n": 12345} {
+		c := mustParse(t, text+setting, home)
+		if c.History != want {
+			t.Errorf("%q: %d", setting, c.History)
+		}
+		seen[c.Fingerprint()] += setting
+		b, err := ForHomeFolder([]byte(text+setting), "windows")
+		if err != nil || mustParse(t, string(b), t.TempDir()).History != want || !strings.Contains(string(b), "\nhistory: ") {
+			t.Errorf("for the other system, %q: %s, %v", setting, b, err)
+		}
+	}
+	if len(seen) != 3 { // the default is the same as none
+		t.Errorf("the fingerprint does not follow the meaning: %v", seen)
+	}
+	if _, err := Parse([]byte(text+"history: -1\n"), home); err == nil {
+		t.Error("-1 was not refused")
 	}
 }
 

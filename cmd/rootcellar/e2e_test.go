@@ -30,6 +30,7 @@ import (
 	"github.com/tn8or/rootcellar/internal/datadir"
 	"github.com/tn8or/rootcellar/internal/photos"
 	"github.com/tn8or/rootcellar/internal/restic"
+	"github.com/tn8or/rootcellar/internal/runlog"
 	"github.com/tn8or/rootcellar/internal/secrets"
 	"github.com/tn8or/rootcellar/internal/service"
 	"github.com/tn8or/rootcellar/internal/sshconf"
@@ -336,6 +337,9 @@ func TestEndToEnd(t *testing.T) {
 	w.want(0, words("backup"), w.docs, "1 new")
 	w.write(file, "another version")
 	w.want(0, []string{"backup", w.docs}, "1 changed")
+	if runs, err := runlog.Load(w.data.History()); err != nil || len(runs) != 2 || runs[0].New != 1 || runs[1].Changed != 1 || runs[1].Snapshot == "" || runs[1].Added == 0 || runs[1].Ended.Before(runs[1].Began) {
+		t.Errorf("the history: %+v, %v", runs, err)
+	}
 
 	ids := shortID.FindAllString(w.want(0, []string{"snapshots", w.docs}), -1)
 	if len(ids) != 2 {

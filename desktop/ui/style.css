@@ -831,6 +831,110 @@ dialog h2 {
   -webkit-user-select: none;
 }
 
+#tabs {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  margin: 0.9rem auto 0;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: calc(var(--radius) + 2px);
+  background: color-mix(in srgb, var(--text) 6%, var(--window));
+}
+
+#tabs button {
+  min-width: 6.5rem;
+  padding: 0.2rem 0.9rem;
+  border-color: transparent;
+  background: none;
+}
+
+#tabs button[aria-selected="true"] {
+  border-color: var(--line);
+  background: var(--surface);
+  font-weight: 600;
+}
+
+#history {
+  flex: 1 0 auto;
+  width: 100%;
+  max-width: 60rem;
+  margin: 0 auto;
+  padding: 1.2rem 1.7rem 1rem;
+}
+
+#history-title {
+  font-size: 1.55rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.25;
+}
+
+#history-which {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+#history-which select {
+  min-width: 0;
+}
+
+#history-days {
+  margin-top: 0.9rem;
+}
+
+#history-older,
+#history-keep {
+  margin-top: 1rem;
+}
+
+.run .when {
+  flex: none;
+  min-width: 3rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.run .line {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.run .line > .path {
+  min-width: 0;
+  font-weight: 600;
+}
+
+/* What is under the line begins where the name does. */
+.run .facts > p,
+.run .inside {
+  margin-left: 3.6rem;
+  overflow-wrap: anywhere;
+}
+
+.run .wrong {
+  color: var(--attention);
+  font-weight: 600;
+}
+
+.run .wrong::before {
+  content: "\26a0\fe0e\a0" / "";
+}
+
+.run details {
+  margin: 0.2rem 0 0 3.6rem;
+}
+
+.run details .inside {
+  margin: 0.5rem 0 0;
+}
+
+.run .inside > * + * {
+  margin-top: 0.7rem;
+}
+
 #status {
   flex: 1 0 auto;
   width: 100%;
@@ -1073,7 +1177,8 @@ progress {
   white-space: pre-line;
 }
 
-.trouble .solve {
+.trouble .solve,
+.trouble .show-files {
   margin-top: 0.5rem;
 }
 
