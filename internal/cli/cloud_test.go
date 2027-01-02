@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/tn8or/rootcellar/internal/cloud"
+	"github.com/tn8or/rootcellar/internal/restic"
 )
 
 // noCloud is for a backup that gets no further than to begin.
@@ -59,6 +60,9 @@ func TestCloudFacts(t *testing.T) {
 	}
 	if _, uploading, ok := s.cloudFacts(m.folder, true); ok || !uploading {
 		t.Error("there is no report yet")
+	}
+	if s.alerter().CloudFiles != restic.KnowsCloudFiles {
+		t.Error("the advice about files does not follow whether restic knows which are in the cloud")
 	}
 	const waiting = "Only in the cloud, and not in the backup yet: 2100 files (40.0 GB)"
 	for name, tc := range map[string]struct {
