@@ -14,6 +14,17 @@ Rootcellar takes encrypted backups of the folders you choose to a Hetzner Storag
 - [How restic behaves: test results](docs/restic-behaviour.md)
 - [The website, rootcellar.dk](site/README.md)
 
+## Malware: the storage must keep a history
+
+Rootcellar makes backups and tests them: every month it restores a random file and checks it. That helps when a disk dies, a computer is lost, or you delete the wrong file. It is not enough against malware. Harmful software on the computer can use the same login as Rootcellar, and delete or damage the backups.
+
+So if you want protection against that, choose storage that keeps a history of its own, which the computer cannot delete:
+
+- **Hetzner Storage Box:** turn on automatic snapshots, and give the computer a sub-account. We have tested that a sub-account cannot delete the snapshots. Let them reach further back than it may take you to notice an attack.
+- **Cloudflare R2:** it has no snapshots and no versions of files, but [bucket locks](#cloud-storage-s3).
+- **Another server or a network drive:** snapshots that only an administrator of the server can delete.
+- **A disk that is always connected** gives no protection against this.
+
 ## Try it
 
 Download the newest development version. Use folders that you can do without.
@@ -217,7 +228,7 @@ target: s3:https://<account ID>.r2.cloudflarestorage.com/my-bucket/my-laptop
 
 The key is stored with the other secrets, and never in the configuration. When you have made a new one, run `rootcellar setup --bucket-key`.
 
-**Protect the backups against deletion.** Somebody who takes over the computer also has the access key, and can delete the backups with it. So let the storage refuse that. R2 has [bucket locks](https://developers.cloudflare.com/r2/buckets/bucket-locks/), which the access key cannot change. When the setup is finished, add a lock without an end for each of these, where `my-laptop` is the folder in the bucket:
+**Protect the backups against deletion,** as [malware](#malware-the-storage-must-keep-a-history) on the computer also has the access key. R2 has [bucket locks](https://developers.cloudflare.com/r2/buckets/bucket-locks/), which the access key cannot change. When the setup is finished, add a lock without an end for each of these, where `my-laptop` is the folder in the bucket:
 
 - `my-laptop/config`
 - `my-laptop/data/`
