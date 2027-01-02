@@ -70,6 +70,8 @@ figcaption{margin-top:14px;font-weight:600}
 
 .places{background:var(--carrot);color:#2c0a1e}
 .places ul{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:24px 48px;list-style:none;margin:28px 0 0;padding:0}
+.history{margin-top:40px;padding-top:28px;border-top:3px solid #2c0a1e}
+.history p{max-width:70ch;margin-top:10px}
 li strong{display:block;font-size:1.2rem;line-height:1.3}
 
 .progress{background:var(--paper)}
