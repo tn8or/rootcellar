@@ -18,7 +18,13 @@ func TestNewer(t *testing.T) {
 		{later, older, true}, {older, later, false}, {later + "+dirty", older, true}, {later, later, false},
 		{"v0.1.5-0.20270101103000-000000000000", later, true},
 		{"", "0.1.42", false}, {"0.1.42", "", false}, {"new", "0.1.42", false}, {"0.1.42", "new", false}, {"", "", false},
-		{"0.1.42", later, false}, {later, "0.1.42", false}, {"99999999999999999999999", "0.1", false},
+		// A release, and what is built before and after it.
+		{"v0.2.0", later, true}, {later, "v0.2.0", false}, {"v0.2.0", "v0.2.0", false}, {"v0.10.0", "v0.9.0", true},
+		{"v0.2.1-0.20270101103000-000000000000", "v0.2.0", true}, {"v0.2.0", "v0.2.1-0.20270101103000-000000000000", false},
+		{"v0.2.1", "v0.2.1-0.20270101103000-000000000000", true}, {"v0.2.1-0.20270101103000-000000000000", "v0.2.1", false},
+		// The same for the number of the app.
+		{"0.2.0", "0.1.99", true}, {"0.2.0.57", "0.2.0", true}, {"0.2.0", "0.2.0.57", false}, {"0.2.1", "0.2.0.57", true},
+		{"99999999999999999999999", "0.1", false},
 	} {
 		if got := Newer(tc.a, tc.b); got != tc.want {
 			t.Errorf("%q is newer than %q: %v", tc.a, tc.b, got)

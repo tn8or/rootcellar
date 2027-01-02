@@ -5,12 +5,18 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  # From release.yml, for the version in the file VERSION.
+  workflow_call:
+    inputs:
+      release:
+        type: boolean
+        required: true
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.ref }}${{ inputs.release && '-release' || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -102,6 +108,11 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0 # the version is from the tags
+      - name: Find the version
+        shell: bash
+        run: .github/version.sh ${{ inputs.release && 'release' || 'dev' }}
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: go.mod
@@ -110,7 +121,7 @@ jobs:
         env:
           ROOTCELLAR_SERVICE_TEST: 1
         run: |
-          packaging/windows/build.sh "0.1.$GITHUB_RUN_NUMBER" "$RUNNER_TEMP/app"
+          packaging/windows/build.sh "$NUMBER" "$RUNNER_TEMP/app"
           ROOTCELLAR_APP=$(cygpath -w "$RUNNER_TEMP/app/rootcellar-windows-amd64.exe") go test -count=1 -v -timeout 20m -run '^TestService' ./cmd/rootcellar
 
   # The program for Windows, which is the window and the command, and that the window opens.
@@ -123,6 +134,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0 # the version is from the tags
+      - name: Find the version
+        shell: bash
+        run: .github/version.sh ${{ inputs.release && 'release' || 'dev' }}
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: go.mod
@@ -130,12 +145,12 @@ jobs:
       - run: go vet -tags production ./...
         working-directory: desktop
       - name: Build
-        run: packaging/windows/build.sh "0.1.$GITHUB_RUN_NUMBER" "$RUNNER_TEMP/app"
+        run: packaging/windows/build.sh "$NUMBER" "$RUNNER_TEMP/app"
       - name: Check that the command starts and knows its commit
         run: |
           version=$("$RUNNER_TEMP/app/rootcellar-windows-amd64.exe" version)
           echo "$version"
-          [[ $version == *"$(git rev-parse --short=12 HEAD)"* && $version != *dirty* ]]
+          .github/version.sh check "$version"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           path: ${{ runner.temp }}/app/rootcellar-windows-amd64.exe
@@ -172,6 +187,10 @@ jobs:
           # The version names the commit, so build the one on the branch and not
           # the merge that GitHub makes for a pull request.
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0 # the version is from the tags
+      - name: Find the version
+        shell: bash
+        run: .github/version.sh ${{ inputs.release && 'release' || 'dev' }}
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: go.mod
@@ -191,7 +210,7 @@ jobs:
         run: |
           version=$("$RUNNER_TEMP/dist/$FILE" version)
           echo "$version"
-          [[ $version == *"$(git rev-parse --short=12 HEAD)"* && $version != *dirty* ]]
+          .github/version.sh check "$version"
       # Without an archive, an artifact is one file and is named after it.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -215,6 +234,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0 # the version is from the tags
+      - name: Find the version
+        shell: bash
+        run: .github/version.sh ${{ inputs.release && 'release' || 'dev' }}
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: go.mod
@@ -222,14 +245,14 @@ jobs:
       - run: go vet -tags production ./...
         working-directory: desktop
       - name: Build
-        run: packaging/macos/build.sh "0.1.$GITHUB_RUN_NUMBER" - "$RUNNER_TEMP/app"
+        run: packaging/macos/build.sh "$NUMBER" - "$RUNNER_TEMP/app"
       - name: Check the signature, and that the program starts and knows its commit
         run: |
           app=$RUNNER_TEMP/app/Rootcellar.app
           codesign --verify --strict "$app"
           version=$("$app/Contents/MacOS/rootcellar" version)
           echo "$version"
-          [[ $version == *"$(git rev-parse --short=12 HEAD)"* && $version != *dirty* ]]
+          .github/version.sh check "$version"
           for program in rootcellar rootcellar-app; do
             lipo "$app/Contents/MacOS/$program" -verify_arch arm64 x86_64
             ls -l "$app/Contents/MacOS/$program"
@@ -292,13 +315,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0 # the version is from the tags
+      - name: Find the version
+        shell: bash
+        run: .github/version.sh ${{ inputs.release && 'release' || 'dev' }}
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: go.mod
       - name: Build
         run: |
-          packaging/linux/build.sh "0.1.$GITHUB_RUN_NUMBER" ${{ matrix.arch }} "$RUNNER_TEMP/deb"
-          packaging/linux/build.sh "0.2.$GITHUB_RUN_NUMBER" ${{ matrix.arch }} "$RUNNER_TEMP/newer"
+          packaging/linux/build.sh "$NUMBER" ${{ matrix.arch }} "$RUNNER_TEMP/deb"
+          packaging/linux/build.sh 99.0.0 ${{ matrix.arch }} "$RUNNER_TEMP/newer"
           go build -trimpath -o "$RUNNER_TEMP/rootcellar" ./cmd/rootcellar
           go test -c -o "$RUNNER_TEMP/service.test" ./cmd/rootcellar
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -315,7 +342,7 @@ jobs:
           sudo apt-get install -y "$RUNNER_TEMP/deb/rootcellar-linux-${{ matrix.arch }}.deb"
           version=$(rootcellar version)
           echo "$version"
-          [[ $version == *"$(git rev-parse --short=12 HEAD)"* && $version != *dirty* ]]
+          .github/version.sh check "$version"
       - name: The package, as a user, with an update during a backup
         run: ROOTCELLAR_APP=/usr/bin/rootcellar ROOTCELLAR_DEB="$RUNNER_TEMP/newer/rootcellar-linux-${{ matrix.arch }}.deb" "$RUNNER_TEMP/service.test" -test.v -test.timeout 15m -test.run '^TestService(Install|PackageUpdate)$'
 
@@ -323,7 +350,7 @@ jobs:
   # links stay the same.
   publish:
     needs: [test, test-windows-all, build, desktop-app, linux-service]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && !inputs.release
     runs-on: ubuntu-latest
     permissions:
       contents: write

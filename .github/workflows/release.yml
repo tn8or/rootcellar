@@ -1,0 +1,79 @@
+name: Release
+
+# Merging a change of the file VERSION makes that release: it is built, tested, signed and
+# notarized as any other commit on main, and then gets its tag and its page. If a part fails,
+# nothing is released, and the failed jobs can be run again.
+on:
+  push:
+    branches: [main]
+    paths: [VERSION]
+
+permissions:
+  contents: read
+
+# One at a time, and never stopped halfway.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  # Fails at once for what CI and the Mac app would only find later.
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+      - run: |
+          .github/version.sh release
+          test -s "docs/releases/$(< VERSION).md"
+
+  # Both ask for the right to write, which GitHub wants to see here also when they do not use it.
+  ci:
+    needs: check
+    permissions:
+      contents: write
+    uses: ./.github/workflows/ci.yml
+    with:
+      release: true
+
+  mac:
+    needs: check
+    permissions:
+      contents: write
+    uses: ./.github/workflows/mac-app.yml
+    with:
+      release: true
+    secrets: inherit
+
+  publish:
+    needs: [ci, mac]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: "{rootcellar-*,THIRD-PARTY-NOTICES.txt}"
+          path: dist
+          merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: Rootcellar-mac.zip
+          path: dist
+          skip-decompress: true
+      # A draft until all files are there, so that nobody finds half a release.
+      - name: Make the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          version=$(< VERSION)
+          cp "docs/releases/$version.md" notes.md
+          cd dist
+          files=(Rootcellar-mac.zip rootcellar-windows-amd64.exe rootcellar-darwin-arm64 rootcellar-darwin-amd64
+            rootcellar-linux-amd64 rootcellar-linux-arm64 rootcellar-linux-amd64.deb rootcellar-linux-arm64.deb THIRD-PARTY-NOTICES.txt)
+          sha256sum "${files[@]}" | tee SHA256SUMS
+          gh release create "v$version" "${files[@]}" SHA256SUMS --draft --target "$GITHUB_SHA" --title "Rootcellar $version" --notes-file ../notes.md
+          gh release edit "v$version" --draft=false --latest

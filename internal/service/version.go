@@ -29,15 +29,20 @@ func parseVersion(version string) (numbers []int, commit string, ok bool) {
 	return numbers, found[2], true
 }
 
-// Newer tells whether version a is newer than b. If one of them does not tell, it is false.
+// Newer tells whether version a is newer than b. If one of them does not tell, it is false. A
+// version with a commit is from before the release that it names: after v0.2.0, Go writes
+// v0.2.1-0.20270101033000-abcdef123456, and v0.0.0-… before the first release.
 func Newer(a, b string) bool {
 	numbersA, commitA, okA := parseVersion(a)
 	numbersB, commitB, okB := parseVersion(b)
-	if !okA || !okB || (commitA == "") != (commitB == "") { // the two kinds say nothing about each other
+	if !okA || !okB {
 		return false
 	}
 	if order := slices.Compare(numbersA, numbersB); order != 0 {
 		return order > 0
+	}
+	if commitA == "" || commitB == "" {
+		return commitA == "" && commitB != ""
 	}
 	return commitA > commitB
 }
