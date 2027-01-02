@@ -21,6 +21,7 @@ import (
 	"github.com/tn8or/rootcellar/internal/paths"
 	"github.com/tn8or/rootcellar/internal/progress"
 	"github.com/tn8or/rootcellar/internal/restic"
+	"github.com/tn8or/rootcellar/internal/runlog"
 	"github.com/tn8or/rootcellar/internal/secrets"
 	"github.com/tn8or/rootcellar/internal/sshconf"
 	"github.com/tn8or/rootcellar/internal/state"
@@ -363,7 +364,7 @@ func (s *session) engine(repo *restic.Repo) *engine.Engine {
 	e := &engine.Engine{
 		KeepAwake: keepAwake,
 		Cfg:       s.cfg, State: s.state, StatePath: s.dir.State(), Repo: s.withPhotos(repo),
-		Now: time.Now, Report: alerter.Report,
+		Now: time.Now, Report: alerter.Report, Remember: s.remember,
 		AfterTick: func(ctx context.Context) {
 			if ctx.Err() != nil {
 				return // nothing can be sent now
@@ -375,6 +376,13 @@ func (s *session) engine(repo *restic.Repo) *engine.Engine {
 		e.Access = func() (string, bool) { return access.Refused(s.cfg, s.home) }
 	}
 	return e
+}
+
+// remember adds a backup to the history. That it fails is no reason to stop the backups.
+func (s *session) remember(f config.Folder, began, ended time.Time, result restic.BackupResult, err error) {
+	if err := runlog.Add(s.dir.History(), runlog.NewRun(f.Path, began, ended, result, err), s.cfg.History); err != nil {
+		s.logger().Printf("the history was not saved: %v", err)
+	}
 }
 
 // sendMail sends what is due, and saves the state, which remembers that.

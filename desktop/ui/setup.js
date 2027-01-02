@@ -81,7 +81,7 @@ export class Setup {
     this.#visit++;
     this.#working = false;
     clearTimeout(this.#timer);
-    for (const id of ["begin", "status"]) element(id).hidden = true;
+    for (const id of ["begin", "tabs", "status"]) element(id).hidden = true;
     const page = element("setup");
     page.hidden = false;
     page.dataset.step = step;

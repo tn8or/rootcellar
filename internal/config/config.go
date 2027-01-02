@@ -42,6 +42,8 @@ type Config struct {
 	// KeepAwake is whether the computer is kept from going to sleep by itself while a
 	// backup runs on mains power.
 	KeepAwake bool `json:",omitempty"`
+	// History is how many backups of each folder are remembered; 0 for none.
+	History int `json:",omitempty"`
 	// Photos is set if the Photos library of this Mac is backed up.
 	Photos    *Photos `json:",omitempty"`
 	Retention Retention
@@ -95,6 +97,7 @@ const (
 	defaultSFTPPort     = 22
 	defaultThreads      = 4
 	defaultConnections  = 4
+	defaultHistory      = 100 // about 16 days if a folder is backed up every 4 hours
 
 	gigabyte        = 1_000_000_000
 	defaultPortion  = 10 * gigabyte
@@ -110,6 +113,7 @@ type file struct {
 	Threads     *int     `yaml:"threads,omitempty"`
 	Connections *int     `yaml:"connections,omitempty"`
 	KeepAwake   *bool    `yaml:"keep_awake,omitempty"`
+	History     *int     `yaml:"history,omitempty"`
 	Photos      *photos  `yaml:"photos,omitempty"`
 	Retention   struct {
 		KeepAll     string `yaml:"keep_all,omitempty"`
@@ -211,6 +215,14 @@ func Parse(b []byte, home string) (*Config, error) {
 			return nil, errors.New("connections: must be at least 1")
 		}
 		c.Connections = *n
+	}
+
+	c.History = defaultHistory
+	if n := f.History; n != nil {
+		if *n < 0 {
+			return nil, errors.New("history: must not be negative")
+		}
+		c.History = *n
 	}
 
 	if c.Photos, err = parsePhotos(f.Photos); err != nil {
@@ -323,6 +335,12 @@ func (c *Config) Fingerprint() string {
 	}
 	if same.Connections == defaultConnections {
 		same.Connections = 0
+	}
+	switch same.History {
+	case defaultHistory:
+		same.History = 0
+	case 0:
+		same.History = -1
 	}
 	// The same goes for this one, which is only in the fingerprint when it is off.
 	same.KeepAwake = !c.KeepAwake

@@ -47,6 +47,7 @@ const states = JSON.parse(fs.readFileSync(path.join(__dirname, "states.json"), "
 const setup = JSON.parse(fs.readFileSync(path.join(__dirname, "setup.json"), "utf8"));
 const folders = JSON.parse(fs.readFileSync(path.join(__dirname, "folders.json"), "utf8"));
 const restore = JSON.parse(fs.readFileSync(path.join(__dirname, "restore.json"), "utf8"));
+const history = JSON.parse(fs.readFileSync(path.join(__dirname, "history.json"), "utf8"));
 const about = { version: "0.1.42", system: "darwin", accent: "rgb(0,122,255)", setup: false };
 
 // within is how Go answers for the folders in the files here.
@@ -55,7 +56,7 @@ const within = ({ draft }) => draft.folders.map(({ path }) => {
   return { path, in: around?.path ?? "", leftOut: !!around && [...draft.rules, ...around.rules].includes(path.split("/").at(-1)) };
 });
 
-module.exports = { within, about, folders, restore, serve, setup, states };
+module.exports = { within, about, folders, history, restore, serve, setup, states };
 
 if (require.main === module) {
   const state = states[process.argv[2] ?? "ok"];
@@ -65,7 +66,7 @@ if (require.main === module) {
     install: { state: "opened", noFullAccess: true, noShare: false, app: "", restarts: false },
     placed: { app: "/Applications/Rootcellar.app", other: "", version: "version 0.1.42", before: "" },
     access: { known: true, granted: false },
-    folders: folders.settings, pickFolder: folders.picked, pickRule: folders.rules, unsaved: null, saveFolders: { state: "used" } };
+    folders: folders.settings, pickFolder: folders.picked, pickRule: folders.rules, history: history.history, unsaved: null, saveFolders: { state: "used" } };
   // What is restored takes 20 seconds here.
   let began = 0;
   const restoring = () => {
@@ -75,6 +76,7 @@ if (require.main === module) {
   };
   Object.assign(answers, { backups: state.setup === "done" ? restore.history : restore.others, restorePlace: restore.place });
   serve((name, args) => {
+    if (name === "historyOf") return [5, 4].includes(args.id) ? history.failed : history.files;
     if (name === "listBackup") return args.path.endsWith("/Documents") ? restore.top : restore.work;
     if (name === "restore") began = Date.now();
     if (name === "cancelRestore" || name === "leaveRestore") began = 0;

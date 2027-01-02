@@ -74,6 +74,14 @@ func TestStatesOfThePage(t *testing.T) {
 		Rules    []cli.Rule         `json:"rules"`
 		Within   []cli.Within       `json:"within"`
 	}))
+	sameAsSent(t, "test/history.json", new(struct {
+		History    cli.Runs       `json:"history"`
+		None       cli.Runs       `json:"none"`
+		Off        cli.Runs       `json:"off"`
+		Files      cli.RunDetails `json:"files"`
+		Failed     cli.RunDetails `json:"failed"`
+		NoSnapshot cli.RunDetails `json:"noSnapshot"`
+	}))
 	sameAsSent(t, "test/restore.json", new(struct {
 		History     cli.History     `json:"history"`
 		Others      cli.History     `json:"others"`

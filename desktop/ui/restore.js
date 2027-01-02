@@ -3,6 +3,7 @@
 // The pages for getting files back: which folder, which backup, what of it, where to, how it
 // goes, and how it went. The page never names a place: only Go chooses that.
 import { bridge } from "./bridge.js";
+import { at, clock, dayOf, sameDay, within } from "./dates.js";
 import { baseName, isPhotos, shortName, showPath } from "./paths.js";
 import { fill, texts } from "./texts.js";
 
@@ -62,29 +63,6 @@ function symbol(kind) {
 
 // A folder of another computer can be from another system than this one.
 const nameOf = (folder) => baseName(folder, /^([A-Za-z]:|\\\\)/.test(folder) ? "windows" : "other");
-
-const part = (time, options) => new Intl.DateTimeFormat("en-GB", options).format(time);
-const clock = (time, seconds = false) => part(time, { hour: "2-digit", minute: "2-digit", hourCycle: "h23", ...(seconds ? { second: "2-digit" } : {}) });
-const sameDay = (a, b) => new Date(a).toDateString() === new Date(b).toDateString();
-
-// dayOf says a day as people do, such as "Yesterday" or "Wednesday 30 December". The year is
-// told if it is not this one.
-function dayOf(time, weekday = true) {
-  const today = new Date();
-  if (sameDay(time, today)) return words.today;
-  if (sameDay(time, new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1))) return words.yesterday;
-  const day = `${part(time, { day: "numeric" })} ${part(time, { month: "long" })}`;
-  const year = new Date(time).getFullYear() === today.getFullYear() ? "" : ` ${new Date(time).getFullYear()}`;
-  return `${weekday ? `${part(time, { weekday: "long" })} ` : ""}${day}${year}`;
-}
-
-const at = (time, weekday) => fill(words.at, { day: dayOf(time, weekday), time: clock(time) });
-
-// within is for the middle of a sentence. The names of days keep their capital.
-function within(time, weekday) {
-  const text = at(time, weekday);
-  return [words.today, words.yesterday].includes(dayOf(time)) ? text.charAt(0).toLowerCase() + text.slice(1) : text;
-}
 
 // What says "today" is written again the day after. The rest of the page stays.
 const dated = new WeakMap();
@@ -178,7 +156,7 @@ export class RestorePages {
     this.#day = new Date().toDateString();
     clearTimeout(this.#timer);
     clearTimeout(this.#finding);
-    for (const id of ["begin", "status", "setup"]) element(id).hidden = true;
+    for (const id of ["begin", "tabs", "status", "setup"]) element(id).hidden = true;
     const page = element("past");
     page.hidden = false;
     page.dataset.step = step;

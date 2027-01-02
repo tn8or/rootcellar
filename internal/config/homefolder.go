@@ -54,8 +54,12 @@ func ForHomeFolder(b []byte, system string) ([]byte, error) {
 		connections = *f.Connections
 	}
 	awake := f.KeepAwake == nil || *f.KeepAwake
+	history := -1
+	if f.History != nil {
+		history = *f.History
+	}
 	f.Photos = nil // each system has its own library
-	f.Folders, f.Exclude, f.CloudFiles, f.Threads, f.Connections, f.KeepAwake = []folder{home}, nil, false, nil, nil, nil
+	f.Folders, f.Exclude, f.CloudFiles, f.Threads, f.Connections, f.KeepAwake, f.History = []folder{home}, nil, false, nil, nil, nil, nil
 
 	var out bytes.Buffer
 	enc := yaml.NewEncoder(&out)
@@ -63,7 +67,7 @@ func ForHomeFolder(b []byte, system string) ([]byte, error) {
 	if err := errors.Join(enc.Encode(f), enc.Close()); err != nil {
 		return nil, err
 	}
-	out.WriteString("\n" + CloudFilesSetting(cloud) + "\n" + ThreadsSetting(threads) + "\n" + ConnectionsSetting(connections) + "\n" + KeepAwakeSetting(awake) + "\n" + SuggestedExcludes(system))
+	out.WriteString("\n" + CloudFilesSetting(cloud) + "\n" + ThreadsSetting(threads) + "\n" + ConnectionsSetting(connections) + "\n" + KeepAwakeSetting(awake) + "\n" + HistorySetting(history) + "\n" + SuggestedExcludes(system))
 	return out.Bytes(), nil
 }
 

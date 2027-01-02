@@ -1,0 +1,154 @@
+{
+  "history": {
+    "keep": 100,
+    "runs": [
+      {
+        "id": 9,
+        "folder": "/Users/anna/Documents",
+        "began": 1798804740000,
+        "ended": 1798805040000,
+        "tries": 1,
+        "new": 12,
+        "changed": 30,
+        "added": "148.2 MB",
+        "more": false,
+        "unread": 1204,
+        "code": "",
+        "title": "",
+        "details": true
+      },
+      {
+        "id": 8,
+        "folder": "photos",
+        "began": 1798794600000,
+        "ended": 1798799100000,
+        "tries": 1,
+        "new": 820,
+        "changed": 0,
+        "added": "9.8 GB",
+        "more": true,
+        "unread": 2,
+        "code": "",
+        "title": "",
+        "details": true
+      },
+      {
+        "id": 7,
+        "folder": "/Users/anna/Documents",
+        "began": 1798790340000,
+        "ended": 1798790420000,
+        "tries": 1,
+        "new": 1,
+        "changed": 4,
+        "added": "2.1 MB",
+        "more": false,
+        "unread": 0,
+        "code": "",
+        "title": "",
+        "details": false
+      },
+      {
+        "id": 5,
+        "folder": "/Users/anna/Documents",
+        "began": 1798704120000,
+        "ended": 1798774800000,
+        "tries": 37,
+        "new": 0,
+        "changed": 0,
+        "added": "0.0 kB",
+        "more": false,
+        "unread": 0,
+        "code": "offline",
+        "title": "The backup storage cannot be reached",
+        "details": true
+      },
+      {
+        "id": 4,
+        "folder": "/Users/anna/Pictures",
+        "began": 1798703700000,
+        "ended": 1798703880000,
+        "tries": 1,
+        "new": 0,
+        "changed": 0,
+        "added": "0.0 kB",
+        "more": false,
+        "unread": 0,
+        "code": "source-missing",
+        "title": "The folder \"Pictures\" is missing",
+        "details": true
+      },
+      {
+        "id": 0,
+        "folder": "/Users/anna/Pictures",
+        "began": 1798362600000,
+        "ended": 1798362600000,
+        "tries": 1,
+        "new": -1,
+        "changed": -1,
+        "added": "",
+        "more": false,
+        "unread": 0,
+        "code": "",
+        "title": "",
+        "details": false
+      }
+    ]
+  },
+  "none": {
+    "keep": 100,
+    "runs": []
+  },
+  "off": {
+    "keep": 0,
+    "runs": [
+      {
+        "id": 0,
+        "folder": "/Users/anna/Pictures",
+        "began": 1798362600000,
+        "ended": 1798362600000,
+        "tries": 1,
+        "new": -1,
+        "changed": -1,
+        "added": "",
+        "more": false,
+        "unread": 0,
+        "code": "",
+        "title": "",
+        "details": false
+      }
+    ]
+  },
+  "files": {
+    "error": "",
+    "noSnapshot": "",
+    "unread": [
+      {
+        "why": "operation not permitted",
+        "files": [
+          "/Users/anna/Documents/budget.numbers",
+          "/Users/anna/Documents/plan.pages",
+          "/Users/anna/Documents/a long name a long name a long name a long name a long name a long name a long name a long name a long name a long name a long name a long name .txt"
+        ]
+      },
+      {
+        "why": "",
+        "files": [
+          "/Users/anna/Documents/<b>odd</b>"
+        ]
+      }
+    ],
+    "notListed": 1200
+  },
+  "failed": {
+    "error": "ssh: no route to host",
+    "noSnapshot": "",
+    "unread": [],
+    "notListed": 0
+  },
+  "noSnapshot": {
+    "error": "",
+    "noSnapshot": "VSS error: no",
+    "unread": [],
+    "notListed": 0
+  }
+}

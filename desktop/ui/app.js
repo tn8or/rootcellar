@@ -2,6 +2,7 @@
 
 import { bridge } from "./bridge.js";
 import { FoldersPage } from "./folders.js";
+import { HistoryPage } from "./history.js";
 import { baseName, isPhotos, shortName, showPath } from "./paths.js";
 import { RestorePages } from "./restore.js";
 import { Setup } from "./setup.js";
@@ -134,7 +135,9 @@ const shortTitle = ({ title, folder }) => (folder ? title.replace(`"${folder}"`,
 function makeProblem(element) {
   const solve = make("button", "solve");
   solve.type = "button";
-  return make(element, "trouble", make("h3", "title"), make("p", "todo copy"), solve, make("p", "where path quiet copy"), make("p", "since quiet"),
+  const files = make("button", "show-files", texts.showFiles);
+  files.type = "button";
+  return make(element, "trouble", make("h3", "title"), make("p", "todo copy"), solve, make("p", "where path quiet copy"), make("p", "since quiet"), files,
     make("details", "", make("summary", "", texts.details), make("pre", "message copy")));
 }
 
@@ -158,7 +161,11 @@ function updateProblem(row, problem, offered, headline = "") {
   say(part(row, "since"), problem.since && fill(texts.since, { time: problem.since }));
   say(part(row, "todo"), problem.do);
   say(part(row, "message"), problem.details);
-  row.querySelector("details").hidden = !problem.details;
+  // There can be very many, so the history has them.
+  const isFiles = problem.code === "files";
+  part(row, "show-files").hidden = !isFiles;
+  part(row, "show-files").onclick = () => { if (!acting) showHistory(problem.folder); };
+  row.querySelector("details").hidden = isFiles || !problem.details;
 }
 
 const makeLine = () => document.createElement("li");
@@ -169,7 +176,7 @@ function showOverview(overview) {
     return;
   }
   element("begin").hidden = true;
-  element("status").hidden = false;
+  for (const id of ["tabs", "status"]) element(id).hidden = false;
   // The first thing to do stands under the headline, and the rest below the folders.
   const { problems, headlineCode } = overview;
   const lead = problems.find((p) => p.code === headlineCode) ?? problems.find((p) => p.service) ?? problems[0];
@@ -237,7 +244,7 @@ function showState(level, headline, what, problems) {
 // showBegin is for a computer that is not set up yet.
 function showBegin(overview) {
   const none = overview.setup === "none";
-  element("status").hidden = true;
+  for (const id of ["tabs", "status"]) element(id).hidden = true;
   element("begin").hidden = false;
   const title = none ? texts.none : texts.unfinished;
   say(element("begin-title"), title);
@@ -252,7 +259,7 @@ function showBegin(overview) {
 // showNothing leaves nothing that may no longer be true.
 function showNothing(headline, what, problems) {
   element("begin").hidden = true;
-  element("status").hidden = false;
+  for (const id of ["tabs", "status"]) element(id).hidden = false;
   showState("unknown", headline, what, problems);
   element("lead").replaceChildren();
   for (const id of ["folders", "problems", "notes", "left-out", "fix", "all", "restore"]) element(id).hidden = true;
@@ -268,6 +275,7 @@ function showNoAnswer(error) {
 
 // What is shown was true at this time; 0 if nothing is.
 let shownAt = 0;
+let latest = null; // the last answer
 
 // forgetOld is for when the window was hidden or the computer slept. The clock goes on then,
 // and timers do not. A new answer comes soon, so a screen reader is not told.
@@ -318,8 +326,36 @@ const folders = new FoldersPage({
   leave: leftWith,
 });
 
+const history = new HistoryPage({ system: () => system });
+
+// selectTab marks the one that is shown. The arrows go between them, and Tab past them.
+function selectTab(name) {
+  for (const tab of ["status", "history"]) {
+    element(`${tab}-tab`).ariaSelected = String(tab === name);
+    element(`${tab}-tab`).tabIndex = tab === name ? 0 : -1;
+  }
+}
+
+// showHistory shows the history in place of the state. With a folder, it opens the newest
+// backup that could not read all files in that one.
+function showHistory(folder = "") {
+  selectTab("history");
+  element("status").hidden = true;
+  element("main").scrollTop = 0;
+  history.open(folder);
+}
+
+function showStatus() {
+  history.close();
+  selectTab("status");
+  element("main").scrollTop = 0;
+  if (latest && shownAt !== 0 && Math.abs(Date.now() - shownAt) <= oldAfter) showOverview(latest);
+  else showNothing(texts.looking, "");
+  refresh();
+}
+
 // away tells if another page stands in place of the state.
-const away = () => setup.shown || folders.shown || past.shown;
+const away = () => history.shown || setup.shown || folders.shown || past.shown;
 
 let acting = false;
 
@@ -372,7 +408,12 @@ async function ask() {
     const old = Math.abs(Date.now() - began) > oldAfter; // it was asked for before the computer slept
     // What is being started has a button that says so.
     if (!old && !acting && !away()) showOverview(overview);
-    if (!old) shownAt = began;
+    if (old) return;
+    shownAt = began;
+    latest = overview;
+    if (!history.shown) return;
+    if (overview.setup === "none" || overview.setup === "unfinished") showStatus();
+    else history.look(overview);
   } catch (error) {
     shownAt = 0;
     if (!away()) showNoAnswer(error);
@@ -409,6 +450,20 @@ async function start() {
     element(id).textContent = text;
   }
   element("main").ariaLabel = texts.main;
+  element("tabs").ariaLabel = texts.tabs;
+  element("status-tab").textContent = texts.statusTab;
+  element("history-tab").textContent = texts.historyTab;
+  const show = { status: showStatus, history: () => showHistory() };
+  for (const [name, other] of [["status", "history"], ["history", "status"]]) {
+    const choose = (to) => { if (!acting && element(`${to}-tab`).ariaSelected !== "true") show[to](); };
+    element(`${name}-tab`).onclick = () => choose(name);
+    element(`${name}-tab`).onkeydown = (event) => {
+      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+      event.preventDefault();
+      choose(other);
+      element(`${other}-tab`).focus();
+    };
+  }
   element("main").focus(); // so that the keys scroll it at once
   element("left-out").querySelector("summary").textContent = texts.leftOut;
   element("all").onclick = () => act(element("all"), "backUpNow", { folder: "" });

@@ -77,7 +77,7 @@ export class FoldersPage {
     this.#was = null;
     this.#editors.clear();
     this.#tell();
-    for (const id of ["begin", "status"]) element(id).hidden = true;
+    for (const id of ["begin", "tabs", "status"]) element(id).hidden = true;
     element("edit").hidden = false;
     element("edit-text").textContent = words.reading;
     element("edit-body").replaceChildren();
