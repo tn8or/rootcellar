@@ -146,7 +146,7 @@ func TestPages(t *testing.T) {
 	until(t, "done", p.hasEnded)
 	e.wantDid(t, `place s ""`, `place s "/disk"`, "restore s /docs/a /disk/new")
 	ask(t, p, "restoring", `{}`, `"state":"ended"`, `"folder":"/disk/new"`, `"problem":null`)
-	if text := <-news; !strings.Contains(text, "are back") {
+	if text := <-news; !strings.Contains(text, "are restored") {
 		t.Errorf("the person was told %q", text)
 	}
 	ask(t, p, "openRestored", `{}`, `"result":null`)

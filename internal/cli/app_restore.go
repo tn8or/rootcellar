@@ -157,7 +157,7 @@ func (a *App) Snapshots(ctx context.Context, folder string) (_ History, err erro
 		h.Folders[i].Folder = c.backedUpForApp(h.Folders[i].Folder)
 	}
 	if len(h.Folders) == 0 {
-		do := "The first backup must be done before there is something to get back."
+		do := "The first backup must be done before there is something to restore."
 		if folder != "" && len(all) > 0 {
 			do = "There are backups of other folders."
 		}
@@ -426,7 +426,7 @@ func (a *App) Restore(ctx context.Context, snapshot, item, into string) (_ Resto
 		return Restored{}, notListed()
 	}
 	if !a.history.restoring.TryLock() {
-		return Restored{}, &AppError{"busy", "Rootcellar is already getting files back.", tryAgainLater}
+		return Restored{}, &AppError{"busy", "Rootcellar is already restoring files.", tryAgainLater}
 	}
 	defer a.history.restoring.Unlock()
 	a.setRestoring(RestoreProgress{Phase: "looking", Percent: -1})
@@ -538,7 +538,7 @@ func hasRoom(bytes int64, folder string) (known bool, err error) {
 	}
 	if bytes > free {
 		return true, &AppError{"no-room", fmt.Sprintf("This needs %s, and only %s is free on that disk. %s", fileSize(bytes), fileSize(free), restoredNothing),
-			"Choose a place on another disk, or get fewer files back at a time."}
+			"Choose a place on another disk, or restore fewer files at a time."}
 	}
 	return true, nil
 }
@@ -583,7 +583,7 @@ func restoreFailed(ctx context.Context, err error, into string) (Restored, error
 	}
 	switch {
 	case ctx.Err() != nil && left:
-		return r, &AppError{"cancelled", "This was stopped before all was there.", notWhole + ", and get the files back again when you want them."}
+		return r, &AppError{"cancelled", "This was stopped before all was there.", notWhole + ", and restore the files again when you want them."}
 	case ctx.Err() != nil:
 		return r, &AppError{"cancelled", "This was stopped. " + restoredNothing, ""}
 	case failed != nil && failed.Ended && len(r.Failed) > 0 && (kind == restic.Damaged || kind == restic.Unknown): // it went on with the rest
@@ -611,7 +611,7 @@ func restoreFailed(ctx context.Context, err error, into string) (Restored, error
 	case kind == restic.Damaged:
 		return r, &AppError{"damaged", what("The backup is damaged, and this ended"), strings.TrimSpace(again("") + " " + anotherTime)}
 	case kind == restic.NotInSnapshot:
-		return r, &AppError{"not-there", "This was not found in the backup. " + restoredNothing, "Its name may have letters that cannot be shown here. Get the folder that it is in back instead."}
+		return r, &AppError{"not-there", "This was not found in the backup. " + restoredNothing, "Its name may have letters that cannot be shown here. Restore the folder that it is in instead."}
 	}
 	return r, &AppError{"other", what("This ended"), again(alert.Advice(err))}
 }
@@ -680,7 +680,7 @@ func historyError(ctx context.Context, err error) *AppError {
 	case kind == restic.Damaged:
 		return &AppError{"damaged", "This part of the backup is damaged and cannot be shown.", anotherTime}
 	case kind == restic.NotInSnapshot:
-		return &AppError{"not-there", "This folder was not found in the backup.", "Its name may have letters that cannot be shown here. Get the folder that it is in back instead."}
+		return &AppError{"not-there", "This folder was not found in the backup.", "Its name may have letters that cannot be shown here. Restore the folder that it is in instead."}
 	}
 	e := *Explain(err)
 	e.Do = cmp.Or(unwrapped(e.Do), thenTry)

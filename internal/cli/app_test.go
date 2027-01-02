@@ -497,7 +497,7 @@ func TestOverviewTellsWhatStatusTells(t *testing.T) {
 	if f := o.Folders[1]; f.Progress != nil || f.Unread != 1 || f.Next == "" || !strings.Contains(f.Problem, "cannot be read") {
 		t.Errorf("the other folder: %+v", f)
 	}
-	inStatus := strings.NewReplacer("leave them out on the page "+changePage, "exclude them in the configuration", "Leave those out on the page "+changePage, "Exclude those in the configuration")
+	inStatus := strings.NewReplacer("exclude them on the page "+changePage, "exclude them in the configuration", "Leave those out on the page "+changePage, "Exclude those in the configuration")
 	for _, problem := range o.Problems {
 		if problem.Title == "A mail could not be sent, so you may not have been told about a problem" {
 			if !strings.Contains(status, "a mail could not be sent") {

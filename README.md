@@ -6,7 +6,7 @@ Rootcellar takes encrypted backups of the folders you choose to a Hetzner Storag
 
 ![The window of Rootcellar, with three folders that are all backed up](docs/window.png)
 
-**Status:** early, and not yet for real data. It works from the command line and in the background on Windows, macOS and Linux. On Windows and macOS, a window shows how your backups are, changes what is backed up, and gets files back. The first setup still needs the command line, or a file that somebody has prepared for you.
+**Status:** early, and not yet for real data. It works from the command line and in the background on Windows, macOS and Linux. On Windows and macOS, a window shows how your backups are, changes what is backed up, and restores files. The first setup still needs the command line, or a file that somebody has prepared for you.
 
 - [Design for version 1](docs/design.md)
 - [The desktop app](docs/desktop.md)

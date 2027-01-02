@@ -29,7 +29,7 @@ async function start(t, answers, options) {
 
 test("shows what is backed up and all rules", async (t) => {
   const { page } = await start(t);
-  assert.equal(await focused(page), "What is backed up");
+  assert.equal(await focused(page), "Backup settings");
   assert.ok(await page.locator("#status").isHidden());
   assert.match(await row(page, 0).innerText(), /Documents[^]*\/Users\/anna\/Documents/);
   assert.match(await row(page, 1).innerText(), /Not on this computer now/);
@@ -52,11 +52,11 @@ test("the Photos library is told, and is nothing to change here", async (t) => {
     ["on", "In the backup: 8200 of 24100 photos and videos (61.3 GB)."], ["off", "It is not backed up as such."], ["", ""]]) {
     const photosSaved = photos === "on" ? text.replace(/^Photos.*iCloud. /, "") : "";
     const { page } = await start(t, { folders: { ...folders.settings, photos, photosSaved } });
-    const part = page.locator("#edit-body section", { has: page.getByRole("heading", { name: "The Photos library" }) });
+    const part = page.locator("#edit-body section", { has: page.getByRole("heading", { name: "Photos library" }) });
     assert.equal(await part.count(), text ? 1 : 0);
     if (!text) continue;
     const told = await part.textContent();
-    assert.ok(told.includes(text) && told.includes(folders.settings.file) && told.includes("press Start again on the first page"), told);
+    assert.ok(told.includes(text) && told.includes(folders.settings.file) && told.includes("press Restart on the first page"), told);
     assert.ok(!/are backed up/.test(told), told); // which is not known
     assert.equal(await part.locator("button, input, select").count(), 0);
   }
@@ -76,11 +76,11 @@ test("saves only what was changed", async (t) => {
   const { page, saved } = await start(t);
   await page.getByLabel("How often Pictures is backed up").selectOption("24h");
   await button(page, "Remove ~/Downloads").click();
-  await button(page, "Leave out a folder… In all folders").click();
+  await button(page, "Exclude folder… In all folders").click();
   await button(page, "Remove ~/Movies").waitFor();
-  await page.getByText("Also left out here: 1").click();
+  await page.getByText("Also excluded here: 1").click();
   await button(page, "Remove *.iso, only in Documents").click();
-  await page.getByText("Also left out here: nothing").first().waitFor();
+  await page.getByText("Also excluded here: nothing").first().waitFor();
   await page.getByRole("switch", { name: "Back them up too" }).check();
   await button(page, "Save").click();
   await has(page, "Your changes are saved, and Rootcellar uses them.");
@@ -188,7 +188,7 @@ test("a new folder within another one is told as it is after each change", async
   const field = page.getByRole("textbox", { name: "Or type a name or a pattern. In all folders" });
   await field.fill("Work");
   await field.press("Enter");
-  await has(page, "It is in ~/Documents, but left out there.");
+  await has(page, "It is in ~/Documents, but excluded there.");
   await button(page, "Remove Documents").click();
   await row(page, 2).locator(".note").waitFor({ state: "hidden" });
 });
@@ -203,7 +203,7 @@ test("does not claim what becomes of a removed folder when it is not known", asy
 
 test("a choice that needs two rules adds both", async (t) => {
   const { page, saved } = await start(t, { pickRule: [{ rule: "/disk/x", about: "" }, { rule: "/l/x", about: "" }] });
-  await button(page, "Leave out a file… In all folders").click();
+  await button(page, "Exclude file… In all folders").click();
   await button(page, "Remove /l/x").waitFor();
   await button(page, "Save").click();
   await has(page, "Your changes are saved");
@@ -286,7 +286,7 @@ test("a typed rule is checked, and also added by Save", async (t) => {
 });
 
 test("asks before a backup is stopped", async (t) => {
-  for (const [name, use, state, text] of [["Save and restart now", true, "used", "Rootcellar uses them"], ["Save, use it after the backup", false, "later", "Otherwise, press Start again on this page."]]) {
+  for (const [name, use, state, text] of [["Save and restart now", true, "used", "Rootcellar uses them"], ["Save and apply later", false, "later", "Otherwise, press Restart on this page."]]) {
     const { page, saved } = await start(t, { overview: states.working, saveFolders: { state } });
     await button(page, "Remove *.tmp").click();
     await button(page, "Save").click();
@@ -388,7 +388,7 @@ test("all of it with the keyboard", async (t) => {
     }
     assert.fail(`the keyboard does not come to ${name}`);
   };
-  await go("Change what is backed up…");
+  await go("Backup settings…");
   await page.keyboard.press("Enter");
   await page.locator("#edit-folders").waitFor();
   await go("Remove *.tmp");
@@ -400,12 +400,12 @@ test("all of it with the keyboard", async (t) => {
   assert.deepEqual(saved().change.exclude.remove, ["*.tmp"]);
 });
 
-const windows = { about: { ...about, system: "windows", accent: "rgb(0,95,184)" } };
+const windows = { about: { ...about, system: "windows" } };
 const openAll = (page) => page.locator("#edit details").evaluateAll((all) => all.forEach((d) => { d.open = true; }));
 const pages = {
   "1-all": [{}, async () => {}],
   "2-changed": [{}, async (page) => { await button(page, "Add a folder…").click(); await button(page, "Remove Pictures").click(); await button(page, "Keep backing up Pictures").scrollIntoViewIfNeeded(); }],
-  "3-rules": [{}, async (page) => { await openAll(page); await page.getByRole("heading", { name: "Left out in all folders" }).evaluate((e) => e.scrollIntoView()); }],
+  "3-rules": [{}, async (page) => { await openAll(page); await page.getByRole("heading", { name: "Excluded everywhere" }).evaluate((e) => e.scrollIntoView()); }],
   "4-end": [windows, async (page) => { await page.locator("#cloud").scrollIntoViewIfNeeded(); }],
   "5-busy": [{ overview: states.working }, async (page) => { await button(page, "Remove *.tmp").click(); await button(page, "Save").click(); await page.getByRole("dialog").waitFor(); }],
   "6-refused": [{ saveFolders: fail("changed", "The settings were changed somewhere else after this page was opened. Nothing was saved.", "Open the page again to see them as they are now, and make your change once more.") },

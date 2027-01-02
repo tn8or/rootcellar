@@ -181,7 +181,7 @@ var bare = regexp.MustCompile(`(^|["“\s])rootcellar [a-z]`)
 func noBare(t *testing.T, o Overview) {
 	t.Helper()
 	texts := []string{o.Headline}
-	fixes := map[string]string{"Press Start again": "restart", "press Start again": "restart", "Press Update…": "update", "Press Give access": "access"}
+	fixes := map[string]string{"Press Restart": "restart", "press Restart": "restart", "Press Update…": "update", "Press Give access": "access"}
 	for _, p := range o.Problems {
 		texts = append(texts, p.Title, p.Do, p.Details)
 		for text, fix := range fixes {
@@ -197,7 +197,7 @@ func noBare(t *testing.T, o Overview) {
 		if bare.MatchString(text) {
 			t.Errorf("it says %q", text)
 		}
-		if strings.Contains(strings.ToLower(text), "exclude th") {
+		if strings.Contains(strings.ToLower(text), "exclude th") && !strings.Contains(text, changePage) {
 			t.Errorf("it names the file, and not the page: %q", text)
 		}
 	}
@@ -313,8 +313,8 @@ func TestTodoInTheWindow(t *testing.T) {
 		restic.Damaged:          {"", fmt.Sprintf(command, "check")},
 		restic.HostKeyChanged:   {"", fmt.Sprintf(command, "trust-server")},
 		restic.WrongPassword:    {"", fmt.Sprintf(command, "setup --join")},
-		restic.SourceUnreadable: {"restart", "turn it on for Rootcellar. Then press Start again."},
-		restic.PhotosRefused:    {"restart", "To ask now, press Back up now. Then press Start again."},
+		restic.SourceUnreadable: {"restart", "turn it on for Rootcellar. Then press Restart."},
+		restic.PhotosRefused:    {"restart", "To ask now, press Back up now. Then press Restart."},
 		restic.SourceMissing:    {"", "press " + changePage},
 		restic.SourceExcluded:   {"", "Press " + changePage},
 	} {
@@ -341,7 +341,7 @@ func TestCloudFilesInTheWindow(t *testing.T) {
 		for _, p := range o.Problems {
 			do += p.Do
 		}
-		if told := strings.Contains(do, `Turn off "Back them up too" on the page `+changePage+" to leave them out, or let"); told != on || strings.Contains(do, "cloud_files") {
+		if told := strings.Contains(do, `Turn off "Back them up too" on the page `+changePage+" to exclude them, or let"); told != on || strings.Contains(do, "cloud_files") {
 			t.Errorf("on %v: %q", on, do)
 		}
 		if !slices.ContainsFunc(o.LeftOut, func(text string) bool { return strings.Contains(text, "1500 files that could not be read") }) || o.Folders[0].Unread != 1500 {

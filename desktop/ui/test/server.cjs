@@ -48,7 +48,7 @@ const setup = JSON.parse(fs.readFileSync(path.join(__dirname, "setup.json"), "ut
 const folders = JSON.parse(fs.readFileSync(path.join(__dirname, "folders.json"), "utf8"));
 const restore = JSON.parse(fs.readFileSync(path.join(__dirname, "restore.json"), "utf8"));
 const history = JSON.parse(fs.readFileSync(path.join(__dirname, "history.json"), "utf8"));
-const about = { version: "0.1.42", system: "darwin", accent: "rgb(0,122,255)", setup: false };
+const about = { version: "0.1.42", system: "darwin", setup: false };
 
 // within is how Go answers for the folders in the files here.
 const within = ({ draft }) => draft.folders.map(({ path }) => {

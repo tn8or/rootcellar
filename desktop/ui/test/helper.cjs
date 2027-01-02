@@ -72,8 +72,7 @@ const tooPale = (page) => page.evaluate(() => {
     for (let at = e; at; at = at.parentElement) behind.unshift(getComputedStyle(at).backgroundColor);
     const [a, b] = [over(behind), over([...behind, getComputedStyle(e).color])].sort((x, y) => y - x);
     const contrast = (a + 0.05) / (b + 0.05);
-    // The accent colour is that of the system, with its own white.
-    if (contrast < (e.matches(".symbol, button.main") ? 3 : 4.5)) found.push(`${e.tagName}.${e.className}#${e.id}: ${contrast.toFixed(2)}`);
+    if (contrast < (e.matches(".symbol") ? 3 : 4.5)) found.push(`${e.tagName}.${e.className}#${e.id}: ${contrast.toFixed(2)}`);
   }
   return found;
 });

@@ -273,27 +273,23 @@ func (s *shell) hide() {
 }
 
 // paint gives the window the colour of its page, which is seen before the page is there and
-// while the window is made larger. style.css has the same colours.
+// while the window is made larger. style.css has the same as --window.
 func (s *shell) paint() {
-	light, dark := application.NewRGB(0xf3, 0xf3, 0xf3), application.NewRGB(0x20, 0x20, 0x20)
-	if runtime.GOOS == "darwin" {
-		light, dark = application.NewRGB(0xec, 0xec, 0xec), application.NewRGB(0x28, 0x28, 0x28)
-	}
+	colour := application.NewRGB(0xfb, 0xf2, 0xde)
 	if s.app.Env.IsDarkMode() {
-		light = dark
+		colour = application.NewRGB(0x21, 0x0c, 0x1a)
 	}
-	s.window.SetBackgroundColour(light)
+	s.window.SetBackgroundColour(colour)
 }
 
 type about struct {
 	Version string `json:"version"`
 	System  string `json:"system"`
-	Accent  string `json:"accent"` // as rgb(0,122,255)
-	Setup   bool   `json:"setup"`  // the last pages of the setup were not seen yet
+	Setup   bool   `json:"setup"` // the last pages of the setup were not seen yet
 }
 
 func (s *shell) about(context.Context, struct{}) (about, error) {
-	return about{Version: version(), System: runtime.GOOS, Accent: s.app.Env.GetAccentColor(), Setup: s.flow.Unfinished()}, nil
+	return about{Version: version(), System: runtime.GOOS, Setup: s.flow.Unfinished()}, nil
 }
 
 type ready struct {

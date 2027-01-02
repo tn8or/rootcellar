@@ -26,7 +26,7 @@ const paragraph = (text, className = "") => make("p", className, text);
 
 // Setup shows the pages in place of the state. leave is called when the person has left them, with what the state should tell, if anything,
 // system tells the system, announce tells a screen reader, and getBack shows the pages for
-// getting files back and calls what it is given when the person has left those.
+// restoring files and calls what it is given when the person has left those.
 export class Setup {
   #leave;
   #system;

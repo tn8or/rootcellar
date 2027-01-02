@@ -1,21 +1,26 @@
 /* SPDX-License-Identifier: MPL-2.0 */
 
-/* The colours of the window itself are also in window.go, for before the page is there. */
+/* The colours are those of the icon and the front page: paper, soil and beet leaves. They are
+   the same on all systems, and nothing below this block has colours of its own. --window is also in
+   window.go, for before the page is there. */
 :root {
   color-scheme: light dark;
-  --accent: #0a84ff;
+  --accent: #6d1b42;
   --on-accent: #fff;
-  --window: #f5f5f5;
-  --surface: #fff;
-  --line: rgb(0 0 0 / 12%);
-  --edge: rgb(0 0 0 / 46%);
-  --text: rgb(0 0 0 / 88%);
-  --quiet: rgb(0 0 0 / 64%);
-  --ok: #1a7434;
-  --working: #0a5cad;
-  --attention: #8a4b00;
+  --window: #fbf2de;
+  --surface: #fffdf7;
+  --line: rgb(56 9 42 / 14%);
+  --edge: rgb(56 9 42 / 50%);
+  --text: #38092a;
+  --quiet: #6e4a61;
+  --ok: #3f6b1c;
+  --working: #1d5f86;
+  --attention: #9a4700;
   --stopped: #b3261e;
-  --unknown: #5a5a5a;
+  --unknown: #6e4a61;
+  --soil: #6d1b42;
+  --on-soil: #fdeedd;
+  --ground: url("/ground-light.svg");
   --font: system-ui, sans-serif;
   --mono: ui-monospace, monospace;
   --size: 14px;
@@ -23,12 +28,10 @@
 }
 
 :root[data-system="darwin"] {
-  --window: #ececec;
   --size: 13px;
 }
 
 :root[data-system="windows"] {
-  --window: #f3f3f3;
   --font: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   --mono: "Cascadia Mono", Consolas, monospace;
   --radius: 4px;
@@ -37,26 +40,21 @@
 /* Not light-dark(), which the oldest WebKit on macOS 13 does not know. */
 @media (prefers-color-scheme: dark) {
   :root {
-    --window: #1f1f1f;
-    --surface: #2b2b2b;
-    --line: rgb(255 255 255 / 12%);
-    --edge: rgb(255 255 255 / 40%);
-    --text: rgb(255 255 255 / 90%);
-    --quiet: rgb(255 255 255 / 66%);
-    --ok: #6fd08c;
-    --working: #7cbcff;
-    --attention: #f5bd4f;
+    --accent: #fbc46b;
+    --on-accent: #2c0a1e;
+    --window: #210c1a;
+    --surface: #32162a;
+    --line: rgb(255 235 240 / 13%);
+    --edge: rgb(255 235 240 / 42%);
+    --text: #f9eaee;
+    --quiet: #cdb0bf;
+    --ok: #a9d06c;
+    --working: #8fc7d8;
+    --attention: #ffad66;
     --stopped: #ff9d94;
-    --unknown: #b8b8b8;
-  }
-
-  :root[data-system="darwin"] {
-    --window: #282828;
-    --surface: #363636;
-  }
-
-  :root[data-system="windows"] {
-    --window: #202020;
+    --unknown: #cdb0bf;
+    --soil: #4a1230;
+    --ground: url("/ground-dark.svg");
   }
 }
 
@@ -639,7 +637,7 @@ input[type="checkbox"] {
   accent-color: var(--accent);
 }
 
-/* The pages for getting files back. */
+/* The pages for restoring files. */
 #past-title {
   overflow-wrap: anywhere;
 }
@@ -1222,10 +1220,28 @@ progress {
   margin-top: 0.4rem;
 }
 
+/* The soil of the field that stands on it. */
 footer {
-  padding: 0.6rem 16px 14px;
+  --accent: var(--on-soil);
+  --quiet: var(--on-soil);
+  --text: var(--on-soil);
+  position: relative;
+  margin-top: 96px;
+  padding: 0 16px 14px;
+  background: var(--soil);
   font-size: 0.86em;
   text-align: center;
+}
+
+footer::before {
+  position: absolute;
+  right: 0;
+  bottom: 100%;
+  left: 0;
+  height: 96px;
+  background: var(--ground) repeat-x center bottom;
+  content: "";
+  pointer-events: none;
 }
 
 footer button {
@@ -1260,6 +1276,14 @@ footer button:active {
 @media (forced-colors: active) {
   :focus-visible {
     outline-color: Highlight;
+  }
+
+  footer {
+    margin-top: 0;
+  }
+
+  footer::before {
+    display: none;
   }
 }
 

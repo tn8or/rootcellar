@@ -202,7 +202,7 @@ func (p *Pages) choosePlace(_ context.Context, args struct {
 }
 
 func busy() error {
-	return &bridge.Error{Code: "busy", Text: "Rootcellar is already getting files back.", Do: "Wait until it is done, and try again."}
+	return &bridge.Error{Code: "busy", Text: "Rootcellar is already restoring files.", Do: "Wait until it is done, and try again."}
 }
 
 // restore begins to restore to the place that was chosen, and does not wait for it: the page
@@ -245,7 +245,7 @@ func (p *Pages) restore(_ context.Context, args struct{ Snapshot, Path string })
 // news is for a person who does not look at the window.
 func news(err error) string {
 	if err == nil {
-		return "Your files are back. Open Rootcellar to see where."
+		return "Your files are restored. Open Rootcellar to see where."
 	}
 	return cli.Explain(err).Text + " Open Rootcellar to see more."
 }

@@ -32,7 +32,7 @@ const button = (page, name) => page.getByRole("button", { name, exact: true });
 // fresh is a state without any backup yet, as at a first start.
 const fresh = (state) => ({ ...state, folders: state.folders.map((folder) => ({ ...folder, lastBackup: "never" })) });
 const title = (page, name) => page.getByRole("heading", { level: 1, name, exact: true }).waitFor();
-const windows = { ...about, system: "windows", accent: "rgb(0,95,184)" };
+const windows = { ...about, system: "windows" };
 
 // The way through the pages, each by its name.
 const steps = {
@@ -217,8 +217,8 @@ test("another computer has backups", async (t) => {
   await until(page, "use");
   await title(page, "Does this computer replace another one?");
   assert.ok((await page.innerText("#setup")).includes("1 January 2027 at 12:04"));
-  await button(page, "Get files back first").click();
-  // The pages for getting files back take over, and give the way back. See restore.test.cjs.
+  await button(page, "Restore files first").click();
+  // The pages for restoring files take over, and give the way back. See restore.test.cjs.
   await page.locator("#past-title").getByText("Which backup?").waitFor();
   assert.ok(await page.locator("#setup").isHidden());
   await button(page, "Back").click();
@@ -234,10 +234,10 @@ test("another computer has backups", async (t) => {
 test("the Photos library is called by its name", async (t) => {
   const { page } = await open(t, good({ openSetup: { ...setup.preview, folders: [{ path: "photos", missing: false }] }, useSetup: { others: { ...setup.others.others, folder: "photos" } } }));
   await until(page, "preview");
-  assert.ok((await page.locator("#setup").textContent()).includes("The Photos library"));
+  assert.ok((await page.locator("#setup").textContent()).includes("Photos library"));
   await steps.use(page);
   await title(page, "Does this computer replace another one?");
-  assert.ok((await page.locator("#setup").textContent()).includes("The Photos library"));
+  assert.ok((await page.locator("#setup").textContent()).includes("Photos library"));
 });
 
 test("Windows is not allowed to install, and then is", async (t) => {

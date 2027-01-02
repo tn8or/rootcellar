@@ -169,8 +169,8 @@ func TestSaveFoldersRefuses(t *testing.T) {
 		"none left":          {nil, func(m *machine, other string) config.Change { return config.Change{Remove: []string{m.folder, other}} }, "refused", []string{"t least one folder is needed"}},
 		"a rule for all": {nil, func(m *machine, _ string) config.Change {
 			return config.Change{Exclude: config.Rules{Add: []string{"docs"}}}
-		}, "refused", []string{`"docs"`, "would leave out all of"}},
-		"a folder left out": {nil, func(m *machine, _ string) config.Change { return add(filepath.Join(root(m), "node_modules")) }, "refused", []string{`"node_modules"`, "would leave out all of"}},
+		}, "refused", []string{`"docs"`, "would exclude all of"}},
+		"a folder left out": {nil, func(m *machine, _ string) config.Change { return add(filepath.Join(root(m), "node_modules")) }, "refused", []string{`"node_modules"`, "would exclude all of"}},
 		"only you see it": {func(m *machine) {
 			m.program.unshared = func(path, _ string) (string, bool) { return `\\server\x`, strings.HasSuffix(path, "far") }
 		}, func(m *machine, _ string) config.Change { return add(filepath.Join(root(m), "far")) }, "refused", []string{"as only you see that drive", `\\server\x`}},
@@ -458,9 +458,9 @@ func TestRulesThroughLinks(t *testing.T) {
 		})
 	}
 	_, err = a.RuleForPath(t.Context(), linked, []string{"~/Documents"})
-	wantError(t, err, "bad-rule", "would leave out all of")
+	wantError(t, err, "bad-rule", "would exclude all of")
 	_, err = a.RuleForPath(t.Context(), disk, []string{"~/Documents"})
-	wantError(t, err, "bad-rule", "would leave out all of")
+	wantError(t, err, "bad-rule", "would exclude all of")
 }
 
 func TestRunningBackup(t *testing.T) {
@@ -506,7 +506,7 @@ func TestNewRule(t *testing.T) {
 			t.Errorf("%q: %+v, %v", rule, got, err)
 		}
 	}
-	for rule, text := range map[string]string{"  ": "Nothing was typed", "[a": "not a valid pattern", "!a": "must not start", "docs": "would leave out all of", filepath.Dir(home): "would leave out all of"} {
+	for rule, text := range map[string]string{"  ": "Nothing was typed", "[a": "not a valid pattern", "!a": "must not start", "docs": "would exclude all of", filepath.Dir(home): "would exclude all of"} {
 		_, err := a.NewRule(t.Context(), rule, folders)
 		wantError(t, err, "bad-rule", text)
 	}
@@ -521,5 +521,5 @@ func TestNewRule(t *testing.T) {
 	_, err := a.RuleForPath(t.Context(), filepath.Join(filepath.Dir(m.folder), "music"), folders[:1])
 	wantError(t, err, "outside", "music")
 	_, err = a.RuleForPath(t.Context(), m.folder, folders[:1])
-	wantError(t, err, "bad-rule", "would leave out all of")
+	wantError(t, err, "bad-rule", "would exclude all of")
 }
