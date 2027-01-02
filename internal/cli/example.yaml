@@ -12,6 +12,7 @@ folders:
 {{threads}}
 {{connections}}
 {{keep_awake}}
+{{on_battery}}
 {{history}}{{photos}}
 # Keep every backup for this long, and one a month for so many months after that.
 retention:

@@ -361,7 +361,7 @@ func hostName() string {
 }
 
 func (s *session) alerter() *alert.Alerter {
-	return &alert.Alerter{Photos: s.photosFolder(), MacJob: onMac && s.Hosted, ReadsOpenFiles: restic.CanSnapshot(), CloudFiles: s.cfg.CloudFiles, State: s.state, Cfg: s.cfg.Alert, Folders: s.cfg.Folders, Mail: s.mailer(), Now: time.Now, Host: hostName()}
+	return &alert.Alerter{Photos: s.photosFolder(), MacJob: onMac && s.Hosted, ReadsOpenFiles: restic.CanSnapshot(), CloudFiles: s.cfg.CloudFiles, OnlyOnMains: !s.cfg.OnBattery, State: s.state, Cfg: s.cfg.Alert, Folders: s.cfg.Folders, Mail: s.mailer(), Now: time.Now, Host: hostName()}
 }
 
 // engine returns an engine that also sends the mails.
@@ -383,6 +383,9 @@ func (s *session) engine(repo *restic.Repo) *engine.Engine {
 			}
 			s.sendMail(ctx, alerter)
 		},
+	}
+	if !s.cfg.OnBattery {
+		e.OnBattery = s.OnBattery
 	}
 	if s.Hosted { // a copy that a person has started has the access of the terminal
 		e.Access = func() (string, bool) { return access.Refused(s.cfg, s.home) }

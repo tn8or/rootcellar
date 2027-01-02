@@ -198,6 +198,15 @@ keep_awake: %v
 `, keep)
 }
 
+// OnBatterySetting returns the setting on_battery, as YAML with a comment, for a new
+// configuration.
+func OnBatterySetting(on bool) string {
+	return fmt.Sprintf(`# false makes backups wait until the computer is plugged in. One that runs when the
+# cable is pulled out stops, and goes on later. What you ask for yourself is always done.
+on_battery: %v
+`, on)
+}
+
 func groupsFor(system string) []ruleGroup {
 	if groups, ok := suggested[system]; ok {
 		return groups

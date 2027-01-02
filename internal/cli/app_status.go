@@ -66,6 +66,7 @@ type Folder struct {
 	Began      string    `json:"began"`      // when that began, and how long it took; "" if not known
 	Next       string    `json:"next"`       // when; "" if that is not known, a backup of it runs, or it waits for another one
 	WaitsFor   string    `json:"waitsFor"`   // the folder whose backup must end before the one of this, as Path, or ""
+	NoPower    bool      `json:"noPower"`    // it is due, and waits until the computer is plugged in
 	CutOff     bool      `json:"cutOff"`     // its last backup was stopped before it had ended, and goes on when it is its turn
 	Asked      bool      `json:"asked"`      // a person has asked for a backup, which has not been seen yet
 	Progress   *Progress `json:"progress"`   // of the backup that runs, or nil
@@ -444,6 +445,8 @@ func (l *look) backups(s *session, setup *loadedSetup, b background) {
 				text += fmt.Sprintf(", %d%%", p)
 			}
 			l.busy = append([]Note{{"backing-up", text}}, l.busy...)
+		} else if s.waitsForPower(b, f, runsNow, l.now) {
+			folder.NoPower, folder.CutOff = true, st.NoPower
 		} else if slices.Contains(waiting, f.Path) {
 			folder.WaitsFor, folder.CutOff = l.c.forApp(runsNow), unfinished(st)
 		} else if b.running {

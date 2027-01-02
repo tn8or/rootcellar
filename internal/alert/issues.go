@@ -89,7 +89,7 @@ func (a *Alerter) Issues() []Issue {
 				code = name + "-overdue"
 			}
 			issues = append(issues, Issue{code, folderOf(j.key), a.overdueTitle([]string{j.key}), since,
-				"Leave this computer on, awake and online, with Rootcellar running, until it is done.", "", folderOf(j.key) != "", j.key, false})
+				a.plugIn() + "Leave this computer on, awake and online, with Rootcellar running, until it is done.", "", folderOf(j.key) != "", j.key, false})
 		}
 	}
 	return issues

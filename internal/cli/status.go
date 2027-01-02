@@ -114,7 +114,9 @@ func (c *call) status() error {
 		if c.isPhotos(f.Path) {
 			working = c.sayPhotos(runs, now)
 		}
-		if slices.Contains(waiting, f.Path) {
+		if s.waitsForPower(b, f, runsNow, now) {
+			c.say("  Waiting until this computer is plugged in, as on_battery is false in the configuration.\n  To back up now, run: %s", c.command("backup"))
+		} else if slices.Contains(waiting, f.Path) {
 			c.say("  Waiting for its turn. Running now: %s", c.folderName(runsNow))
 			if unfinished(st) {
 				c.say("  It was stopped before it had ended, and then goes on with what is left")
@@ -329,7 +331,7 @@ func (s *session) turns(b background, now time.Time) (runs string, waiting []str
 	}
 	var began time.Time
 	for _, f := range s.cfg.Folders {
-		if st := s.state.Folders[f.Path]; unfinished(st) && st.LastAttempt.After(began) && !st.LastAttempt.Before(b.holder.Since) {
+		if st := s.state.Folders[f.Path]; unfinished(st) && !st.NoPower && st.LastAttempt.After(began) && !st.LastAttempt.Before(b.holder.Since) {
 			runs, began = f.Path, st.LastAttempt
 		}
 	}
@@ -342,6 +344,14 @@ func (s *session) turns(b background, now time.Time) (runs string, waiting []str
 		}
 	}
 	return runs, waiting
+}
+
+// waitsForPower tells whether the backup of a folder is due, but waits until the computer is
+// plugged in. runsNow is the folder whose backup runs.
+func (s *session) waitsForPower(b background, f config.Folder, runsNow string, now time.Time) bool {
+	st := s.state.Folders[f.Path]
+	return b.running && s.state.Unplugged && !s.cfg.OnBattery && f.Path != runsNow && !st.ByPerson &&
+		(st.Asked || !engine.NextBackup(f, st, now).After(now))
 }
 
 // issues returns what is wrong now.

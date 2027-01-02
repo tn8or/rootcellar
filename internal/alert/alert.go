@@ -74,6 +74,8 @@ type Alerter struct {
 	ReadsOpenFiles bool
 	// CloudFiles means that files that are only in the cloud are to be backed up too.
 	CloudFiles bool
+	// OnlyOnMains means that no backup is made by itself while the computer runs on its battery.
+	OnlyOnMains bool
 
 	failures    int       // to send, in a row
 	lastFailure time.Time // when that Flush began

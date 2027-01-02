@@ -16,6 +16,7 @@
       { "rule": "~/Downloads", "about": "" }
     ],
     "cloud": "off",
+    "onBattery": true,
     "photos": "off",
     "photosSaved": "",
     "photosPortion": 10,
@@ -34,6 +35,7 @@
     ],
     "rules": [{ "rule": "a_very_long_name_without_a_single_space_in_it_that_cannot_be_broken_anywhere_by_itself_and_is_still_not_at_its_end*", "about": "" }],
     "cloud": "",
+    "onBattery": true,
     "photos": "",
     "photosSaved": "",
     "photosPortion": 10,

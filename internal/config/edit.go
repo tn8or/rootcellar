@@ -25,6 +25,7 @@ type Change struct {
 	Exclude    Rules             `json:"exclude"`    // for all folders
 	ExcludeIn  map[string]Rules  `json:"excludeIn"`  // by folder
 	CloudFiles *bool             `json:"cloudFiles"` // nil to leave it
+	OnBattery  *bool             `json:"onBattery"`  // nil to leave it
 	Photos     *PhotosChange     `json:"photos"`     // nil to leave it
 	Mail       *MailChange       `json:"mail"`       // nil to leave it
 	// Target is nil to leave it. The page for folders cannot change it.
@@ -143,6 +144,11 @@ func Edit(text []byte, change Change) ([]byte, error) {
 	}
 	if c := change.CloudFiles; c != nil && *c != e.means.CloudFiles {
 		if err := e.setCloudFiles(*c); err != nil {
+			return nil, err
+		}
+	}
+	if on := change.OnBattery; on != nil && *on != e.means.rest.onBattery() {
+		if err := e.setSwitch("on_battery", *on, OnBatterySetting(*on), func(m *meaning) { m.rest.OnBattery = on }); err != nil {
 			return nil, err
 		}
 	}
@@ -440,11 +446,15 @@ func (e *editor) addEntry(to *yaml.Node, after entry, text string, means func(*m
 }
 
 func (e *editor) setCloudFiles(on bool) error {
-	means := func(m *meaning) { m.CloudFiles = on }
-	if old, ok := find(e.root, "cloud_files", e.limit); ok {
+	return e.setSwitch("cloud_files", on, CloudFilesSetting(on), func(m *meaning) { m.CloudFiles = on })
+}
+
+// setSwitch turns a setting of its own on or off. long is how it is added, with its comment.
+func (e *editor) setSwitch(name string, on bool, long string, means func(*meaning)) error {
+	if old, ok := find(e.root, name, e.limit); ok {
 		return e.setScalar(old, fmt.Sprint(on), means)
 	}
-	return e.addSetting(fmt.Sprintf("cloud_files: %v", on), CloudFilesSetting(on), means)
+	return e.addSetting(fmt.Sprintf("%s: %v", name, on), long, means)
 }
 
 func (e *editor) setTarget(target string) error {

@@ -99,6 +99,16 @@ test("the progress of a backup", async (t) => {
   for (const part of ["goes on with what is left", "Waiting for its turn. Running now: Documents"]) assert.ok(next.includes(part), next);
 });
 
+test("a backup that waits for power", async (t) => {
+  const [first, ...others] = states.ok.folders;
+  const folder = { ...first, next: "", noPower: true, cutOff: true };
+  const { page } = await open(t, { overview: { ...states.ok, folders: [folder, ...others] } });
+  const text = (await page.locator("#folders li").nth(0).innerText()).replace(/\s+/g, " ");
+  for (const part of ["Waiting until this computer is plugged in", "goes on with what is left"]) assert.ok(text.includes(part), text);
+  assert.ok(await page.getByRole("button", { name: "Back up Documents now" }).isVisible());
+  if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/no-power.png` });
+});
+
 test("two folders, a backup that runs and what was saved can be seen without scrolling", async (t) => {
   const { page } = await open(t, { overview: states.working }, { viewport: windowSize });
   // As much as the longest notice on this page takes.

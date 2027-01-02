@@ -44,6 +44,9 @@ type Config struct {
 	// KeepAwake is whether the computer is kept from going to sleep by itself while a
 	// backup runs on mains power.
 	KeepAwake bool `json:",omitempty"`
+	// OnBattery is whether backups are also made by themselves while the computer runs on its
+	// battery.
+	OnBattery bool `json:",omitempty"`
 	// History is how many backups of each folder are remembered; 0 for none.
 	History int `json:",omitempty"`
 	// Photos is set if the Photos library of this Mac is backed up.
@@ -170,6 +173,7 @@ type file struct {
 	Threads     *int     `yaml:"threads,omitempty"`
 	Connections *int     `yaml:"connections,omitempty"`
 	KeepAwake   *bool    `yaml:"keep_awake,omitempty"`
+	OnBattery   *bool    `yaml:"on_battery,omitempty"`
 	History     *int     `yaml:"history,omitempty"`
 	Photos      *photos  `yaml:"photos,omitempty"`
 	Retention   struct {
@@ -229,6 +233,7 @@ func Parse(b []byte, home string) (*Config, error) {
 		Exclude:    expandAll(f.Exclude, home),
 		CloudFiles: f.CloudFiles,
 		KeepAwake:  f.KeepAwake == nil || *f.KeepAwake,
+		OnBattery:  f.onBattery(),
 		Alert: Alert{
 			MailTo:   f.Alert.MailTo,
 			MailFrom: f.Alert.MailFrom,
@@ -340,6 +345,9 @@ func Parse(b []byte, home string) (*Config, error) {
 	return c, nil
 }
 
+// onBattery is true if it is not written.
+func (f *file) onBattery() bool { return f.OnBattery == nil || *f.OnBattery }
+
 func decode(b []byte) (file, error) {
 	var f file
 	dec := yaml.NewDecoder(bytes.NewReader(b))
@@ -399,8 +407,8 @@ func (c *Config) Fingerprint() string {
 	case 0:
 		same.History = -1
 	}
-	// The same goes for this one, which is only in the fingerprint when it is off.
-	same.KeepAwake = !c.KeepAwake
+	// The same goes for these, which are only in the fingerprint when they are off.
+	same.KeepAwake, same.OnBattery = !c.KeepAwake, !c.OnBattery
 	b, err := json.Marshal(same)
 	if err != nil {
 		panic(err) // it has only text and numbers

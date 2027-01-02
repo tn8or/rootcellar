@@ -346,7 +346,7 @@ export class NewSetup {
         add: there().filter((folder) => folder.isNew).map(({ path, every }) => ({ path, every, exclude: [] })),
         remove: this.#folders.filter((folder) => folder.removed && !folder.isNew).map((folder) => folder.path),
         every: Object.fromEntries(there().filter((folder) => !folder.isNew && was.get(folder.path) !== folder.every).map((folder) => [folder.path, folder.every])),
-        exclude: { add: [], remove: [] }, excludeIn: {}, cloudFiles: null, photos: null, mail: null,
+        exclude: { add: [], remove: [] }, excludeIn: {}, cloudFiles: null, onBattery: null, photos: null, mail: null,
       };
       if (!await work(words.saving, "saveFolders", { change, version: this.#was.version, use: true })) return;
       this.#askMail();
@@ -367,7 +367,7 @@ export class NewSetup {
       const mail = new MailPart({ was, test: (args) => work(texts.mail.testing, "testMail", args), say, announce: this.#stage.announce });
       const next = async () => {
         if (!mail.check()) return;
-        const change = { add: [], remove: [], every: {}, exclude: { add: [], remove: [] }, excludeIn: {}, cloudFiles: null, photos: null, mail: mail.change() };
+        const change = { add: [], remove: [], every: {}, exclude: { add: [], remove: [] }, excludeIn: {}, cloudFiles: null, onBattery: null, photos: null, mail: mail.change() };
         if (change.mail && !await work(words.saving, "saveFolders", { change, version, use: true })) return;
         mail.forget();
         if (this.#joins) this.#join();

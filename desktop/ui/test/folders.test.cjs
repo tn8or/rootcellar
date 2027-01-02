@@ -18,7 +18,7 @@ const has = async (page, text) => page.getByText(text).first().waitFor();
 const focused = (page) => page.evaluate(() => document.activeElement.ariaLabel || document.activeElement.textContent);
 const heard = (page) => page.evaluate(() => document.querySelector("#announce").textContent);
 const row = (page, n) => page.locator("#edit-folders > li").nth(n);
-const nothing = { add: [], remove: [], every: {}, exclude: { add: [], remove: [] }, excludeIn: {}, cloudFiles: null, photos: null, mail: null };
+const nothing = { add: [], remove: [], every: {}, exclude: { add: [], remove: [] }, excludeIn: {}, cloudFiles: null, onBattery: null, photos: null, mail: null };
 
 async function start(t, answers, options) {
   const opened = await open(t, good(answers), options);
@@ -144,6 +144,17 @@ test("the switch for files in the cloud says what it would surprise a person wit
     const text = await page.textContent("#cloud-text");
     assert.ok(text.includes(part) && !text.includes("{"), text);
   }
+});
+
+test("backups on battery can be turned off", async (t) => {
+  const { page, saved } = await start(t);
+  const box = page.getByRole("switch", { name: "Back up on battery" });
+  assert.ok(await box.isChecked());
+  assert.match(await page.textContent("#battery-text"), /wait until this computer is plugged in/);
+  await box.uncheck();
+  await button(page, "Save").click();
+  await has(page, "Your changes are saved");
+  assert.deepEqual(saved().change, { ...nothing, onBattery: false });
 });
 
 test("a change that is taken back is none", async (t) => {
@@ -461,6 +472,7 @@ const pages = {
   "2-changed": [{}, async (page) => { await button(page, "Add a folder…").click(); await button(page, "Remove Pictures").click(); await button(page, "Keep backing up Pictures").scrollIntoViewIfNeeded(); }],
   "3-rules": [{}, async (page) => { await openAll(page); await page.getByRole("heading", { name: "Excluded everywhere" }).evaluate((e) => e.scrollIntoView()); }],
   "4-end": [windows, async (page) => { await page.locator("#cloud").scrollIntoViewIfNeeded(); }],
+  "11-battery": [{}, async (page) => { await page.getByRole("switch", { name: "Back up on battery" }).uncheck(); await page.locator("#battery-text").scrollIntoViewIfNeeded(); }],
   "5-busy": [{ overview: states.working }, async (page) => { await button(page, "Remove *.tmp").click(); await button(page, "Save").click(); await page.getByRole("dialog").waitFor(); }],
   "6-refused": [{ saveFolders: fail("changed", "The settings were changed somewhere else after this page was opened. Nothing was saved.", "Open the page again to see them as they are now, and make your change once more.") },
     async (page) => { await button(page, "Remove *.tmp").click(); await button(page, "Save").click(); await page.locator("#edit-answer").waitFor(); }],

@@ -33,6 +33,7 @@ export const texts = {
   next: "Next: {time}",
   waiting: "A backup has been asked for",
   waits: "Waiting for its turn. Running now: {name}",
+  noPower: "Waiting until this computer is plugged in",
   cutOff: "Its newest backup was stopped before it had ended, and goes on with what is left",
   unread: { one: "1 file could not be read", more: "{count} files could not be read" },
   progress: "Backup of {name}",
@@ -428,6 +429,10 @@ export const texts = {
       darwin: "If it is on, all of them are fetched to this computer and backed up. That can take long. They stay on the disk, and there must be room for all of them, as Rootcellar does not free the space again yet.",
       windows: "If it is on, Rootcellar tries to back them up, but it cannot fetch them while it runs in the background, and lists them as files that could not be read. Let OneDrive or Dropbox always keep them on this computer instead.",
     },
+
+    battery: "Battery",
+    batterySwitch: "Back up on battery",
+    batteryText: "If this is off, backups wait until this computer is plugged in. \"Back up now\" always works.",
 
     advanced: "Advanced",
     advancedText: "Backups that are no longer configured stay until you delete them. You need the recovery code for that.",

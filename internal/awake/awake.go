@@ -30,6 +30,10 @@ type Keeper struct {
 // New returns a Keeper for this system.
 func New() *Keeper { return &Keeper{now: time.Now, onMains: onMains, hold: hold} }
 
+// OnBattery tells whether the computer runs on its battery now. It does not if the system does
+// not say, or if there is no battery.
+func OnBattery() bool { return !onMains() }
+
 // Set says whether the computer should stay awake from now on. It must be called every
 // minute while it should, as that is when it notices that the power cable was pulled out
 // or put in.

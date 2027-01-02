@@ -91,7 +91,10 @@ function updateFolder(row, folder) {
   showPath(part(row, "where"), folder.path, name);
   say(part(row, "photos"), folder.photos.join("\n"));
   const times = [fill(texts.last, { time: folder.lastBackup })];
-  if (folder.waitsFor) {
+  if (folder.noPower) {
+    times.push(texts.noPower);
+    if (folder.cutOff) times.push(texts.cutOff);
+  } else if (folder.waitsFor) {
     times.push(fill(texts.waits, { name: baseName(folder.waitsFor, system) }));
     if (folder.cutOff) times.push(texts.cutOff);
   } else if (folder.asked) times.push(texts.waiting);
