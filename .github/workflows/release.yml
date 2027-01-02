@@ -5,7 +5,7 @@ name: Release
 # nothing is released, and the failed jobs can be run again.
 on:
   push:
-    branches: [main]
+    branches: [ROOT-87-trial]
     paths: [VERSION]
 
 permissions:
@@ -37,17 +37,8 @@ jobs:
     with:
       release: true
 
-  mac:
-    needs: check
-    permissions:
-      contents: write
-    uses: ./.github/workflows/mac-app.yml
-    with:
-      release: true
-    secrets: inherit
-
   publish:
-    needs: [ci, mac]
+    needs: [ci]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -58,11 +49,6 @@ jobs:
           pattern: "{rootcellar-*,THIRD-PARTY-NOTICES.txt}"
           path: dist
           merge-multiple: true
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: Rootcellar-mac.zip
-          path: dist
-          skip-decompress: true
       # A draft until all files are there, so that nobody finds half a release.
       - name: Make the release
         env:
@@ -72,8 +58,8 @@ jobs:
           version=$(< VERSION)
           cp "docs/releases/$version.md" notes.md
           cd dist
-          files=(Rootcellar-mac.zip rootcellar-windows-amd64.exe rootcellar-darwin-arm64 rootcellar-darwin-amd64
+          files=(rootcellar-windows-amd64.exe rootcellar-darwin-arm64 rootcellar-darwin-amd64
             rootcellar-linux-amd64 rootcellar-linux-arm64 rootcellar-linux-amd64.deb rootcellar-linux-arm64.deb THIRD-PARTY-NOTICES.txt)
           sha256sum "${files[@]}" | tee SHA256SUMS
-          gh release create "v$version" "${files[@]}" SHA256SUMS --draft --target "$GITHUB_SHA" --title "Rootcellar $version" --notes-file ../notes.md
-          gh release edit "v$version" --draft=false --latest
+
+          ls -l; chmod +x rootcellar-linux-amd64; ./rootcellar-linux-amd64 version
