@@ -556,7 +556,7 @@ func TestCheckLaunchAgent(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(m.app, programInApp), nil, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	const link = "https://github.com/tn8or/rootcellar/releases/download/dev/Rootcellar-mac.zip"
+	const link = "https://github.com/tn8or/rootcellar/releases/latest/download/Rootcellar-mac.zip"
 	if err := m.Check(); err == nil || !strings.Contains(err.Error(), link) {
 		t.Errorf("outside the app: %v", err)
 	}

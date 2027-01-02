@@ -6,12 +6,13 @@ Rootcellar takes encrypted backups of the folders you choose to a Hetzner Storag
 
 ![The window of Rootcellar, with three folders that are all backed up](docs/window.png)
 
-**Status:** early, and not yet for real data. It works from the command line and in the background on Windows, macOS and Linux. On Windows and macOS, a window shows how your backups are, changes what is backed up, and restores files. It also makes the first setup, or takes it from a file that somebody has prepared for you.
+**Status:** early. Keep another backup too, until you have seen it restore your own files. It works from the command line and in the background on Windows, macOS and Linux. On Windows and macOS, a window shows how your backups are, changes what is backed up, and restores files. It also makes the first setup, or takes it from a file that somebody has prepared for you.
 
 - [Design for version 1](docs/design.md)
 - [The desktop app](docs/desktop.md)
 - [Plan for stage 1: the backup engine](docs/superpowers/plans/2026-12-27-backup-engine.md)
 - [How restic behaves: test results](docs/restic-behaviour.md)
+- [Releases and version numbers](docs/releasing.md)
 - [The website, rootcellar.dk](site/README.md)
 
 ## Malware: the storage must keep a history
@@ -27,20 +28,20 @@ So if you want protection against that, choose storage that keeps a history of i
 
 ## Try it
 
-Download the newest development version. Use folders that you can do without.
+Download [the newest release](https://github.com/tn8or/rootcellar/releases/latest).
 
 - Windows: see [Windows](#windows) below.
 - Linux: see [Linux](#linux) below.
 - Mac, in Terminal. For a Mac with an Intel processor, write `amd64` instead of `arm64`:
 
   ```sh
-  curl -fL -o rootcellar https://github.com/tn8or/rootcellar/releases/download/dev/rootcellar-darwin-arm64
+  curl -fL -o rootcellar https://github.com/tn8or/rootcellar/releases/latest/download/rootcellar-darwin-arm64
   chmod +x rootcellar
   ```
 
   If you download it with a browser instead, macOS blocks it until you run `xattr -d com.apple.quarantine` on the file.
 
-Every pull request also has program files, under "Artifacts" on the page of its CI run. To build it yourself, you need [Go](https://go.dev) 1.27: `go build ./cmd/rootcellar`.
+The newest version from `main` is on [the release `dev`](https://github.com/tn8or/rootcellar/releases/tag/dev), for testing. Every pull request also has program files, under "Artifacts" on the page of its CI run. To build it yourself, you need [Go](https://go.dev) 1.27: `go build ./cmd/rootcellar`.
 
 
 ```sh
@@ -56,12 +57,18 @@ Every pull request also has program files, under "Artifacts" on the page of its 
 
 ### The Mac app
 
-For macOS 13 or newer, there is also a signed app, for both kinds of Mac: [Rootcellar-mac.zip](https://github.com/tn8or/rootcellar/releases/download/dev/Rootcellar-mac.zip). Unpack it and open it. Its icon is in the menu bar.
+For macOS 13 or newer, there is also a signed app, for both kinds of Mac. With [Homebrew](https://brew.sh), this installs it, and makes the command `rootcellar` known in Terminal:
+
+```sh
+brew install --cask tn8or/tap/rootcellar
+```
+
+If you have the app already, add `--force`, and Homebrew takes it over. Or download [Rootcellar-mac.zip](https://github.com/tn8or/rootcellar/releases/latest/download/Rootcellar-mac.zip), unpack it and open it. Its icon is in the menu bar.
 
 - **With a setup file** that somebody has [prepared for you](#prepare-a-computer-for-someone-else): choose "Use a setup file". The app asks for the password of the file, installs itself and starts the backups.
 - **Without one:** choose "Set up this computer". The app asks where the backups go, lets this computer log in there, and gives you a [recovery code](#the-first-setup-in-the-app) to keep. Or use the program inside the app, in Terminal, as `./rootcellar` above, and then `install`.
 
-Closing the window or quitting the app does not stop the backups. To update, download the new app and open it. If the old one is still open, the new one offers to quit it. Then it says that an older version makes your backups, and "Update…" takes care of it. You can also quit the app from its icon in the menu bar, drag the new one to Applications in place of it, and open it there. The backups go on with the old version until you press "Update…", or "Start" if Rootcellar is stopped.
+Closing the window or quitting the app does not stop the backups. With Homebrew, `brew upgrade` updates the app, also in the background. Otherwise, download the new app and open it. If the old one is still open, the new one offers to quit it. Then it says that an older version makes your backups, and "Update…" takes care of it. You can also quit the app from its icon in the menu bar, drag the new one to Applications in place of it, and open it there. The backups go on with the old version until you press "Update…", or "Start" if Rootcellar is stopped.
 
 The rest of this section is for the command line. To see what it can do:
 
@@ -131,7 +138,7 @@ Rootcellar runs as a Windows service, so it makes backups from when the computer
 
 #### The window
 
-Download [rootcellar-windows-amd64.exe](https://github.com/tn8or/rootcellar/releases/download/dev/rootcellar-windows-amd64.exe) and open it. It is all of Rootcellar for Windows: the window when you double-click it, and the [command line](#the-command-line) in PowerShell. It is not signed yet, so if Windows warns about it, choose "More info" and "Run anyway".
+Download [rootcellar-windows-amd64.exe](https://github.com/tn8or/rootcellar/releases/latest/download/rootcellar-windows-amd64.exe) and open it. It is all of Rootcellar for Windows: the window when you double-click it, and the [command line](#the-command-line) in PowerShell. It is not signed yet, so if Windows warns about it, choose "More info" and "Run anyway".
 
 - **With a setup file** that somebody has [prepared for you](#prepare-a-computer-for-someone-else): choose "Use a setup file". The window asks for the password of the file, and Windows asks for an administrator once, to install the service.
 - **Without one:** choose "Set up this computer". The window asks where the backups go, lets this computer log in there, and gives you a [recovery code](#the-first-setup-in-the-app) to keep. Or use the command line below.
@@ -140,7 +147,7 @@ Closing the window or quitting the app does not stop the backups. Keep the file,
 
 To update, download the new one and open it. If the old one is still open, it offers to quit that first. Then it says that an older version makes your backups, and "Update…" takes care of it. If you have `rootcellar-app-windows-amd64.exe` from before, when the window was a file of its own, delete it.
 
-The licences of what others made are under "Licences" at the bottom of the window, and in [THIRD-PARTY-NOTICES.txt](https://github.com/tn8or/rootcellar/releases/download/dev/THIRD-PARTY-NOTICES.txt).
+The licences of what others made are under "Licences" at the bottom of the window, and in [THIRD-PARTY-NOTICES.txt](https://github.com/tn8or/rootcellar/releases/latest/download/THIRD-PARTY-NOTICES.txt).
 
 #### The first setup in the app
 
@@ -161,13 +168,13 @@ Make the setup as the person whose files it is about, in an ordinary PowerShell 
 
 ```powershell
 cd ~\Downloads
-curl.exe -fL -o rootcellar.exe https://github.com/tn8or/rootcellar/releases/download/dev/rootcellar-windows-amd64.exe
+curl.exe -fL -o rootcellar.exe https://github.com/tn8or/rootcellar/releases/latest/download/rootcellar-windows-amd64.exe
 .\rootcellar.exe setup      # the first time, writes an example configuration and says where
 notepad C:\ProgramData\Rootcellar\config.yaml
 .\rootcellar.exe setup      # when you have filled it in; downloads restic and makes your recovery code
 ```
 
-If you download [the program](https://github.com/tn8or/rootcellar/releases/download/dev/rootcellar-windows-amd64.exe) with a browser instead, rename it to `rootcellar.exe`.
+If you download [the program](https://github.com/tn8or/rootcellar/releases/latest/download/rootcellar-windows-amd64.exe) with a browser instead, rename it to `rootcellar.exe`.
 
 Then search for PowerShell in the Start menu, choose "Run as administrator", and go to the same folder. If somebody else is the administrator, write the whole path of the folder, such as `C:\Users\Anna\Downloads`:
 
@@ -202,14 +209,14 @@ To update, download the new program and run `install` with it as administrator. 
 Rootcellar works from the command line on Linux, and runs in the background with systemd. There is no window yet. On Debian, Ubuntu and the like, install the package. For a computer with an ARM processor, write `arm64` instead of `amd64`:
 
 ```sh
-curl -fLO https://github.com/tn8or/rootcellar/releases/download/dev/rootcellar-linux-amd64.deb
+curl -fLO https://github.com/tn8or/rootcellar/releases/latest/download/rootcellar-linux-amd64.deb
 sudo apt install ./rootcellar-linux-amd64.deb
 rootcellar setup      # the first time, writes an example configuration and says where
 rootcellar setup      # when you have filled it in; downloads restic and makes your recovery code
 rootcellar install    # runs in the background from now on
 ```
 
-On other systems, download [the program for amd64](https://github.com/tn8or/rootcellar/releases/download/dev/rootcellar-linux-amd64) or [for arm64](https://github.com/tn8or/rootcellar/releases/download/dev/rootcellar-linux-arm64), and make it executable with `chmod +x`. `install` then copies it to `~/.local/bin`, or to `/usr/local/bin` for root.
+On other systems, download [the program for amd64](https://github.com/tn8or/rootcellar/releases/latest/download/rootcellar-linux-amd64) or [for arm64](https://github.com/tn8or/rootcellar/releases/latest/download/rootcellar-linux-arm64), and make it executable with `chmod +x`. `install` then copies it to `~/.local/bin`, or to `/usr/local/bin` for root.
 
 **Whose files:** who runs the commands decides that.
 
