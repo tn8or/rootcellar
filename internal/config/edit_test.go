@@ -23,6 +23,9 @@ func TestEdit(t *testing.T) {
 	add := func(rules ...string) Change { return Change{Exclude: Rules{Add: rules}} }
 	remove := func(rules ...string) Change { return Change{Exclude: Rules{Remove: rules}} }
 	in := func(path string, r Rules) Change { return Change{ExcludeIn: map[string]Rules{path: r}} }
+	photosTo := func(on bool, portion, keepFree int) Change {
+		return Change{Photos: &PhotosChange{on, portion, keepFree}}
+	}
 	for name, tc := range map[string]struct {
 		before string
 		change Change
@@ -120,7 +123,21 @@ func TestEdit(t *testing.T) {
 		"cloud, the same":    {"folders: [{path: /a}]\n", Change{CloudFiles: on(false)}, "folders: [{path: /a}]\n"},
 		"cloud, not there":   {"folders: [{path: /a}]\n", Change{CloudFiles: on(true)}, "folders: [{path: /a}]\n\n" + CloudFilesSetting(true)},
 		"cloud, with a mark": {"\ufefffolders: [{path: /a}]\ncloud_files: false\n", Change{CloudFiles: on(true)}, "\ufefffolders: [{path: /a}]\ncloud_files: true\n"},
-		"a lone return":      {"# a\rfolders: [{path: /a}]\n", Change{CloudFiles: on(true)}, ""},
+
+		"photos, as suggested": {"folders: [{path: /a}]\n" + PhotosSetting("darwin"), photosTo(true, 10, 10), "folders: [{path: /a}]\n" + strings.Replace(PhotosSetting("darwin"), "enabled: false", "enabled: true", 1)},
+		"photos, not there":    {"folders: [{path: /a}]\n", photosTo(true, 10, 8), "folders: [{path: /a}]\n\n" + photosSetting(true, "10GB", "8GB")},
+		"photos, all in one":   {"{folders: [{path: /a}], TARGET}", photosTo(true, 1, 5), "{folders: [{path: /a}], TARGET, photos: {enabled: true, every: 24h, portion: 1GB, keep_free: 5GB}}"},
+		"photos, empty":        {"photos: # mine\nfolders: [{path: /a}]\n", photosTo(true, 10, 10), "photos: {enabled: true, every: 24h, portion: 10GB, keep_free: 10GB} # mine\nfolders: [{path: /a}]\n"},
+		"photos, sizes": {"photos:\n  enabled: yes # on\n  portion: \"5 gb\" # few\n  every: 48h\n\nfolders: [{path: /a}]\n", photosTo(true, 6, 12),
+			"photos:\n  enabled: yes # on\n  keep_free: 12GB\n  portion: \"6GB\" # few\n  every: 48h\n\nfolders: [{path: /a}]\n"},
+		"photos, the same":          {"photos: {enabled: true, portion: 5 gb}\nfolders: [{path: /a}]\n", photosTo(true, 5, 10), "photos: {enabled: true, portion: 5 gb}\nfolders: [{path: /a}]\n"},
+		"photos, in a row":          {"folders: [{path: /a}]\nphotos: {enabled: false}", photosTo(true, 10, 9), "folders: [{path: /a}]\nphotos: {enabled: true, keep_free: 9GB}"},
+		"photos, off":               {"photos:\n  enabled: true\n  portion: 5GB\nfolders: [{path: /a}]\n", photosTo(false, 1, 1), "photos:\n  enabled: false\n  portion: 5GB\nfolders: [{path: /a}]\n"},
+		"photos, off already":       {"folders: [{path: /a}]\n", photosTo(false, 10, 10), "folders: [{path: /a}]\n"},
+		"photos, with an anchor":    {"photos: {enabled: &x true}\ncloud_files: *x\nfolders: [{path: /a}]\n", photosTo(false, 10, 10), ""},
+		"photos, Windows line ends": {"folders: [{path: /a}]\r\n", photosTo(true, 10, 10), "folders: [{path: /a}]\r\n\r\n" + strings.ReplaceAll(photosSetting(true, "10GB", "10GB"), "\n", "\r\n")},
+
+		"a lone return": {"# a\rfolders: [{path: /a}]\n", Change{CloudFiles: on(true)}, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			with := func(s string) string {
@@ -271,6 +288,28 @@ func isPart(small, large []byte) bool {
 	return len(small) == 0
 }
 
+// checkPhotos compares the setting photos before and after a change with what was meant.
+func checkPhotos(t *testing.T, text, got []byte, before, after *photos, c PhotosChange) {
+	t.Helper()
+	is := func(p *photos) (on bool, every, portion, keepFree string) {
+		if p == nil {
+			return false, "", "", ""
+		}
+		return p.Enabled != nil && *p.Enabled, p.Every, p.Portion, p.KeepFree
+	}
+	_, hadEvery, hadPortion, hadKeepFree := is(before)
+	on, every, portion, keepFree := is(after)
+	good := on == c.Enabled && (every == hadEvery || before == nil)
+	if c.Enabled {
+		good = good && isSize(portion, defaultPortion, c.Portion) && isSize(keepFree, defaultKeepFree, c.KeepFree)
+	} else {
+		good = good && portion == hadPortion && keepFree == hadKeepFree
+	}
+	if !good {
+		t.Fatalf("photos are not as was meant:\n%s\n%s", text, got)
+	}
+}
+
 // checkEdit makes a change and compares what comes out with what was meant. It tells whether
 // the change was made.
 func checkEdit(t *testing.T, text []byte, c Change) bool {
@@ -296,11 +335,15 @@ func checkEdit(t *testing.T, text []byte, c Change) bool {
 	a, _ := decode(text)
 	b, _ := decode(got)
 	a.Folders, b.Folders, a.Exclude, b.Exclude, a.CloudFiles, b.CloudFiles = nil, nil, nil, nil, false, false
+	if c.Photos != nil {
+		checkPhotos(t, text, got, a.Photos, b.Photos, *c.Photos)
+		a.Photos, b.Photos = nil, nil
+	}
 	if !reflect.DeepEqual(a, b) {
 		t.Fatalf("other settings have changed:\n%s\n%s", text, got)
 	}
-	adds := len(c.Add)+len(c.Exclude.Add)+len(c.Every) > 0 || c.CloudFiles != nil
-	removes := len(c.Remove)+len(c.Exclude.Remove)+len(c.Every) > 0 || c.CloudFiles != nil
+	adds := len(c.Add)+len(c.Exclude.Add)+len(c.Every) > 0 || c.CloudFiles != nil || c.Photos != nil
+	removes := len(c.Remove)+len(c.Exclude.Remove)+len(c.Every) > 0 || c.CloudFiles != nil || c.Photos != nil
 	for _, r := range c.ExcludeIn {
 		adds, removes = adds || len(r.Add) > 0, removes || len(r.Remove) > 0
 	}
@@ -494,6 +537,8 @@ func FuzzEdit(f *testing.F) {
 		"exclude: &x [a, 'b', \"c\"]\nfolders:\n  - path: ~\n    exclude: *x\n",
 		"exclude:\n  - |\n    a\n    # b\n  - >-\n    c\nfolders: [{path: /a, every: 4h}, {\"path\":\"/b\"}]\n",
 		"folders:\n- &f\n  path: /a\n- <<: *f\n  path: /b\n  ? exclude\n  : [!!str a]\n---\nx: y\n",
+		"photos: {enabled: no, portion: '5GB'}\nfolders: [{path: /a}]\n",
+		"photos:\n  # x\n  keep_free: 6 gb\n  enabled: true\nfolders: [{path: /a}]\n",
 		"{folders: [{path: /a,},], exclude: [a b, 'c'\n,d]}",
 		"\ufeff# c\r\nfolders:\r\n-\tpath: /a\r\n  every: !!str 4h\r\n  exclude:\r\n  - a\r\n",
 	} {
@@ -510,6 +555,8 @@ func FuzzEdit(f *testing.F) {
 			{Add: []NewFolder{{"/new", "1h", []string{"x"}}}},
 			{Remove: []string{path}},
 			{CloudFiles: on(true)},
+			{Photos: &PhotosChange{true, 7, 8}},
+			{Photos: &PhotosChange{Enabled: false}},
 		} {
 			checkEdit(t, []byte(text), c)
 		}

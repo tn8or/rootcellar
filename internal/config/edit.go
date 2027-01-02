@@ -24,6 +24,15 @@ type Change struct {
 	Exclude    Rules             `json:"exclude"`    // for all folders
 	ExcludeIn  map[string]Rules  `json:"excludeIn"`  // by folder
 	CloudFiles *bool             `json:"cloudFiles"` // nil to leave it
+	Photos     *PhotosChange     `json:"photos"`     // nil to leave it
+}
+
+// PhotosChange is how the Photos library should be backed up. The sizes are in whole gigabytes,
+// and do not count if it is turned off. Those in the configuration then stay as they are.
+type PhotosChange struct {
+	Enabled  bool `json:"enabled"`
+	Portion  int  `json:"portion"`
+	KeepFree int  `json:"keepFree"`
 }
 
 // Rules are exclude rules to add and to remove.
@@ -116,6 +125,11 @@ func Edit(text []byte, change Change) ([]byte, error) {
 	}
 	if c := change.CloudFiles; c != nil && *c != e.means.CloudFiles {
 		if err := e.setCloudFiles(*c); err != nil {
+			return nil, err
+		}
+	}
+	if change.Photos != nil {
+		if err := e.setPhotos(*change.Photos); err != nil {
 			return nil, err
 		}
 	}
@@ -403,6 +417,75 @@ func (e *editor) setCloudFiles(on bool) error {
 		return e.setScalar(old, fmt.Sprint(on), means)
 	}
 	return e.addSetting(fmt.Sprintf("cloud_files: %v", on), CloudFilesSetting(on), means)
+}
+
+// setPhotos changes what is different, and no more, so that a size that was left out is still
+// the default.
+func (e *editor) setPhotos(c PhotosChange) error {
+	portion, keepFree := fmt.Sprintf("%dGB", c.Portion), fmt.Sprintf("%dGB", c.KeepFree)
+	if e.means.rest.Photos == nil {
+		if !c.Enabled {
+			return nil
+		}
+		means := func(m *meaning) {
+			m.rest.Photos = &photos{Enabled: &c.Enabled, Every: "24h", Portion: portion, KeepFree: keepFree}
+		}
+		short := fmt.Sprintf("{enabled: true, every: 24h, portion: %s, keep_free: %s}", portion, keepFree)
+		old, ok := find(e.root, "photos", e.limit)
+		switch {
+		case !ok:
+			return e.addSetting("photos: "+short, photosSetting(true, portion, keepFree), means)
+		case isNothing(old.value):
+			at := e.offset(old.value)
+			return e.step(old.key.Line, at, at, " "+short, means)
+		}
+		return &ByHandError{old.key.Line}
+	}
+
+	set := func(name, value string, change func(*photos)) error {
+		means := func(m *meaning) {
+			now := *m.rest.Photos // not the one that e has
+			change(&now)
+			m.rest.Photos = &now
+		}
+		in, ok := find(e.root, "photos", e.limit) // again, as the text has changed
+		if !ok {
+			return &ByHandError{e.root.Line}
+		} else if in.value.Kind != yaml.MappingNode {
+			return &ByHandError{in.key.Line}
+		}
+		if old, ok := find(in.value, name, in.next); ok {
+			return e.setScalar(old, value, means)
+		}
+		after, ok := find(in.value, "enabled", in.next)
+		if !ok {
+			return &ByHandError{in.key.Line}
+		}
+		return e.addEntry(in.value, after, name+": "+value, means)
+	}
+	if now := e.means.rest.Photos.Enabled; now == nil || *now != c.Enabled {
+		if err := set("enabled", fmt.Sprint(c.Enabled), func(p *photos) { p.Enabled = &c.Enabled }); err != nil {
+			return err
+		}
+	}
+	if !c.Enabled {
+		return nil
+	}
+	if !isSize(e.means.rest.Photos.Portion, defaultPortion, c.Portion) {
+		if err := set("portion", portion, func(p *photos) { p.Portion = portion }); err != nil {
+			return err
+		}
+	}
+	if !isSize(e.means.rest.Photos.KeepFree, defaultKeepFree, c.KeepFree) {
+		return set("keep_free", keepFree, func(p *photos) { p.KeepFree = keepFree })
+	}
+	return nil
+}
+
+// isSize tells whether what is written means this many gigabytes.
+func isSize(written string, def int64, want int) bool {
+	is, err := parseSize(written, def, 0)
+	return err == nil && is == int64(want)*gigabyte
 }
 
 // addSetting adds a setting at the end. short is without a comment, for where there is no

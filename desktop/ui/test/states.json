@@ -913,7 +913,7 @@
       {
         "code": "photos-incomplete",
         "title": "Not all photos are in the backup yet",
-        "do": "The technical message below tells what is in the way. If it is the space, free some on this Mac, or set a lower keep_free for photos in the configuration. If it is iCloud, check that this Mac is online and signed in to iCloud. Rootcellar keeps trying.",
+        "do": "The technical message below tells what is in the way. If it is the space, free some on this Mac, or set a lower limit for the photos on the page \"Backup settings…\". If it is iCloud, check that this Mac is online and signed in to iCloud. Rootcellar keeps trying.",
         "since": "1 January 2027 at 11:20",
         "folder": "photos",
         "details": "  8200 of 24100 photos and videos are in the backup. To fetch the rest from iCloud, more than 20.0 GB must be free on this computer, as keep_free says, and 19.2 GB is",

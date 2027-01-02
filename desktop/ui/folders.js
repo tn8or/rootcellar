@@ -53,6 +53,7 @@ export class FoldersPage {
   #folders = []; // the draft: path, full, every, rules, and was, or null for a new one
   #rules = [];
   #cloud = "";
+  #photos = null; // on, portion and keepFree, the last two as in their fields
   #editors = new Set(); // of the rules on the page
   #told = false; // what Go knows of changes that are not saved
   #asks = 0; // about the folders that are new or removed
@@ -104,6 +105,7 @@ export class FoldersPage {
     this.#folders = settings.folders.map((f) => ({ ...f, was: f, removed: false, notes: [], within: null }));
     this.#rules = [...settings.rules];
     this.#cloud = settings.cloud;
+    this.#photos = { on: settings.photos === "on", portion: String(settings.photosPortion), keepFree: String(settings.photosKeepFree) };
     element("edit-text").textContent = words.text;
     element("edit-save").hidden = false;
     element("edit-back").textContent = words.cancel;
@@ -119,8 +121,7 @@ export class FoldersPage {
     everywhere.append(this.#rulesEditor({ where: words.whereAll, rules: () => this.#rules, set: (rules) => { this.#rules = rules; }, folders: () => this.#there() }));
     const body = [
       make("section", "", make("h2", "", words.folders), list, add),
-      ...(settings.photos ? [make("section", "", make("h2", "", texts.photos), make("p", "", settings.photos === "on" ? fill(words.photosOn, { saved: settings.photosSaved }) : words.photosOff),
-        make("p", "quiet", words.photosHow), pathIn("p", "quiet copy", settings.file))] : []),
+      ...(settings.photos ? [this.#photosPart()] : []),
       everywhere,
       make("section", "", make("h2", "", words.always), make("p", "quiet", words.alwaysText), pathIn("p", "always copy", settings.ownFiles)),
     ];
@@ -309,6 +310,63 @@ export class FoldersPage {
     return make("section", "", make("h2", "", words.cloud), label, text);
   }
 
+  // photosPart is about the Photos library. What it says is for the switch and the sizes as they
+  // are on the page.
+  #photosPart() {
+    const was = this.#was;
+    const box = make("input");
+    Object.assign(box, { type: "checkbox", id: "photos", checked: this.#photos.on });
+    box.setAttribute("role", "switch");
+    box.setAttribute("aria-describedby", "photos-text");
+    const text = make("p", "quiet");
+    text.id = "photos-text";
+    const notes = make("div", "photos-notes");
+    const size = (name, label, least) => {
+      const field = make("input");
+      Object.assign(field, { type: "number", id: `photos-${name}`, min: least, step: 1, value: this.#photos[name] });
+      field.setAttribute("aria-describedby", "photos-sizes");
+      field.oninput = () => { this.#photos[name] = field.value; update(); this.#changed(); };
+      return make("label", "size", make("span", "", label), field, words.gigabytes);
+    };
+    const help = make("p", "quiet", words.photosSizes);
+    help.id = "photos-sizes";
+    const sizes = make("div", "sizes", size("portion", words.photosPortion, 1), size("keepFree", words.photosKeepFree, was.photosLeastFree), help);
+    const update = () => {
+      const { on, keepFree } = this.#photos;
+      text.textContent = on ? fill(words.photosOn, { saved: was.photosSaved }).trim() : words.photosOff;
+      const told = [];
+      if (on) told.push(fill(words.photosFills, { free: Number(keepFree) >= was.photosLeastFree ? keepFree : was.photosLeastFree }));
+      if (on && was.photos === "off") told.push(words.photosAsks);
+      if (!on && was.photos === "on") told.push(`${words.photosStops} ${words.removedKept}`);
+      notes.replaceChildren(...told.map((note) => make("p", "note", note)));
+      notes.hidden = told.length === 0;
+      sizes.hidden = !on;
+    };
+    box.onchange = () => {
+      this.#photos.on = box.checked;
+      update();
+      this.#announce(notes.hidden ? text.textContent : Array.from(notes.children, (note) => note.textContent).join(" "));
+      this.#changed();
+    };
+    update();
+    return make("section", "", make("h2", "", texts.photos), make("label", "switch", box, words.photosSwitch), text, notes, sizes);
+  }
+
+  // photosChange is what to change about the Photos library, or null.
+  #photosChange() {
+    const { on, portion, keepFree } = this.#photos;
+    const was = this.#was;
+    const same = on === (was.photos === "on") && (!on || (Number(portion) === was.photosPortion && Number(keepFree) === was.photosKeepFree));
+    if (!was.photos || same) return null;
+    return on ? { enabled: true, portion: Number(portion), keepFree: Number(keepFree) } : { enabled: false, portion: was.photosPortion, keepFree: was.photosKeepFree };
+  }
+
+  // wrongSize is the field for the photos with what cannot be a size, or null.
+  #wrongSize() {
+    if (!this.#was.photos || !this.#photos.on) return null;
+    return ["portion", "keepFree"].map((name) => element(`photos-${name}`)).find((field) => field.value === "" || !field.checkValidity()) ?? null;
+  }
+
   // rulesEditor is a list of rules that can be changed. rules returns them, set changes them,
   // and folders are those that they are for. where says that to a screen reader. row and name are
   // the folder that it is in, if any.
@@ -398,7 +456,7 @@ export class FoldersPage {
   // change is what the person has changed.
   #change() {
     const change = { add: [], remove: [], every: {}, exclude: difference(this.#was.rules, this.#rules), excludeIn: {},
-      cloudFiles: this.#cloud === this.#was.cloud ? null : this.#cloud === "on" };
+      cloudFiles: this.#cloud === this.#was.cloud ? null : this.#cloud === "on", photos: this.#photosChange() };
     for (const f of this.#folders) {
       if (!f.was) change.add.push({ path: f.path, every: f.every, exclude: names(f.rules) });
       else if (f.removed) change.remove.push(f.path);
@@ -414,7 +472,7 @@ export class FoldersPage {
   #isChanged() {
     if (!this.#was) return false;
     const c = this.#change();
-    return c.add.length + c.remove.length + Object.keys(c.every).length + Object.keys(c.excludeIn).length > 0 || !isSame(c.exclude) || c.cloudFiles !== null ||
+    return c.add.length + c.remove.length + Object.keys(c.every).length + Object.keys(c.excludeIn).length > 0 || !isSame(c.exclude) || c.cloudFiles !== null || c.photos !== null ||
       Array.from(this.#editors).some((e) => e.used());
   }
 
@@ -431,6 +489,12 @@ export class FoldersPage {
     for (const editor of this.#editors) if (editor.used() && !await editor.typed()) return;
     if (!this.#isChanged()) {
       this.#close();
+      return;
+    }
+    const wrong = this.#wrongSize();
+    if (wrong) {
+      this.#say(fill(words.photosWrong, { least: this.#was.photosLeastFree }));
+      wrong.focus();
       return;
     }
     // Without an answer, it is not known if this stops a backup.

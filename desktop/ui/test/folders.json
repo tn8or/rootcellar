@@ -18,6 +18,9 @@
     "cloud": "off",
     "photos": "off",
     "photosSaved": "",
+    "photosPortion": 10,
+    "photosKeepFree": 10,
+    "photosLeastFree": 5,
     "keepAllDays": 30,
     "keepMonthly": 12,
     "ownFiles": "/Users/anna/Library/Application Support/Rootcellar"
@@ -33,6 +36,9 @@
     "cloud": "",
     "photos": "",
     "photosSaved": "",
+    "photosPortion": 10,
+    "photosKeepFree": 10,
+    "photosLeastFree": 5,
     "keepAllDays": 30,
     "keepMonthly": 0,
     "ownFiles": "/Users/anna/Library/Application Support/Rootcellar"

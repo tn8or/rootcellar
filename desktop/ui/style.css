@@ -639,6 +639,38 @@ select {
   margin-bottom: 0.4rem;
 }
 
+.photos-notes,
+.sizes {
+  display: grid;
+  gap: 0.6rem;
+  margin-top: 0.8rem;
+}
+
+.photos-notes[hidden],
+.sizes[hidden] {
+  display: none;
+}
+
+.photos-notes > .note {
+  margin-top: 0;
+}
+
+.size {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem 0.6rem;
+}
+
+.size > span {
+  flex: 0 1 17rem;
+}
+
+.size > input {
+  flex: none;
+  width: 6rem;
+}
+
 input[type="checkbox"] {
   flex: none;
   width: 1.15rem;

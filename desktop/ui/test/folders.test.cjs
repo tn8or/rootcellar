@@ -18,7 +18,7 @@ const has = async (page, text) => page.getByText(text).first().waitFor();
 const focused = (page) => page.evaluate(() => document.activeElement.ariaLabel || document.activeElement.textContent);
 const heard = (page) => page.evaluate(() => document.querySelector("#announce").textContent);
 const row = (page, n) => page.locator("#edit-folders > li").nth(n);
-const nothing = { add: [], remove: [], every: {}, exclude: { add: [], remove: [] }, excludeIn: {}, cloudFiles: null };
+const nothing = { add: [], remove: [], every: {}, exclude: { add: [], remove: [] }, excludeIn: {}, cloudFiles: null, photos: null };
 
 async function start(t, answers, options) {
   const opened = await open(t, good(answers), options);
@@ -47,19 +47,69 @@ test("shows what is backed up and all rules", async (t) => {
   assert.equal(await page.locator("section", { has: page.locator(".always") }).getByRole("button").count(), 0);
 });
 
-test("the Photos library is told, and is nothing to change here", async (t) => {
-  for (const [photos, text] of [["on", "Photos is turned on, also for what is only in iCloud. Nothing of it is in the backup yet."],
-    ["on", "In the backup: 8200 of 24100 photos and videos (61.3 GB)."], ["off", "It is not backed up as such."], ["", ""]]) {
-    const photosSaved = photos === "on" ? text.replace(/^Photos.*iCloud. /, "") : "";
-    const { page } = await start(t, { folders: { ...folders.settings, photos, photosSaved } });
-    const part = page.locator("#edit-body section", { has: page.getByRole("heading", { name: "Photos library" }) });
-    assert.equal(await part.count(), text ? 1 : 0);
-    if (!text) continue;
-    const told = await part.textContent();
-    assert.ok(told.includes(text) && told.includes(folders.settings.file) && told.includes("press Restart on the first page"), told);
-    assert.ok(!/are backed up/.test(told), told); // which is not known
-    assert.equal(await part.locator("button, input, select").count(), 0);
+const photosPart = (page) => page.locator("#edit-body section", { has: page.getByRole("heading", { name: "Photos library" }) });
+const photosBox = (page) => page.getByRole("switch", { name: "Back up the Photos library" });
+const photosOn = { folders: { ...folders.settings, photos: "on", photosSaved: "In the backup: 8200 of 24100 photos and videos (61.3 GB).", photosPortion: 5 } };
+
+test("the Photos library is only there on a Mac", async (t) => {
+  const { page } = await start(t, { folders: { ...folders.settings, photos: "", photosPortion: 0, photosKeepFree: 0 } });
+  assert.equal(await photosPart(page).count(), 0);
+});
+
+test("turns the Photos library on, with a warning about the space", async (t) => {
+  const { page, saved } = await start(t);
+  assert.match(await photosPart(page).innerText(), /originals are only in iCloud/);
+  assert.ok(await page.getByLabel("Fetch at a time").isHidden());
+  await photosBox(page).check();
+  const told = await photosPart(page).innerText();
+  for (const part of ["less free space for a while", "only about 10 GB is free", "cannot make it do that", "Choose full access"]) assert.ok(told.includes(part), part);
+  assert.match(await heard(page), /less free space for a while.*Choose full access/);
+  assert.equal(await page.getByLabel("Fetch at a time").inputValue(), "10");
+  const free = page.getByLabel("Wait when less than this is free");
+  assert.equal(await free.inputValue(), "10");
+  await free.fill("8");
+  await photosPart(page).getByText("only about 8 GB is free").waitFor();
+  await button(page, "Save").click();
+  await has(page, "Your changes are saved");
+  assert.deepEqual(saved().change, { ...nothing, photos: { enabled: true, portion: 10, keepFree: 8 } });
+});
+
+test("turning the Photos library off tells what becomes of its backups", async (t) => {
+  const { page, saved } = await start(t, photosOn);
+  const before = await photosPart(page).innerText();
+  assert.ok(before.includes("8200 of 24100") && !before.includes("Choose full access"), before);
+  await photosBox(page).uncheck();
+  const told = await photosPart(page).innerText();
+  for (const part of ["no longer backed up", "are kept", "until you delete them under Advanced"]) assert.ok(told.includes(part), part);
+  await button(page, "Save").click();
+  await has(page, "Your changes are saved");
+  assert.deepEqual(saved().change, { ...nothing, photos: { enabled: false, portion: 5, keepFree: 10 } });
+});
+
+test("sizes for the photos that cannot be used are not saved", async (t) => {
+  const { page, saved, count } = await start(t, photosOn);
+  const free = page.getByLabel("Wait when less than this is free");
+  for (const size of ["4", "", "7.5"]) {
+    await free.fill(size);
+    await button(page, "Save").click();
+    await page.getByRole("alert").filter({ hasText: "at least 5 to be free" }).waitFor();
+    assert.equal(await page.evaluate(() => document.activeElement.id), "photos-keepFree");
+    assert.equal(saved(), undefined);
   }
+  await free.fill("10"); // as it was
+  await button(page, "Save").click();
+  await page.locator("#headline").waitFor();
+  assert.equal(count("saveFolders"), 0);
+});
+
+test("a size that is not used keeps nobody from saving", async (t) => {
+  const { page, count } = await start(t);
+  await photosBox(page).check();
+  await page.getByLabel("Fetch at a time").fill("0");
+  await photosBox(page).uncheck();
+  await button(page, "Save").click();
+  await page.locator("#headline").waitFor();
+  assert.equal(count("saveFolders"), 0);
 });
 
 test("without changes, nothing is saved or asked", async (t) => {
@@ -411,6 +461,7 @@ const pages = {
   "6-refused": [{ saveFolders: fail("changed", "The settings were changed somewhere else after this page was opened. Nothing was saved.", "Open the page again to see them as they are now, and make your change once more.") },
     async (page) => { await button(page, "Remove *.tmp").click(); await button(page, "Save").click(); await page.locator("#edit-answer").waitFor(); }],
   "7-saved": [{}, async (page) => { await button(page, "Remove *.tmp").click(); await button(page, "Save").click(); await has(page, "Your changes are saved"); await page.locator("#folders").waitFor(); }],
+  "9-photos": [{}, async (page) => { await photosBox(page).check(); await page.getByRole("heading", { name: "Photos library" }).evaluate((e) => e.scrollIntoView()); }],
   "8-odd": [{ folders: folders.odd }, async (page) => { await openAll(page); }],
 };
 

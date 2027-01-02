@@ -105,6 +105,29 @@ const (
 	leastKeepFree   = 5 * gigabyte  // macOS gets into trouble with less
 )
 
+// PhotosSizes are sizes for the backup of the Photos library, in whole gigabytes.
+type PhotosSizes struct{ Portion, KeepFree, LeastKeepFree int }
+
+// PhotosSizesIn returns those that are written in b, also if the library is not backed up, or
+// the defaults. b must be a valid configuration.
+func PhotosSizesIn(b []byte) (PhotosSizes, error) {
+	f, err := decode(b)
+	if err != nil {
+		return PhotosSizes{}, err
+	}
+	on := true
+	p := &photos{}
+	if f.Photos != nil {
+		*p = *f.Photos
+	}
+	p.Enabled = &on
+	parsed, err := parsePhotos(p)
+	if err != nil {
+		return PhotosSizes{}, fmt.Errorf("photos.%w", err)
+	}
+	return PhotosSizes{int(parsed.Portion / gigabyte), int(parsed.KeepFree / gigabyte), leastKeepFree / gigabyte}, nil
+}
+
 // file is the layout of the YAML file, before validation.
 type file struct {
 	Target      string   `yaml:"target"`

@@ -243,17 +243,20 @@ func PhotosSetting(system string) string {
 	if system != "darwin" {
 		return ""
 	}
-	return `
-# enabled: true backs up the Photos library, also what is only in iCloud. That is
+	return "\n" + photosSetting(false, fmt.Sprintf("%dGB", defaultPortion/gigabyte), fmt.Sprintf("%dGB", defaultKeepFree/gigabyte))
+}
+
+func photosSetting(on bool, portion, keepFree string) string {
+	return fmt.Sprintf(`# enabled: true backs up the Photos library, also what is only in iCloud. That is
 # fetched in portions, and nothing is fetched when less than keep_free is free on this
 # Mac. Photos keeps a copy of what is fetched, so the disk fills up to about that
 # limit, as macOS does not remove the copies before space is short. It needs Rootcellar.app.
 photos:
-  enabled: false
+  enabled: %v
   every: 24h
-  portion: 10GB
-  keep_free: 10GB
-`
+  portion: %s
+  keep_free: %s
+`, on, portion, keepFree)
 }
 
 // SuggestedExcludes returns the setting exclude, as YAML with comments, for a new

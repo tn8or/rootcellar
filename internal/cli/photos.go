@@ -260,7 +260,7 @@ func (c *call) photosFacts(runs bool) (facts []string, uploading bool) {
 	if runs && !r.Ended {
 		facts = append(facts, "Now: "+r.Doing)
 	} else if !runs && r.Waits == "space" {
-		facts = append(facts, photosWait(r)+" "+photosSafe+" free some on this Mac")
+		facts = append(facts, photosWait(r)+" "+photosSafe+" free some on this Mac, or set a lower limit on the page "+changePage)
 	}
 	return facts, uploads(r)
 }

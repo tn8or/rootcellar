@@ -29,17 +29,20 @@ var (
 		`exclude them in the configuration`, `exclude them on the page `+changePage,
 		`to exclude in the configuration, and restart in the same way`, `to what is excluded, on the page `+changePage,
 		`To include them all, set cloud_files to true in the configuration.`, `To include them all, turn on `+cloudSwitch+` on the page `+changePage+`.`,
+		`set enabled to true under photos in the configuration.`, `turn on `+photosSwitch+` on the page `+changePage+`.`,
+		`set a lower keep_free for photos in the configuration`, `set a lower limit for the photos on the page `+changePage,
 		`cloud_files is true, so files`, `Files`,
 		`To leave them out, set cloud_files to false in the configuration.`, `To exclude them, turn off `+cloudSwitch+` on the page `+changePage+`.`,
 		`Set cloud_files to false in the configuration to leave them out,`, `Turn off `+cloudSwitch+` on the page `+changePage+` to exclude them,`,
 	)
 )
 
-// What texts.js calls the button for the page about folders, and the switch on it for files that
-// are only in the cloud.
+// What texts.js calls the button for the page about folders, and the switches on it for files
+// that are only in the cloud and for the Photos library.
 const (
-	changePage  = `"Backup settings…"`
-	cloudSwitch = `"Back them up too"`
+	changePage   = `"Backup settings…"`
+	cloudSwitch  = `"Back them up too"`
+	photosSwitch = `"Back up the Photos library"`
 )
 
 // inWindow is a text from the command line for the window: what it can do itself has the name
