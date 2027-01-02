@@ -375,7 +375,7 @@ func TestOneServiceFails(t *testing.T) {
 		w.addMany(oneDrive, 40)
 		w.addMany("Desktop", 40)
 		w.answer = func(path string) error {
-			if strings.Contains(path, dropbox) {
+			if strings.Contains(filepath.ToSlash(path), dropbox) {
 				return failure
 			}
 			return nil
@@ -386,7 +386,7 @@ func TestOneServiceFails(t *testing.T) {
 			t.Errorf("%s: %d are missing, %d in the backup, %d fetched", name, len(res.Unreadable), len(w.newest()), len(w.fetched))
 		}
 		for _, u := range res.Unreadable {
-			if !strings.Contains(u.Path, dropbox) || !strings.HasSuffix(u.Message, failure.Error()) {
+			if !strings.Contains(filepath.ToSlash(u.Path), dropbox) || !strings.HasSuffix(u.Message, failure.Error()) {
 				t.Errorf("%s: %+v", name, u)
 			}
 		}
