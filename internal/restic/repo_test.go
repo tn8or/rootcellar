@@ -1166,6 +1166,9 @@ func TestLostData(t *testing.T) {
 		"ReadFull(<data/f973bc86d2>): circuit breaker open for file <data/f973bc86d2>":                                                                                     false,
 		"ReadFull(<data/f973bc86d2>): connection lost":                                                                                                                     false,
 		"lchown /x/noise: no such file or directory":                                                                                                                       false,
+		"ReadFull(<data/65c835f593>): The specified key does not exist.":                                                                                                   true,
+		"Load(<data/65c835f593>, 2069105, 604265) failed: The specified key does not exist.":                                                                               true,
+		"open /x/Load(<data/65c835f593>, 2069105, 604265) failed: The specified key does not exist.":                                                                       false,
 		"lchown /x/ReadFull(<data/f973bc86d2>): no such file or directory":                                                                                                 false,
 		"open /x/ReadFull(<data/f973bc86d2>): /y: no such file or directory":                                                                                               false,
 	} {
@@ -1206,12 +1209,14 @@ func TestCheckTellsDamageFromTrouble(t *testing.T) {
 	full := "Load(<index/2da4b5ccde>, 0, 0) returned error, retrying after 1.1s: Copy: write " +
 		filepath.Join(cache, "tmp-1") + ": no space left on device\n"
 	const (
-		dropped    = "Load(<data/3ab1888e0b>, 0, 0) failed: ssh command exited: exit status 255\n"
-		listFailed = "List(data) failed: ssh command exited: exit status 255\nssh command exited: exit status 255\n"
-		missing    = pack + ": does not exist\n"
-		cutOff     = pack + ": unexpected file size: got 5000000, expected 12864889\n"
-		wrong      = pack + " contains 2 errors: [blob 1: hash mismatch unexpected pack id 2]\n"
-		partial    = pack + " contains 1 errors: [partial download error: connection lost]\n"
+		dropped = "Load(<data/3ab1888e0b>, 0, 0) failed: ssh command exited: exit status 255\n"
+		// A dead storage, where the last text is from the library that restic uses.
+		bucketDropped = "Load(<data/3ab1888e0b>, 0, 0) failed: Get \"https://s3.example.com/b/pc/data/3a/3ab1\": Connection closed by foreign host https://s3.example.com/b/pc/data/3a/3ab1. Retry again.\n"
+		listFailed    = "List(data) failed: ssh command exited: exit status 255\nssh command exited: exit status 255\n"
+		missing       = pack + ": does not exist\n"
+		cutOff        = pack + ": unexpected file size: got 5000000, expected 12864889\n"
+		wrong         = pack + " contains 2 errors: [blob 1: hash mismatch unexpected pack id 2]\n"
+		partial       = pack + " contains 1 errors: [partial download error: connection lost]\n"
 	)
 	for name, tc := range map[string]struct {
 		lines     string
@@ -1223,6 +1228,10 @@ func TestCheckTellsDamageFromTrouble(t *testing.T) {
 		"full, cut off pack":       {full + cutOff, Damaged, false},
 		"full, wrong data":         {full + wrong, Damaged, true},
 		"dropped":                  {dropped, Offline, false},
+		"bucket dropped":           {bucketDropped, Offline, false},
+		"bucket, missing pack":     {missing + bucketDropped, Damaged, false},
+		"bucket, key rejected":     {"Load(<data/3ab1888e0b>, 0, 0) failed: Access Denied\n", KeyRejected, false},
+		"bucket, lost file":        {"Load(<data/3ab1888e0b>, 0, 0) failed: The specified key does not exist.\n", Damaged, false},
 		"dropped, missing pack":    {missing + dropped, Damaged, false},
 		"dropped, cut off pack":    {cutOff + dropped, Damaged, false},
 		"dropped, wrong data":      {wrong + dropped, Damaged, true},

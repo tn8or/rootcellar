@@ -172,6 +172,9 @@ func deleteError(ctx context.Context, err error) *AppError {
 	if restic.KindOf(err) == restic.Locked {
 		return &AppError{"locked", "The backups are in use just now, as by a backup that runs. " + deletedNothing, "Wait until the backup is done, and try again."}
 	}
+	if restic.KindOf(err) == restic.KeptByTarget {
+		return &AppError{"kept", "The storage has a rule against deletion. " + deletedNothing, "To delete old backups, take the rule away at the storage provider first."}
+	}
 	e := *historyError(ctx, err)
 	switch e.Code {
 	case "damaged", "cleanup":

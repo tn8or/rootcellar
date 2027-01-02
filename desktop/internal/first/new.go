@@ -33,6 +33,7 @@ type NewEngine interface {
 var helpPages = map[string]string{
 	"fingerprints": "https://docs.hetzner.com/storage/storage-box/general",
 	"keys":         "https://docs.hetzner.com/storage/storage-box/ssh-keys/add-ssh-keys/",
+	"accessKeys":   "https://developers.cloudflare.com/r2/api/tokens/",
 }
 
 func (f *Flow) newFuncs() map[string]bridge.Func {

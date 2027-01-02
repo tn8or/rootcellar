@@ -27,7 +27,7 @@ func ForHomeFolder(b []byte, system string) ([]byte, error) {
 		return nil, err
 	}
 	if f.Target != "" && !isURL(f.Target) {
-		return nil, errors.New("target: the backups must go to a server, as in sftp://user@host/path, because a folder on one system cannot be used on the other")
+		return nil, errors.New("target: the backups must go to a server or a bucket, as in sftp://user@host/path or s3:https://host/bucket/path, because a folder on one system cannot be used on the other")
 	}
 	if _, err := parseTarget(f.Target, ""); err != nil {
 		return nil, fmt.Errorf("target: %w", err)

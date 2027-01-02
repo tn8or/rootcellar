@@ -2,7 +2,7 @@
 
 Cross-platform backup client for Windows and macOS, and from the command line on Linux.
 
-Rootcellar takes encrypted backups of the folders you choose to a Hetzner Storage Box, another SFTP server or a mounted folder. It runs in the background and only writes to you when something needs your attention. [restic](https://restic.net) does the encryption, deduplication and snapshots, so you can always get your files back without Rootcellar.
+Rootcellar takes encrypted backups of the folders you choose to a Hetzner Storage Box, another SFTP server, cloud storage with S3 such as Cloudflare R2, or a mounted folder. It runs in the background and only writes to you when something needs your attention. [restic](https://restic.net) does the encryption, deduplication and snapshots, so you can always get your files back without Rootcellar.
 
 ![The window of Rootcellar, with three folders that are all backed up](docs/window.png)
 
@@ -127,9 +127,9 @@ The licences of what others made are under "Licences" at the bottom of the windo
 
 On Windows and a Mac, "Set up this computer" asks for this:
 
-1. **Where the backups go:** a server with SFTP, such as a Hetzner Storage Box, or a disk or a network folder. For a Storage Box, turn on SSH and external access in Hetzner Console first.
-2. **If it is the right server:** compare the fingerprint with the one from your provider.
-3. **The key of this computer:** the app adds it to a Storage Box with the password, which is used once and not saved. For another server, copy the line and add it yourself.
+1. **Where the backups go:** a server with SFTP, such as a Hetzner Storage Box, [cloud storage](#cloud-storage-s3), or a disk or a network folder. For a Storage Box, turn on SSH and external access in Hetzner Console first.
+2. **If it is the right server,** when the backups go to one: compare the fingerprint with the one from your provider.
+3. **The key of this computer,** also only for a server: the app adds it to a Storage Box with the password, which is used once and not saved. For another server, copy the line and add it yourself.
 4. **What to back up.** Your whole home folder is suggested.
 5. **Mail when a backup fails,** if you want it. You need a mail account that can send with a password, and can send a test mail at once. Gmail and iCloud need an app password for it. Outlook.com does not work for sending.
 6. **The recovery code:** keep it in a password manager or on paper, with the address of the backups. Without it, nobody can restore your files if the computer is lost.
@@ -202,6 +202,31 @@ The setup is in `~/.config/Rootcellar`, with the keys in files that only you can
 To update, install the new package. The background job then starts again with the new program. Without the package, run `install` with the new program. Before you remove the package, run `rootcellar uninstall`, as the job otherwise stays and starts again if the package comes back. The setup and the backups are kept.
 
 `keep_awake` does nothing on Linux, so a laptop may go to sleep during a backup. The backup goes on afterwards.
+
+### Cloud storage (S3)
+
+The backups can go to a bucket in a storage that works like Amazon S3. It is made for Cloudflare R2 first, and tested there.
+
+1. Make a bucket at the storage provider. Give each computer a bucket or a folder of its own.
+2. Make an access key that may read and write objects in that bucket only. At Cloudflare, that is [an R2 API token](https://developers.cloudflare.com/r2/api/tokens/) with "Object Read & Write" for the bucket. It has two parts, the access key ID and the secret access key.
+3. Choose "Cloud storage (S3)" in the app. Or write the bucket in the configuration, and run `setup`, which asks for the key:
+
+```yaml
+target: s3:https://<account ID>.r2.cloudflarestorage.com/my-bucket/my-laptop
+```
+
+The key is stored with the other secrets, and never in the configuration. When you have made a new one, run `rootcellar setup --bucket-key`.
+
+**Protect the backups against deletion.** Somebody who takes over the computer also has the access key, and can delete the backups with it. So let the storage refuse that. R2 has [bucket locks](https://developers.cloudflare.com/r2/buckets/bucket-locks/), which the access key cannot change. When the setup is finished, add a lock without an end for each of these, where `my-laptop` is the folder in the bucket:
+
+- `my-laptop/config`
+- `my-laptop/data/`
+- `my-laptop/keys/`
+- `my-laptop/snapshots/`
+
+Do not lock `my-laptop/locks/` or `my-laptop/index/`, or the whole bucket. Rootcellar must be able to delete files there, and no backup can be made otherwise.
+
+With the locks, nothing is ever deleted, so the bucket grows, and an old recovery code goes on working after `new-code`. `status` tells when old backups are kept because of it. To free the space, remove the locks at Cloudflare for a while. The next cleanup then works by itself. A lock that ends after some days is not enough: most of the data is from the first backup, and is unprotected when that is older.
 
 ### Faster backups on Windows
 

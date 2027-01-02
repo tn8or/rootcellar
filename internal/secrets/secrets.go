@@ -9,6 +9,7 @@ import "errors"
 const (
 	RepoKey      = "repo-key"
 	SMTPPassword = "smtp-password"
+	BucketKey    = "bucket-key" // both parts of the access key, as from bucket.Keys.Stored
 )
 
 // ErrNotFound means that no secret has the name.

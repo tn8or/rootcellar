@@ -501,7 +501,7 @@ func (p *pass) wait(ctx context.Context, run func() error) error {
 // target counts as Offline, as a disk may be connected there when it is on. A folder that
 // we are not allowed to open gives TargetRefused.
 func BlameTarget(target config.Target, err error) error {
-	if err == nil || target.Host != "" || target.Path == "" {
+	if err == nil || !target.IsLocal() || target.Path == "" {
 		return err
 	}
 	if e := (*restic.Error)(nil); errors.As(err, &e) && e.WrongData {
@@ -645,7 +645,8 @@ func sentNothing(kind restic.Kind) bool {
 func concernsAll(kind restic.Kind) bool {
 	switch kind {
 	case restic.Offline, restic.AuthRejected, restic.HostKeyChanged, restic.TargetFull,
-		restic.WrongPassword, restic.NoRepository, restic.LocalDiskFull, restic.TargetRefused, restic.CannotStart:
+		restic.WrongPassword, restic.NoRepository, restic.LocalDiskFull, restic.TargetRefused, restic.CannotStart,
+		restic.KeyRejected, restic.NoBucket, restic.LocksKept:
 		return true
 	}
 	return false
@@ -696,6 +697,7 @@ func (p *pass) succeeded(job string) {
 	p.repositoryOpened()
 	p.State.TargetDown, p.State.LocalDiskFull = false, false
 	p.State.TargetFull = without(p.State.TargetFull, job)
+	p.State.TargetKeeps = without(p.State.TargetKeeps, job)
 }
 
 // The names of what is done for the repository now and then.
@@ -779,6 +781,11 @@ func (p *pass) perform(ctx context.Context, m maintenance) error {
 	if stopped(ctx, err) {
 		return err
 	}
+	// The owner of the storage has chosen that nothing is deleted, so this is as it should be.
+	kept := (m.Name == ForgetJob || m.Name == PruneJob) && restic.KindOf(err) == restic.KeptByTarget
+	if kept {
+		err = nil
+	}
 	now := p.now()
 	m.State.LastAttempt = now
 	if err == nil || m.looks && restic.KindOf(err) == restic.Damaged {
@@ -790,9 +797,14 @@ func (p *pass) perform(ctx context.Context, m maintenance) error {
 	if err != nil {
 		p.failed(&m.State.Failures, m.Name, err)
 	} else {
-		m.State.LastSuccess, m.State.NoSuccessSince = now, now
+		m.State.NoSuccessSince = now
 		m.State.Failures = state.Failures{}
 		p.succeeded(m.Name)
+		if kept {
+			p.State.TargetKeeps = with(p.State.TargetKeeps, m.Name)
+		} else {
+			m.State.LastSuccess = now
+		}
 	}
 	p.save()
 	p.reportSolved()
@@ -812,7 +824,8 @@ func (p *pass) hasBackup() bool {
 // ProblemOf returns the problem that a failure of this kind is, whatever failed, or "".
 func ProblemOf(kind restic.Kind) string {
 	switch kind {
-	case restic.Offline, restic.AuthRejected, restic.HostKeyChanged, restic.TargetRefused, restic.CannotStart, restic.TargetFull:
+	case restic.Offline, restic.AuthRejected, restic.HostKeyChanged, restic.TargetRefused, restic.CannotStart, restic.TargetFull,
+		restic.KeyRejected, restic.NoBucket, restic.LocksKept:
 		return TargetProblem
 	case restic.LocalDiskFull:
 		return LocalDiskProblem
@@ -826,7 +839,7 @@ func ProblemOf(kind restic.Kind) string {
 
 // ProblemNamed is ProblemOf for the name of a kind. What no problem is for is TargetProblem.
 func ProblemNamed(kind string) string {
-	for k := restic.Unknown; k <= restic.TargetRefused; k++ {
+	for _, k := range restic.Kinds() {
 		if problem := ProblemOf(k); problem != "" && k.String() == kind {
 			return problem
 		}
@@ -850,7 +863,8 @@ func (p *pass) failed(f *state.Failures, job string, err error) {
 	}
 	problem := ProblemOf(kind)
 	switch kind {
-	case restic.Offline, restic.AuthRejected, restic.HostKeyChanged, restic.TargetRefused, restic.CannotStart:
+	case restic.Offline, restic.AuthRejected, restic.HostKeyChanged, restic.TargetRefused, restic.CannotStart,
+		restic.KeyRejected, restic.NoBucket, restic.LocksKept:
 		p.State.TargetDown = true
 	case restic.TargetFull:
 		p.State.TargetFull = with(p.State.TargetFull, job)

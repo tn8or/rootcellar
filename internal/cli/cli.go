@@ -82,6 +82,7 @@ type options struct {
 	join          bool
 	newRepository bool
 	mailPassword  bool
+	bucketKey     bool
 	to            string
 	anyway        bool
 	files         bool
@@ -115,15 +116,17 @@ type command struct {
 }
 
 var commands = []command{
-	{name: "setup", params: "[--join] [--new-repository] [--mail-password]",
+	{name: "setup", params: "[--join] [--new-repository] [--mail-password] [--bucket-key]",
 		help: "Connect to the backup storage and make the recovery code.\n" +
 			"--join uses backups that exist, with their recovery code.\n" +
 			"--new-repository starts over at a target without backups.\n" +
-			"--mail-password asks for the mail password again.",
+			"--mail-password asks for the mail password again.\n" +
+			"--bucket-key asks for the access key of the bucket again.",
 		flags: func(f *flag.FlagSet, o *options) {
 			f.BoolVar(&o.join, "join", false, "")
 			f.BoolVar(&o.newRepository, "new-repository", false, "")
 			f.BoolVar(&o.mailPassword, "mail-password", false, "")
+			f.BoolVar(&o.bucketKey, "bucket-key", false, "")
 		}, run: (*call).setup},
 	{name: "export", params: "<file>",
 		help:  "Write this setup to a new file with a password, for import\non another computer.",

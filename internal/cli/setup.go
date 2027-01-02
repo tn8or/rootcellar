@@ -50,6 +50,7 @@ const (
 	exampleTarget = ` Remove the # in front of one of these lines and change it.
 # On a server, the path after the host is relative to the login folder.
 #target: sftp://u12345-sub1@u12345-sub1.your-storagebox.de:23/backup
+#target: s3:https://s3.example.com/my-bucket/my-laptop
 #target: /Volumes/Backup disk/rootcellar
 #target: /mnt/backup/rootcellar
 #target: \\server\share\rootcellar`
@@ -148,8 +149,13 @@ func (s *session) sayRestoreFirst(folder string) {
 // server if it is new.
 func (s *session) connect() error {
 	t := s.cfg.Target
-	if t.Host == "" {
+	if t.IsLocal() {
 		if err := s.checkDisk(); err != nil {
+			return err
+		}
+		return s.prepare()
+	} else if t.IsBucket() {
+		if err := s.askBucketKey(); err != nil {
 			return err
 		}
 		return s.prepare()
@@ -315,6 +321,9 @@ func (s *session) makeCode() error {
 	}
 	s.say("\nThis is your recovery code. It is only shown now:\n\n  %s\n\nIt opens the backups at\n\n  %s\n\nKeep both in a password manager or on paper, but not only on this computer. If\nthe computer is lost, nobody can get the files back without the code.\n", code, address(s.cfg.Target))
 	err = s.askCode("Type or paste the recovery code, to show that you have kept it: ", steps.Confirm)
+	if restic.KindOf(err) == restic.KeptByTarget && s.state.PendingKey == "" {
+		return notedError{err, "Keep the new code. The storage has a rule against deletion, so the old code works\nuntil the rule is taken away. Then run \"rootcellar new-code\" again to get rid of it."}
+	}
 	if err != nil && s.state.RecoveryConfirmed {
 		if s.state.PendingKey == "" { // the new code was confirmed
 			return notedError{err, "Keep the new code. Run \"rootcellar new-code\" later to get rid of the old one."}
@@ -401,7 +410,7 @@ func (c *call) trustServer() error {
 		return err
 	}
 	t := s.cfg.Target
-	if t.Host == "" {
+	if !t.IsServer() {
 		return errors.New("the backups do not go to a server, so there is no key to trust")
 	}
 	old, err := s.ssh.PinnedKey(t.Host, t.Port)
@@ -439,8 +448,10 @@ func (c *call) trustServer() error {
 
 // address writes a target as in the configuration.
 func address(t config.Target) string {
-	if t.Host == "" {
+	if t.IsLocal() {
 		return t.Path
+	} else if t.IsBucket() {
+		return t.BucketURL()
 	}
 	u := url.URL{Scheme: "sftp", User: url.User(t.User), Host: net.JoinHostPort(t.Host, strconv.Itoa(t.Port)), Path: "/" + t.Path}
 	return u.String()

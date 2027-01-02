@@ -21,7 +21,8 @@ function pathIn(name, className, text, base) {
 
 // kinds are the kinds of place, in the order on the page. form returns what is filled in for
 // one, with the place from before if it was of this kind: its elements, and read, which returns
-// the place for Go, or null after it has said what is missing. Go has the same kinds in
+// the place for Go, or null after it has said what is missing. used, if there is one, is called
+// when Go has the place, and empties what the page must not keep. Go has the same kinds in
 // placeKinds.
 const kinds = {
   server: {
@@ -51,6 +52,21 @@ const kinds = {
           }
           return { kind: "server", host: host.input.value, user: user.input.value, port: Number(number), path: path.input.value };
         },
+      };
+    },
+  },
+  bucket: {
+    form(was, { work }) {
+      const host = field(words.storage, { value: was.host, hint: words.storageHint });
+      const bucket = field(words.bucket, { value: was.bucket, hint: words.bucketHint });
+      const keyId = field(words.keyId, { value: was.keyId, mono: true });
+      const secret = field(words.secret, { type: "password", mono: true, hint: was.keyId ? words.secretKept : "" });
+      const path = field(words.bucketPath, { value: was.path ?? "backup", hint: words.pathHint });
+      const help = button(words.showAccessKeys, () => { work(words.opening, "openHelp", { what: "accessKeys" }); });
+      return {
+        body: [host.all, bucket.all, paragraph(words.accessKey), keyId.all, secret.all, help, make("details", "", make("summary", "", words.more), path.all)],
+        read: () => ({ kind: "bucket", host: host.input.value, user: "", port: 0, path: path.input.value, bucket: bucket.input.value, keyId: keyId.input.value, secret: secret.input.value }),
+        used: () => { secret.input.value = ""; },
       };
     },
   },
@@ -138,6 +154,7 @@ export class NewSetup {
       if (place.kept) return this.#check();
       const begun = await work(words.saving, "setPlace", { place }, { cancel: true });
       if (!begun) return;
+      forms[kind].used?.();
       this.#place = begun.place;
       this.#go(begun.next);
     };

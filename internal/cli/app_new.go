@@ -34,10 +34,15 @@ import (
 // Place is where the backups go, as the person fills it in. Kind is one of placeKinds.
 type Place struct {
 	Kind string `json:"kind"`
-	Host string `json:"host"` // these three for a server
-	User string `json:"user"`
+	Host string `json:"host"` // of a server, or the address of a storage with buckets
+	User string `json:"user"` // these two for a server
 	Port int    `json:"port"` // 0 for the usual one
-	Path string `json:"path"` // on the server, or in this computer's own way
+	Path string `json:"path"` // on the server, in the bucket, or in this computer's own way
+	// These are for a bucket. Secret is never told to the page. If it is empty, the one from
+	// before is kept.
+	Bucket string `json:"bucket"`
+	KeyID  string `json:"keyId"`
+	Secret string `json:"secret"`
 }
 
 // placeKinds are the kinds of place. Each makes the target of the configuration from what was
@@ -46,11 +51,14 @@ type Place struct {
 var placeKinds = map[string]func(c *call, p Place) (target string, err error){
 	"server": (*call).serverTarget,
 	"folder": (*call).folderTarget,
+	"bucket": (*call).bucketTarget,
 }
 
 func placeOf(t config.Target) Place {
-	if t.Host == "" {
+	if t.IsLocal() {
 		return Place{Kind: "folder", Path: t.Path}
+	} else if t.IsBucket() {
+		return Place{Kind: "bucket", Host: t.StorageURL(""), Bucket: t.Bucket, Path: t.Path}
 	}
 	return Place{Kind: "server", Host: t.Host, User: t.User, Port: t.Port, Path: t.Path}
 }
@@ -127,7 +135,11 @@ func (c *call) begun() (NewSetup, error) {
 		return NewSetup{}, err
 	}
 	next, err := s.nextStep()
-	return NewSetup{Next: next, Place: placeOf(s.cfg.Target), Where: inWords(s.cfg.Target)}, err
+	place := placeOf(s.cfg.Target)
+	if keys, err := s.bucketKeys(); err == nil && s.cfg.Target.IsBucket() {
+		place.KeyID = keys.ID
+	}
+	return NewSetup{Next: next, Place: place, Where: inWords(s.cfg.Target)}, err
 }
 
 // nextStep is as in NewSetup.
@@ -136,7 +148,7 @@ func (s *session) nextStep() (string, error) {
 	if s.state.RecoveryConfirmed {
 		return "done", nil
 	}
-	if t.Host != "" {
+	if t.IsServer() {
 		if key, err := s.ssh.PinnedKey(t.Host, t.Port); err != nil {
 			return "", err
 		} else if key == nil {
@@ -219,6 +231,9 @@ func (c *call) setPlace(p Place) (NewSetup, error) {
 	}
 	if err := cfg.CheckOverlap(); err != nil {
 		return NewSetup{}, &AppError{"bad-place", "The backups cannot be kept in a folder that is backed up itself, and your own folder is.", "Choose a folder on another disk or on the network."}
+	}
+	if err := c.keepBucketKey(cfg, home, p); err != nil {
+		return NewSetup{}, err
 	}
 	if err := atomicfile.Write(c.dir.Config(), text, atomicfile.UserAndAdministrators); err != nil {
 		return NewSetup{}, err
@@ -359,7 +374,7 @@ func (a *App) AskServer(ctx context.Context) (offered OfferedServer, err error) 
 	a.offered = nil
 	err = a.unfinished(ctx, func(s *session) error {
 		t := s.cfg.Target
-		if t.Host == "" {
+		if !t.IsServer() {
 			return errNoServer
 		}
 		key, fingerprint, err := s.hostKey()
@@ -403,7 +418,7 @@ func (a *App) OwnKey(ctx context.Context) (key OwnKey, err error) {
 	defer a.shown(&err)
 	err = a.unfinished(ctx, func(s *session) error {
 		t := s.cfg.Target
-		if t.Host == "" {
+		if !t.IsServer() {
 			return errNoServer
 		}
 		line, err := s.ssh.EnsureKey()
@@ -467,7 +482,9 @@ func (a *App) CheckPlace(ctx context.Context) (checked Checked, err error) {
 // reach is connect where nobody can be asked.
 func (s *session) reach() error {
 	t := s.cfg.Target
-	if t.Host == "" {
+	if t.IsBucket() {
+		return s.prepare()
+	} else if t.IsLocal() {
 		if err := s.checkDisk(); err != nil {
 			return &AppError{"not-reachable", "The folder for the backups cannot be opened.", "Connect its disk, or choose another place."}
 		}
@@ -565,6 +582,10 @@ func newError(ctx context.Context, err error) *AppError {
 	switch restic.KindOf(err) {
 	case restic.AuthRejected:
 		return &AppError{"key-rejected", "The server does not let this computer log in yet.", "Add the key of this computer to the server. Then try again."}
+	case restic.KeyRejected:
+		return &AppError{"access-key", "The storage does not accept the access key, or does not let it write in this bucket.", "Check the name of the bucket, and at the storage provider that the key may read and write objects in it. Then go back, and type both parts of it again."}
+	case restic.NoBucket:
+		return &AppError{"no-bucket", "The storage has no bucket with this name.", "Make it at the storage provider, or go back and correct the name."}
 	case restic.Offline:
 		return &AppError{"not-reachable", "This computer cannot reach the place for the backups.", strings.TrimSpace(alert.Advice(err)) + " " + thenTry}
 	}

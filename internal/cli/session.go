@@ -15,6 +15,7 @@ import (
 
 	"github.com/tn8or/rootcellar/internal/access"
 	"github.com/tn8or/rootcellar/internal/alert"
+	"github.com/tn8or/rootcellar/internal/bucket"
 	"github.com/tn8or/rootcellar/internal/config"
 	"github.com/tn8or/rootcellar/internal/datadir"
 	"github.com/tn8or/rootcellar/internal/engine"
@@ -39,9 +40,10 @@ type session struct {
 	state   *state.State
 	secrets secrets.Store
 	ssh     sshconf.Files
-	version string   // the fingerprint of cfg as it is in the file
-	bin     string   // restic, after prepare
-	sftp    []string // restic's options to connect, after prepare
+	version string               // the fingerprint of cfg as it is in the file
+	bin     string               // restic, after prepare
+	sftp    []string             // restic's options to connect, after prepare
+	bucket  *restic.BucketAccess // after prepare, if the backups go to a bucket
 
 	photosTurn time.Duration // photos.Library.Turn
 }
@@ -194,7 +196,7 @@ func leaveOut(cfg *config.Config, own string) error {
 
 // prepare gets restic and what it needs to connect ready.
 func (s *session) prepare() (err error) {
-	if s.cfg.Target.Host != "" {
+	if s.cfg.Target.IsServer() {
 		t := s.cfg.Target
 		if s.ToolsDir != "" { // where all can read the other files, but not the log
 			if err := datadir.Dir(s.tools().SSH()).Create(); err != nil {
@@ -217,6 +219,14 @@ func (s *session) prepare() (err error) {
 			return err
 		}
 	}
+	if s.cfg.Target.IsBucket() {
+		keys, err := s.bucketKeys()
+		if err != nil {
+			return err
+		}
+		t := s.cfg.Target
+		s.bucket = &restic.BucketAccess{KeyID: keys.ID, Secret: keys.Secret, Ask: func(ctx context.Context) error { return bucket.Check(ctx, t, keys) }}
+	}
 	s.bin, err = s.Restic(s.ctx, s.tools().Restic())
 	return err
 }
@@ -224,8 +234,10 @@ func (s *session) prepare() (err error) {
 // repo returns the repository, opened with a password.
 func (s *session) repo(password string) *restic.Repo {
 	r := &restic.Runner{Bin: s.bin, Repo: sshconf.RepoURL(s.cfg.Target), Password: password, CacheDir: s.tools().Cache(), Threads: s.cfg.Threads, Connections: s.cfg.Connections}
-	if s.cfg.Target.Host != "" {
+	if s.cfg.Target.IsServer() {
 		r.SFTPArgs, r.SSHLog = s.sftp, s.ssh.LogPath()
+	} else if s.cfg.Target.IsBucket() {
+		r.Bucket = s.bucket
 	} else if s.ToolsDir != "" {
 		r.Check = s.targetIsSafe
 	}
@@ -240,7 +252,7 @@ func (s *session) open() (*restic.Repo, error) {
 	} else if err != nil {
 		return nil, fmt.Errorf("the key to the backups: %w", err)
 	}
-	if s.cfg.Target.Host == "" && s.ToolsDir != "" {
+	if s.cfg.Target.IsLocal() && s.ToolsDir != "" {
 		// What is checked is also what restic gets, and not what is in the configuration.
 		if s.cfg.Target.Path, err = datadir.TargetPath(s.cfg.Target.Path); err != nil {
 			return nil, err

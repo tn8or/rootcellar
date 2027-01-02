@@ -49,7 +49,18 @@ type Runner struct {
 	// start.
 	Check func(context.Context) error
 
+	Bucket *BucketAccess // set if Repo is in a bucket
+
 	NoLock bool // read also while another restic cleans up, which may remove what is being read
+}
+
+// BucketAccess is how restic gets into a bucket.
+type BucketAccess struct {
+	KeyID, Secret string
+	// Ask asks the storage if the bucket can be used, and returns an *Error if not. It is asked
+	// before each run, as restic tries for 15 minutes before it gives up, and after one that
+	// failed, as it may know why.
+	Ask func(context.Context) error
 }
 
 // Run runs restic and calls onLine, which may be nil, with each complete line of
@@ -108,19 +119,28 @@ func (r *Runner) runOnce(ctx context.Context, stdin string, onLine func([]byte),
 			return "", e
 		}
 	}
+	if r.Bucket != nil {
+		if err := r.Bucket.Ask(ctx); err != nil {
+			return "", r.hideSecret(err)
+		}
+	}
 	oldLog := r.clearSSHLog()
 	options := slices.Clone(r.SFTPArgs)
 	if r.Threads > 0 {
 		backend, transfers := "local", r.Threads
 		if strings.HasPrefix(r.Repo, "sftp:") {
 			backend, transfers = "sftp", max(r.Threads, r.Connections)
+		} else if r.Bucket != nil {
+			backend, transfers = "s3", max(r.Threads, r.Connections)
 		}
 		options = append(options, "-o", fmt.Sprintf("%s.connections=%d", backend, transfers))
 	}
 	if r.NoLock {
 		options = append(options, "--no-lock")
 	}
-	cmd := exec.CommandContext(ctx, r.Bin, append(options, args...)...)
+	running, stop := context.WithCancelCause(ctx)
+	defer stop(nil)
+	cmd := exec.CommandContext(running, r.Bin, append(options, args...)...)
 	cmd.Env = r.env()
 	cmd.Stdin = strings.NewReader(stdin)
 	lines := &lineQueue{ready: make(chan struct{}, 1)}
@@ -128,7 +148,11 @@ func (r *Runner) runOnce(ctx context.Context, stdin string, onLine func([]byte),
 	cmd.WaitDelay = waitDelay
 	stopGently(cmd)
 
-	wait, err := start(cmd, &lineWriter{queue: lines}, io.MultiWriter(stderr, &lineWriter{queue: lines, jsonOnly: len(args) == 0 || args[0] != "repair"}))
+	errs := []io.Writer{stderr, &lineWriter{queue: lines, jsonOnly: len(args) == 0 || args[0] != "repair"}}
+	if r.Bucket != nil {
+		errs = append(errs, &ruleWatcher{refused: func(err *Error) { stop(err) }})
+	}
+	wait, err := start(cmd, &lineWriter{queue: lines}, io.MultiWriter(errs...))
 	if err != nil {
 		return "", r.failure(ctx, -1, "", err.Error())
 	}
@@ -161,7 +185,10 @@ func (r *Runner) runOnce(ctx context.Context, stdin string, onLine func([]byte),
 			if text == "" && final == "" && waitErr != nil {
 				text = waitErr.Error()
 			}
-			return text, r.failure(ctx, code, final, text+"\n"+r.readSSHLog(oldLog))
+			if rule := (*Error)(nil); ctx.Err() == nil && errors.As(context.Cause(running), &rule) {
+				return text, r.hideSecret(rule)
+			}
+			return text, r.askWhy(ctx, r.failure(ctx, code, final, text+"\n"+r.readSSHLog(oldLog)))
 		}
 	}
 }
@@ -261,7 +288,7 @@ func (r *Runner) failure(ctx context.Context, code int, stdout, stderr string) e
 	if r.Password != "" {
 		e.Message = strings.ReplaceAll(e.Message, r.Password, "***")
 	}
-	return e
+	return r.hideSecret(e)
 }
 
 func (r *Runner) classify(code int, stdout, stderr string) *Error {
@@ -296,6 +323,14 @@ func (r *Runner) env() []string {
 		// Names are case-insensitive on Windows.
 		return strings.HasPrefix(strings.ToUpper(v), "RESTIC_")
 	})
+	if b := r.Bucket; b != nil {
+		// What others have set for their programs, such as a region, is not for this storage.
+		env = slices.DeleteFunc(env, func(v string) bool {
+			v = strings.ToUpper(v)
+			return strings.HasPrefix(v, "AWS_") || strings.HasPrefix(v, "MINIO_")
+		})
+		env = append(env, "AWS_ACCESS_KEY_ID="+b.KeyID, "AWS_SECRET_ACCESS_KEY="+b.Secret)
+	}
 	env = append(env, "RESTIC_REPOSITORY="+r.Repo, "RESTIC_PASSWORD="+r.Password)
 	if r.CacheDir != "" {
 		env = append(env, "RESTIC_CACHE_DIR="+r.CacheDir)

@@ -17,6 +17,7 @@ import (
 
 	"github.com/tn8or/rootcellar/internal/alert"
 	"github.com/tn8or/rootcellar/internal/atomicfile"
+	"github.com/tn8or/rootcellar/internal/bucket"
 	"github.com/tn8or/rootcellar/internal/config"
 	"github.com/tn8or/rootcellar/internal/datadir"
 	"github.com/tn8or/rootcellar/internal/engine"
@@ -116,7 +117,12 @@ func (s *session) exported() (b transfer.Bundle, used bool, err error) {
 	if b.RepoKey, err = s.secrets.Get(secrets.RepoKey); err != nil {
 		return none, false, err
 	}
-	if t := s.cfg.Target; t.Host != "" {
+	if s.cfg.Target.IsBucket() {
+		if b.BucketKey, err = s.secrets.Get(secrets.BucketKey); err != nil { // which open has found
+			return none, false, err
+		}
+	}
+	if t := s.cfg.Target; t.IsServer() {
 		if b.SSHKey, err = s.ssh.PrivateKey(); err != nil {
 			return none, false, err
 		}
@@ -182,7 +188,7 @@ func (s *session) handOver(path string, content transfer.Bundle) (err error) {
 	}
 
 	where := "It works on macOS, Windows and Linux. On\nanother system than this one, the whole home folder is backed up instead of the folders\nand exclude rules that you have chosen."
-	if s.cfg.Target.Host == "" {
+	if s.cfg.Target.IsLocal() {
 		where = "That must have the same system as this one, and reach the backups at\n" + s.cfg.Target.Path + "."
 	}
 	if _, err := fmt.Fprintf(s.Out, `
@@ -414,8 +420,9 @@ func (c *call) fit(b transfer.Bundle) (s *session, text string, err error) {
 	if err := cfg.CheckOverlap(); err != nil {
 		return nil, "", err
 	}
-	server := cfg.Target.Host != ""
-	if b.RepoKey == "" || b.RepositoryID == "" || b.RecoveryKey == "" || server && (b.SSHKey == "" || b.HostKey == "") {
+	server := cfg.Target.IsServer()
+	_, badKey := bucket.ParseKeys(b.BucketKey)
+	if cfg.Target.IsBucket() && badKey != nil || b.RepoKey == "" || b.RepositoryID == "" || b.RecoveryKey == "" || server && (b.SSHKey == "" || b.HostKey == "") {
 		return nil, "", errors.New("it is not complete")
 	}
 	if server {
@@ -514,18 +521,18 @@ func (s *session) useEdited() error {
 }
 
 func sameTarget(a, b config.Target) bool {
-	if a.Host == "" && b.Host == "" {
+	if a.IsLocal() && b.IsLocal() {
 		return paths.Same(filepath.Clean(a.Path), filepath.Clean(b.Path))
 	}
-	return strings.EqualFold(a.Host, b.Host) && a.Port == b.Port && a.User == b.User && a.Path == b.Path
+	return strings.EqualFold(a.Host, b.Host) && a.Port == b.Port && a.User == b.User && a.Path == b.Path && a.Bucket == b.Bucket && a.Plain == b.Plain
 }
 
 // putInPlace writes the setup in b. The configuration is last, as it shows that the rest
 // is there. After an import that was finished, the person may have changed the mail
-// password or approved a new host key, so those are kept. mailBefore is a mail password
+// password or the key of the bucket, or approved a new host key, so those are kept. mailBefore is a mail password
 // that was there before the first import, or "".
 func (s *session) putInPlace(b transfer.Bundle, text string, finished bool) (mailBefore string, err error) {
-	if t := s.cfg.Target; t.Host != "" {
+	if t := s.cfg.Target; t.IsServer() {
 		if err := s.ssh.SetPrivateKey(b.SSHKey); err != nil {
 			return "", err
 		}
@@ -545,7 +552,7 @@ func (s *session) putInPlace(b transfer.Bundle, text string, finished bool) (mai
 			}
 		}
 	}
-	for _, secret := range []struct{ name, value string }{{secrets.RepoKey, b.RepoKey}, {secrets.SMTPPassword, b.SMTPPassword}} {
+	for _, secret := range []struct{ name, value string }{{secrets.RepoKey, b.RepoKey}, {secrets.BucketKey, b.BucketKey}, {secrets.SMTPPassword, b.SMTPPassword}} {
 		if secret.value == "" {
 			continue
 		}
@@ -635,12 +642,15 @@ func (s *session) takeBack(b transfer.Bundle, mailBefore string, edited bool, wh
 func (s *session) removeImport(b transfer.Bundle, mailBefore string) error {
 	// The configuration, the state and the key are those of the file, or compare had refused.
 	err := errors.Join(removeIfThere(s.dir.Config()), removeIfThere(s.dir.State()), removeIfThere(s.dir.HomeFile()), s.secrets.Delete(secrets.RepoKey))
-	if t := s.cfg.Target; t.Host != "" {
+	if t := s.cfg.Target; t.IsServer() {
 		key, keyErr := parseHostKey(b.HostKey)
 		if keyErr == nil {
 			keyErr = s.ssh.Remove(t, b.SSHKey, key)
 		}
 		err = errors.Join(err, keyErr)
+	}
+	if b.BucketKey != "" {
+		err = errors.Join(err, s.secrets.Delete(secrets.BucketKey))
 	}
 	if b.SMTPPassword == "" {
 		return err

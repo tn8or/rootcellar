@@ -28,6 +28,8 @@ type Bundle struct {
 	SSHKey       string `json:"ssh_key"`       // private key in PEM; empty for a local target
 	HostKey      string `json:"host_key"`      // as in authorized_keys; empty for a local target
 	SMTPPassword string `json:"smtp_password"` // empty if there is none
+	// BucketKey is as in the secrets; empty if the backups do not go to a bucket.
+	BucketKey string `json:"bucket_key,omitempty"`
 }
 
 // Open returns these errors, or one that says that the file is damaged.

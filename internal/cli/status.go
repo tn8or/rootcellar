@@ -126,7 +126,7 @@ func (c *call) status() error {
 			if r, ok := progress.Read(c.dir.Progress(), f.Path, st.LastAttempt, now); ok && working {
 				c.say("%s", progressText(r))
 			}
-			if t, ok := progress.ReadTraffic(c.dir.Traffic(), st.LastAttempt, now); ok && working && s.cfg.Target.Host != "" {
+			if t, ok := progress.ReadTraffic(c.dir.Traffic(), st.LastAttempt, now); ok && working && s.cfg.Target.IsServer() {
 				network = trafficText(t)
 			}
 			if note := resumes(st); note != "" {
@@ -151,6 +151,9 @@ func (c *call) status() error {
 
 	c.say("\nThe backup storage: %s\n  Last check for damage: %s\n  Last removal of old backups: %s",
 		address(s.cfg.Target), lastTime(s.state.Check.LastSuccess, now), lastTime(s.state.Forget.LastSuccess, now))
+	if note := s.keepsBackups(); note != "" {
+		c.say("  %s", note)
+	}
 	if s.state.CleanupPaused {
 		c.say(`  Cleanup is paused, so nothing is deleted, until you run "rootcellar resume-cleanup".`)
 		if at := s.state.CheckedAll; !at.IsZero() {

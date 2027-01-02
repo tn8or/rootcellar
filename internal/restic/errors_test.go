@@ -155,7 +155,7 @@ func TestClassifyMessageKeepsSSHLines(t *testing.T) {
 
 func TestKindNames(t *testing.T) {
 	seen := map[string]bool{}
-	for kind := Unknown; kind <= PhotosIncomplete; kind++ {
+	for kind := Unknown; kind <= lastKind; kind++ {
 		if seen[kind.String()] {
 			t.Errorf("kind %d has the name %s of another one", kind, kind)
 		}
@@ -163,5 +163,15 @@ func TestKindNames(t *testing.T) {
 	}
 	if got := (PhotosIncomplete + 100).String(); got != "unknown" {
 		t.Errorf("no kind: %q", got)
+	}
+}
+
+// -1 is our own mark for "no exit code", and says nothing to a person.
+func TestErrorWithoutExitCode(t *testing.T) {
+	if got := (&Error{Kind: Offline, ExitCode: -1, Message: "nobody answers"}).Error(); got != "restic: nobody answers" {
+		t.Errorf("got %q", got)
+	}
+	if got := (&Error{Kind: Offline, ExitCode: 1, Message: "nobody answers"}).Error(); got != "restic: nobody answers (exit code 1)" {
+		t.Errorf("got %q", got)
 	}
 }

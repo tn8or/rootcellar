@@ -117,6 +117,24 @@ var explanations = map[restic.Kind]explanation{
 		todo:     "Give Rootcellar access to the folder. On a Mac, open System Settings, Privacy & Security, Full Disk Access, and turn it on for Rootcellar.",
 		macJob:   StartAgain,
 	},
+	restic.KeyRejected: {
+		atOnce:   true,
+		title:    "the backup storage rejects the access key",
+		happened: "The storage answers, but it does not accept the access key of this computer, or does not let it read and write in the bucket. Some storages say the same when there is no such bucket. No backup can be made.",
+		todo:     `Check at the storage provider that the bucket and the key are still there, and that the key may read and write objects in it. Check the name of the bucket in the configuration too. If the key is the problem, make a new one there. Then open a terminal and run "rootcellar setup --bucket-key", which asks for it. Rootcellar keeps trying.`,
+	},
+	restic.NoBucket: {
+		atOnce:   true,
+		title:    "the bucket for the backups is not there",
+		happened: "The storage answers, but it has no bucket with the name in the configuration. It may have been deleted or renamed, and the backups with it.",
+		todo:     "Check at the storage provider that the bucket is still there, and that the target in the configuration is right. If the bucket was deleted, ask the provider if it can be brought back before you do anything else.",
+	},
+	restic.LocksKept: {
+		atOnce:   true,
+		title:    "a rule of the backup storage stops the backups",
+		happened: "The bucket has a rule against deletion that covers too much. Rootcellar makes a small file in the folder locks each time it works, and must be able to delete it again.",
+		todo:     "Change the rule at the storage provider, so that it only covers config, data/, keys/ and snapshots/ in the folder of the backups, and not locks/ or index/. Rootcellar keeps trying.",
+	},
 	restic.PhotosRefused: {
 		atOnce:   true,
 		title:    "macOS does not let Rootcellar read the Photos library",

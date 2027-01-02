@@ -139,7 +139,7 @@ func (c *call) install() error {
 	c.say("\nRootcellar is installed and runs in the background, %s,\nbut has not opened the backups yet. It keeps trying. %s", afterRestart, about)
 	c.sayLog()
 	unreachable := now.Repository == restic.Offline.String() || now.Repository == restic.TargetRefused.String()
-	if t := s.cfg.Target; t.Host == "" && isShare(t.Path) && unreachable {
+	if t := s.cfg.Target; t.IsLocal() && isShare(t.Path) && unreachable {
 		return notedError{fmt.Errorf("Rootcellar cannot open the network share for the backups, %s. No backups are made until this is solved. The log %s may tell why", t.Path, c.dir.Log()), shareAdvice}
 	}
 	if now.Repository == restic.Offline.String() { // the connection may be back later
@@ -179,7 +179,7 @@ func (c *call) planInstall() (*installPlan, error) {
 // allow checks what could harm others, as the background job has more rights on Windows
 // than the person. It needs the rights of an administrator there.
 func (p *installPlan) allow() (err error) {
-	if t := p.s.cfg.Target; t.Host == "" {
+	if t := p.s.cfg.Target; t.IsLocal() {
 		// If it is not there now, the background job checks it when it is.
 		if err := p.s.checkSafety(t.Path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return fmt.Errorf("%w. Nothing was changed", err)

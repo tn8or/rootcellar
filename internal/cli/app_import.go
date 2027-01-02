@@ -331,6 +331,8 @@ func (c *call) lookAt(folders []config.Folder) map[string]folderLook {
 // inWords is a target for someone who knows no addresses.
 func inWords(t config.Target) string {
 	switch {
+	case t.IsBucket():
+		return fmt.Sprintf("the bucket %s at %s", t.Bucket, t.Host)
 	case t.Host != "" && t.User != "":
 		return fmt.Sprintf("the server %s, with the account %s", t.Host, t.User)
 	case t.Host != "":

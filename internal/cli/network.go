@@ -41,7 +41,7 @@ func (s *session) sharedFolders() []string {
 // shares is sharedFolders with the target.
 func (s *session) shares() []string {
 	shares := s.sharedFolders()
-	if t := s.cfg.Target; t.Host == "" && isShare(t.Path) {
+	if t := s.cfg.Target; t.IsLocal() && isShare(t.Path) {
 		shares = append(shares, t.Path)
 	}
 	return shares
@@ -61,7 +61,7 @@ func (s *session) checkDrives(user string) error {
 		return fmt.Errorf("the background job cannot open the data folder %s, as that drive is not there or only you see it. Use --data-dir with %s instead. Nothing was changed", s.dir, better)
 	}
 	places := folderPaths(s.cfg.Folders)
-	if s.cfg.Target.Host == "" {
+	if s.cfg.Target.IsLocal() {
 		places = append(places, s.cfg.Target.Path)
 	}
 	return s.checkPlaces(places, user)

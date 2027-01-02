@@ -22,7 +22,7 @@ function good(more = {}) {
     overview: () => overview,
     begunSetup: setup.begun,
     pickPlace: { path: "/Volumes/Backup disk" },
-    setPlace: ({ place }) => (place.kind === "server" ? setup.onServer : setup.onDisk),
+    setPlace: ({ place }) => ({ server: setup.onServer, bucket: setup.inBucket }[place.kind] ?? setup.onDisk),
     askServer: setup.offered,
     ownKey: setup.key,
     installKey: () => { allowed = true; },
@@ -111,6 +111,48 @@ test("a disk", async (t) => {
   await button(page, "Continue").click();
   await title(page, "What should be backed up?");
   assert.equal(count("setPlace"), 1);
+});
+
+test("a bucket", async (t) => {
+  let wrong = true;
+  const { page, calls, count } = await open(t, onDisk({ checkPlace: () => (wrong ? fail("access-key", "The storage does not accept the access key.", "Go back, and type it again.") : { hasBackups: false }) }));
+  await steps.place(page);
+  await page.getByLabel("Cloud storage (S3)").check();
+  await button(page, "How to make one at Cloudflare").click();
+  assert.deepEqual(calls.findLast((c) => c.name === "openHelp").args, { what: "accessKeys" });
+  const secret = page.getByLabel("Secret access key");
+  assert.equal(await secret.getAttribute("type"), "password");
+  await page.getByLabel("Address of the storage").fill("https://s3.example.com");
+  await page.getByLabel("Bucket", { exact: true }).fill("laptop");
+  await page.getByLabel("Access key ID").fill("INVENTEDKEYID");
+  await secret.fill("hunter2");
+  await button(page, "Continue").click();
+  await page.getByText("Go back, and type it again.").waitFor();
+  const place = { kind: "bucket", host: "https://s3.example.com", user: "", port: 0, path: "backup", bucket: "laptop", keyId: "INVENTEDKEYID", secret: "hunter2" };
+  assert.deepEqual(calls.findLast((c) => c.name === "setPlace").args.place, place);
+
+  // What was typed is there again, but not the secret.
+  await button(page, "Back").click();
+  await title(page, "Where should the backups go?");
+  assert.equal(await page.getByLabel("Bucket", { exact: true }).inputValue(), "laptop");
+  assert.equal(await secret.inputValue(), "");
+  await page.getByText("Leave this empty to keep it.").waitFor();
+  wrong = false;
+  await button(page, "Continue").click();
+  await title(page, "What should be backed up?");
+  assert.deepEqual(calls.findLast((c) => c.name === "setPlace").args.place, { ...place, secret: "" });
+  assert.equal(count("askServer") + count("ownKey"), 0);
+});
+
+test("the secret of a bucket is not kept where nobody sees it", async (t) => {
+  const { page } = await open(t, onDisk(), { clock: true });
+  await steps.place(page);
+  await page.getByLabel("Cloud storage (S3)").check();
+  await page.getByLabel("Secret access key").fill("hunter2");
+  await seen(page, "hidden");
+  await page.clock.fastForward(6 * 60000);
+  await seen(page, "visible");
+  assert.equal(await page.getByLabel("Secret access key").inputValue(), "");
 });
 
 test("what is typed for a server", async (t) => {
@@ -350,6 +392,15 @@ test("how the pages look", async (t) => {
       await look("mail-on");
       await switchOn(page).uncheck();
     });
+    const other = await open(t, onDisk(), { colorScheme, deviceScaleFactor: 2 });
+    await steps.place(other.page);
+    await other.page.getByLabel("Cloud storage (S3)").check();
+    await other.page.getByLabel("Address of the storage").fill("https://s3.example.com");
+    await other.page.getByLabel("Bucket", { exact: true }).fill("laptop");
+    assert.deepEqual(await tooPale(other.page), []);
+    if (process.env.PICTURES) await other.page.screenshot({ path: path.join(process.env.PICTURES, `new-bucket-${colorScheme}.png`) });
+    await endIsClear(other.page);
+    await noneTooWide(other.page);
   }
   const { page } = await open(t, good(), { viewport: { width: 560, height: 420 } });
   await page.evaluate(() => document.documentElement.style.setProperty("--size", "26px"));

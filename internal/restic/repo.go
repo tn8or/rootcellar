@@ -613,6 +613,14 @@ var (
 	notDamage = regexp.MustCompile(`^\s*((Load|List|Save)\(|download error|error for tree |The repository contains|restic |Damaged pack files|$)`)
 )
 
+// failedLoad is what restic says when it gives a file of the repository up. Its end is the reason.
+var failedLoad = regexp.MustCompile(`(?s)^Load\(<[a-z]+/[0-9a-f]*>, [0-9]+, [0-9]+\) failed: (.*)$`)
+
+// concernsStorage tells whether kind is about the way to the storage, and not about what is in it.
+func concernsStorage(kind Kind) bool {
+	return kind == Offline || kind == KeyRejected || kind == NoBucket
+}
+
 // lines keeps the first few lines that it gets, for a message that is not too long.
 type lines struct {
 	kept []string
@@ -653,6 +661,7 @@ func (r *Repo) Check(ctx context.Context, readPercent int) error {
 	} else if readPercent > 0 {
 		args = append(args, "--read-data-subset="+strconv.Itoa(readPercent)+"%")
 	}
+	refused := Unknown // why a storage with buckets did not give us a file
 	var dropped, full, missing, listFailed, cutOff, wrong bool
 	var gone, bad, unknown lines
 	err := r.runUnlocked(ctx, func(m message) {
@@ -667,6 +676,9 @@ func (r *Repo) Check(ctx context.Context, readPercent int) error {
 		}
 		// Other messages quote file names.
 		dropped = dropped || strings.HasPrefix(m.Text, "Load(<") && strings.Contains(m.Text, " failed: ssh command exited")
+		if found := failedLoad.FindStringSubmatch(m.Text); found != nil && refused == Unknown {
+			refused = cmp.Or(bucketKind(found[1]), textKind(found[1]))
+		}
 		full = full || strings.HasPrefix(m.Text, "Load(<") && r.R.localFull(m.Text)
 		missing = missing || missingPack.MatchString(m.Text)
 		listFailed = listFailed || strings.HasPrefix(m.Text, "List(data) failed: ")
@@ -695,6 +707,8 @@ func (r *Repo) Check(ctx context.Context, readPercent int) error {
 		return &Error{Kind: LocalDiskFull, ExitCode: e.ExitCode, Message: "no room for restic's cache on this machine's disk"}
 	case dropped:
 		return &Error{Kind: Offline, ExitCode: e.ExitCode, Message: "the connection was lost during the check"}
+	case concernsStorage(refused):
+		return &Error{Kind: refused, ExitCode: e.ExitCode, Message: "the storage did not give its files during the check"}
 	case listFailed:
 		return &Error{Kind: Offline, ExitCode: e.ExitCode, Message: "the target could not list its data files"}
 	}

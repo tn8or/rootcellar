@@ -69,6 +69,7 @@ func TestStatesOfThePage(t *testing.T) {
 
 		Begun    cli.NewSetup       `json:"begun"`
 		OnServer cli.NewSetup       `json:"onServer"`
+		InBucket cli.NewSetup       `json:"inBucket"`
 		OnDisk   cli.NewSetup       `json:"onDisk"`
 		Offered  cli.OfferedServer  `json:"offered"`
 		Key      cli.OwnKey         `json:"key"`
