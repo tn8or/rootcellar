@@ -92,6 +92,14 @@ func (e *fake) RuleForPath(_ context.Context, path string, _ []string) ([]cli.Ru
 	e.note("leave out " + path)
 	return []cli.Rule{{Rule: path}}, nil
 }
+func (e *fake) Suggestions(context.Context) ([]config.SuggestionGroup, error) {
+	e.note("suggestions")
+	return []config.SuggestionGroup{{About: "Caches", Rules: []string{"x"}}}, nil
+}
+func (e *fake) SaveSuggestions(_ context.Context, add, shown []string) error {
+	e.note("add " + strings.Join(add, ",") + " of " + strings.Join(shown, ","))
+	return e.saveErr
+}
 
 func newPages(t *testing.T) (*fake, func(name, args string, parts ...string)) {
 	e := &fake{t: t}
@@ -252,4 +260,29 @@ func TestNoDialog(t *testing.T) {
 	e.pages.Choose = func(Kind) (string, error) { return "", errors.New("no window") }
 	want("pickFolder", `{"draft":{"folders":[],"rules":[]}}`, "did not open")
 	want("pickRule", `{"kind":"file","folders":[]}`, "did not open")
+}
+
+func TestSuggestions(t *testing.T) {
+	e, want := newPages(t)
+	want("suggestions", "{}", `"about":"Caches"`, `"data":false`, `"rules":["x"]`)
+	want("saveSuggestions", `{"add":["x"],"shown":["x","y"]}`, `"state":"used"`)
+	want("saveSuggestions", `{"add":[],"shown":["x"]}`, `"state":""`) // which changes nothing to use
+	e.saveErr = errors.New("no")
+	want("saveSuggestions", `{"add":["x"],"shown":["x"]}`, `"error"`)
+	if did := []string{"suggestions", "add x of x,y", "use", "add  of x", "add x of x"}; !slices.Equal(e.did, did) {
+		t.Errorf("did %q", e.did)
+	}
+}
+
+func TestSuggestionsWaitForTheBackup(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		e, want := newPages(t)
+		e.runs("one", nil)
+		want("saveSuggestions", `{"add":["x"],"shown":["x"]}`, `"state":"later"`)
+		e.runs("", nil)
+		time.Sleep(time.Minute)
+		if did := []string{"add x of x", "use"}; !slices.Equal(e.did, did) {
+			t.Errorf("did %q", e.did)
+		}
+	})
 }

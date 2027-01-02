@@ -16,6 +16,7 @@ import (
 
 	"github.com/tn8or/rootcellar/desktop/internal/getback"
 	"github.com/tn8or/rootcellar/internal/cli"
+	"github.com/tn8or/rootcellar/internal/config"
 )
 
 func get(p *Page, method, path string) *httptest.ResponseRecorder {
@@ -28,7 +29,7 @@ func TestPage(t *testing.T) {
 	p := New(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("bridge")) }))
 	for path, kind := range map[string]string{
 		"/": "text/html", "/style.css": "text/css", "/app.js": "text/javascript", "/bridge.js": "text/javascript",
-		"/paths.js": "text/javascript", "/setup.js": "text/javascript", "/folders.js": "text/javascript", "/restore.js": "text/javascript", "/texts.js": "text/javascript", "/icon.svg": "image/svg+xml", "/ground-light.svg": "image/svg+xml", "/ground-dark.svg": "image/svg+xml", "/bridge": "",
+		"/paths.js": "text/javascript", "/setup.js": "text/javascript", "/folders.js": "text/javascript", "/restore.js": "text/javascript", "/suggestions.js": "text/javascript", "/texts.js": "text/javascript", "/icon.svg": "image/svg+xml", "/ground-light.svg": "image/svg+xml", "/ground-dark.svg": "image/svg+xml", "/bridge": "",
 	} {
 		w := get(p, http.MethodGet, path)
 		if w.Code != http.StatusOK || !strings.HasPrefix(w.Header().Get("Content-Type"), kind) || w.Body.Len() == 0 {
@@ -82,6 +83,8 @@ func TestStatesOfThePage(t *testing.T) {
 		Picked   cli.PickedFolder   `json:"picked"`
 		Rules    []cli.Rule         `json:"rules"`
 		Within   []cli.Within       `json:"within"`
+
+		Suggestions []config.SuggestionGroup `json:"suggestions"`
 	}))
 	sameAsSent(t, "test/history.json", new(struct {
 		History    cli.Runs       `json:"history"`

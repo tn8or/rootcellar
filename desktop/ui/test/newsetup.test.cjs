@@ -79,7 +79,7 @@ test("a Storage Box, from nothing to the backups", async (t) => {
   assert.ok(last.includes("recovery code") && !last.includes("setup file"), last);
   await button(page, "Show my backups").click();
   await title(page, states.ok.headline);
-  const did = calls.map((c) => c.name).filter((name) => !["about", "ready", "overview"].includes(name));
+  const did = calls.map((c) => c.name).filter((name) => !["about", "ready", "overview", "suggestions"].includes(name));
   assert.deepEqual(did, ["begunSetup", "setPlace", "askServer", "approveServer", "checkPlace", "ownKey", "installKey", "checkPlace", "folders", "saveFolders", "folders", "newCode", "confirmCode", "install", "placed", "finish"]);
   const args = (name) => calls.find((c) => c.name === name).args;
   // The account is in the name of the server.

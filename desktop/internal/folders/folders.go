@@ -28,6 +28,8 @@ type Engine interface {
 	Within(ctx context.Context, draft cli.Draft) ([]cli.Within, error)
 	NewRule(ctx context.Context, rule string, folders []string) ([]cli.Rule, error)
 	RuleForPath(ctx context.Context, path string, folders []string) ([]cli.Rule, error)
+	Suggestions(ctx context.Context) ([]config.SuggestionGroup, error)
+	SaveSuggestions(ctx context.Context, add, shown []string) error
 }
 
 // Kind is what the person chooses in the system's dialog.
@@ -58,14 +60,16 @@ type Pages struct {
 // Funcs returns what the page can call.
 func (p *Pages) Funcs() map[string]bridge.Func {
 	return map[string]bridge.Func{
-		"folders":     bridge.Call(p.folders),
-		"pickFolder":  bridge.Call(p.pickFolder),
-		"within":      bridge.Call(p.within),
-		"pickRule":    bridge.Call(p.pickRule),
-		"checkRule":   bridge.Call(p.checkRule),
-		"saveFolders": bridge.Call(p.save),
-		"testMail":    bridge.Call(p.testMail),
-		"unsaved":     bridge.Call(p.setUnsaved),
+		"folders":         bridge.Call(p.folders),
+		"pickFolder":      bridge.Call(p.pickFolder),
+		"within":          bridge.Call(p.within),
+		"pickRule":        bridge.Call(p.pickRule),
+		"checkRule":       bridge.Call(p.checkRule),
+		"saveFolders":     bridge.Call(p.save),
+		"testMail":        bridge.Call(p.testMail),
+		"unsaved":         bridge.Call(p.setUnsaved),
+		"suggestions":     bridge.Call(p.suggestions),
+		"saveSuggestions": bridge.Call(p.saveSuggestions),
 	}
 }
 
@@ -188,9 +192,29 @@ func (p *Pages) save(ctx context.Context, args struct {
 		}
 	}
 	p.mu.Unlock()
+	return p.saveWith(ctx, args.Use, func(ctx context.Context) error { return p.Engine.SaveFolders(ctx, args.Change, args.Version) })
+}
+
+// suggestions returns the exclude rules that the person should be asked about.
+func (p *Pages) suggestions(ctx context.Context, _ struct{}) ([]config.SuggestionGroup, error) {
+	return work(p, ctx, p.Engine.Suggestions)
+}
+
+// saveSuggestions saves what the person has answered about the rules in Shown. Nobody is asked
+// about a backup that runs, so what is added is used after that. State is "" if nothing is.
+func (p *Pages) saveSuggestions(ctx context.Context, args struct{ Add, Shown []string }) (saved, error) {
+	write := func(ctx context.Context) error { return p.Engine.SaveSuggestions(ctx, args.Add, args.Shown) }
+	if len(args.Add) == 0 {
+		return work(p, ctx, func(ctx context.Context) (saved, error) { return saved{}, write(ctx) })
+	}
+	return p.saveWith(ctx, false, write)
+}
+
+// saveWith does what save says, with write for the saving.
+func (p *Pages) saveWith(ctx context.Context, use bool, write func(context.Context) error) (saved, error) {
 	return work(p, ctx, func(ctx context.Context) (saved, error) {
 		running := ""
-		if !args.Use {
+		if !use {
 			var err error
 			if running, err = p.Engine.RunningBackup(ctx); err != nil {
 				return saved{}, err
@@ -200,7 +224,7 @@ func (p *Pages) save(ctx context.Context, args struct {
 			p.Quiet.Store(true)
 			defer p.Quiet.Store(false)
 		}
-		if err := p.Engine.SaveFolders(ctx, args.Change, args.Version); err != nil {
+		if err := write(ctx); err != nil {
 			return saved{}, err
 		}
 		number := p.saves.Add(1)

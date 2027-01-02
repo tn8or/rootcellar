@@ -43,6 +43,9 @@ func (d Dir) State() string  { return d.path("state.json") }
 // History is how the backups went, as runlog.Add saves it.
 func (d Dir) History() string { return d.path("history.json") }
 
+// Offered has the suggested exclude rules that the person has decided about.
+func (d Dir) Offered() string { return d.path("offered.json") }
+
 // HomeFile is where SetHome saves the home folder.
 func (d Dir) HomeFile() string { return d.path("home") }
 

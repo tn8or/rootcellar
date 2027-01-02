@@ -193,6 +193,7 @@ main {
 /* The pages for the first start. */
 #setup,
 #edit,
+#offer,
 #past {
   display: flex;
   flex: 1 0 auto;
@@ -211,6 +212,7 @@ main {
 
 #setup-title,
 #edit-title,
+#offer-title,
 #past-title {
   font-size: 1.7rem;
   font-weight: 600;
@@ -221,18 +223,21 @@ main {
 /* It has the keyboard only so that it is read out. */
 #setup-title:focus-visible,
 #edit-title:focus-visible,
+#offer-title:focus-visible,
 #past-title:focus-visible {
   outline: none;
 }
 
 #setup-text,
 #edit-text,
+#offer-text,
 #past-text {
   margin-top: 0.5rem;
 }
 
 #setup-body,
 #edit-body,
+#offer-body,
 #past-body {
   margin-top: 1.5rem;
   padding-bottom: 1.6rem; /* more than the fade above the buttons, which covers what is there */
@@ -240,7 +245,7 @@ main {
 }
 
 /* What is scrolled into sight stops above the buttons and the fade. */
-:is(#setup-body, #edit-body, #past-body) :is(details, summary, button, input, select) {
+:is(#setup-body, #edit-body, #offer-body, #past-body) :is(details, summary, button, input, select) {
   scroll-margin-bottom: 6.2rem;
 }
 
@@ -283,6 +288,7 @@ main {
 
 #setup-body summary,
 #edit-body summary,
+#offer-body summary,
 #past-body summary {
   color: var(--quiet);
 }
@@ -290,6 +296,7 @@ main {
 /* The buttons and what goes on stay in sight when a page is longer than the window. */
 #setup-foot,
 #edit-foot,
+#offer-foot,
 #past-foot {
   position: sticky;
   bottom: 0;
@@ -300,6 +307,7 @@ main {
 
 #setup-foot::before,
 #edit-foot::before,
+#offer-foot::before,
 #past-foot::before {
   position: absolute;
   right: 0;
@@ -313,12 +321,14 @@ main {
 
 #setup-foot .answer,
 #edit-foot .answer,
+#offer-foot .answer,
 #past-foot .answer {
   margin-top: 0;
 }
 
 #setup-buttons,
 #edit-buttons,
+#offer-buttons,
 #past-buttons {
   display: flex;
   flex-wrap: wrap;
@@ -329,12 +339,14 @@ main {
 
 #setup-back,
 #edit-back,
+#offer-back,
 #past-back {
   margin-right: auto;
 }
 
 #setup-buttons button,
 #edit-buttons button,
+#offer-buttons button,
 #past-buttons button {
   min-width: 6rem;
 }
@@ -592,8 +604,43 @@ code.recovery {
   margin-top: 0.7rem;
 }
 
-#edit-work {
+#edit-work,
+#offer-work {
   margin-top: 0.5rem;
+}
+
+/* The page that suggests more excludes. */
+.suggestion > label,
+.suggestion .rules > li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+}
+
+.suggestion > label > input,
+.suggestion .rules input {
+  margin-top: 0.1rem;
+}
+
+.suggestion > .problem,
+.suggestion > details {
+  margin: 0.35rem 0 0 1.75rem;
+}
+
+.suggestion > .problem {
+  color: var(--attention);
+}
+
+.suggestion .rules > li {
+  justify-content: flex-start;
+}
+
+.suggestion .rules label {
+  display: contents;
+}
+
+#offer-body > p {
+  margin-top: 0.9rem;
 }
 
 .edit-folder {

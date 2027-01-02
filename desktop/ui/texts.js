@@ -459,6 +459,19 @@ export const texts = {
     "not-installedDo": "Rootcellar is not installed to run by itself with this setup. This page tells what to do.",
   },
 
+  // The page that comes up when a new version suggests more exclude rules.
+  offer: {
+    title: "Exclude more from backup?",
+    text: "Rootcellar suggests this now. It is not excluded on this computer yet.",
+    rules: "The exact rules ({count})",
+    data: "This can be data that you have nowhere else. Choose it only if you can do without a backup.",
+    after: "Nothing is changed before you choose. What you do not exclude now is not suggested again. You can change all of it later under Backup settings.",
+    later: "Ask me later",
+    exclude: "Exclude what is marked",
+    nothing: "Exclude nothing",
+    saving: "Saving…",
+  },
+
   getBack: "Restore files…",
 
   // The pages for restoring files. Times and numbers are in the page's own words.

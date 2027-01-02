@@ -189,6 +189,20 @@ Only one app can be open, and the one that is open already takes the second star
 
 If the person keeps the other one, or it has not ended after two minutes, it comes forward.
 
+### New suggested excludes
+
+A new version can suggest more exclude rules than the one that a setup was made with. Then the page in `suggestions.js` comes up in place of the state, once for each time that the app is opened, until it is answered. `App.Suggestions` in `app_suggest.go` finds the rules.
+
+- **When:** the background job runs, there is no older version to update, and the person has not begun anything else.
+- **What:** the rules in `suggested.go` that are not in the configuration and that the person has not decided about. One that could not change anything is not shown: it is about a place outside the folders, or what it names is excluded already. It is asked about when that is no longer so. One that would exclude all of a folder is not shown either.
+- **What was decided** is in `offered.json` in the data folder: every suggested rule that was once in the configuration when the app looked, and every one that was on the page when it was answered. So a rule that the person removes, or says no to, is not suggested again. `setup` writes the file together with its example, and a setup file takes it along to a computer with the same system. It is not in the configuration, as a no would then start the background job again.
+- **A setup from before there was such a file** is asked about all that it lacks, as nobody knows what was removed on purpose. That happens once.
+- **Marked in advance** is what can be made or fetched again. What can be data of the person, as in Docker, has `data` in `suggested.go` and is not.
+- **A rule that is changed in `suggested.go`** is a new one, as its text is its name.
+- **If a backup runs,** it is not stopped. The new rules are used when it has ended, as with "Save and apply later".
+
+`node desktop/ui/test/server.cjs ok suggest` shows the page in a browser.
+
 ### Installing on a Mac
 
 - The app installs by itself, as the person has the rights that it needs.

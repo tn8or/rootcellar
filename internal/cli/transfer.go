@@ -87,7 +87,7 @@ func (s *session) exported() (b transfer.Bundle, used bool, err error) {
 		return none, false, err
 	}
 
-	b = transfer.Bundle{System: runtime.GOOS, Config: string(text)}
+	b = transfer.Bundle{System: runtime.GOOS, Config: string(text), Offered: strings.Join(s.offered(text), "\n")}
 	if s.cfg.Alert.SMTPUser != "" {
 		b.SMTPPassword, err = s.secrets.Get(secrets.SMTPPassword)
 		if errors.Is(err, secrets.ErrNotFound) {
@@ -580,6 +580,11 @@ func (s *session) putInPlace(b transfer.Bundle, text string, finished bool) (mai
 	if finished {
 		return "", nil
 	}
+	if b.Offered != "" && b.System == runtime.GOOS {
+		if err := s.keepOffered(strings.Split(b.Offered, "\n")); err != nil {
+			return "", err
+		}
+	}
 	return mailBefore, atomicfile.Write(s.dir.Config(), []byte(text), atomicfile.UserAndAdministrators)
 }
 
@@ -641,7 +646,7 @@ func (s *session) takeBack(b transfer.Bundle, mailBefore string, edited bool, wh
 
 func (s *session) removeImport(b transfer.Bundle, mailBefore string) error {
 	// The configuration, the state and the key are those of the file, or compare had refused.
-	err := errors.Join(removeIfThere(s.dir.Config()), removeIfThere(s.dir.State()), removeIfThere(s.dir.HomeFile()), s.secrets.Delete(secrets.RepoKey))
+	err := errors.Join(removeIfThere(s.dir.Config()), removeIfThere(s.dir.State()), removeIfThere(s.dir.Offered()), removeIfThere(s.dir.HomeFile()), s.secrets.Delete(secrets.RepoKey))
 	if t := s.cfg.Target; t.IsServer() {
 		key, keyErr := parseHostKey(b.HostKey)
 		if keyErr == nil {
