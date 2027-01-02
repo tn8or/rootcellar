@@ -68,18 +68,13 @@ test("where nothing can be backed up, no button offers it", async (t) => {
   }
 });
 
-test("the button of a folder is quiet until the folder is pointed at", async (t) => {
+test("the button of a folder looks like the others, also when nothing points at it", async (t) => {
   const { page } = await open(t, { overview: states.ok });
-  const row = page.locator("#folders li").first();
-  const edge = () => row.locator("button").evaluate((e) => getComputedStyle(e).borderTopColor);
-  const none = "rgba(0, 0, 0, 0)";
-  assert.equal(await edge(), none);
-  await row.hover();
-  assert.notEqual(await edge(), none);
+  const edge = (button) => button.evaluate((e) => getComputedStyle(e).borderTopColor);
   await page.mouse.move(0, 0);
-  assert.equal(await edge(), none);
-  await row.locator("button").focus();
-  assert.notEqual(await edge(), none);
+  const others = await edge(page.locator("#all"));
+  assert.notEqual(others, "rgba(0, 0, 0, 0)");
+  assert.equal(await edge(page.locator("#folders li button").first()), others);
 });
 
 test("lists and the page itself are known to a screen reader", async (t) => {
@@ -361,7 +356,7 @@ test("a backup while nothing runs offers Start", async (t) => {
   let state = states.ok; // as it was a moment ago
   const { page, calls } = await open(t, {
     overview: () => state,
-    backUpNow: () => { throw { code: "not-running", text: "Nothing was backed up, as Rootcellar does not run.", do: "Press Start." }; },
+    backUpNow: () => { throw { code: "not-running", text: "Nothing was backed up, as Rootcellar is stopped.", do: "Press Start." }; },
     start: () => { state = states.starting; },
   });
   await page.getByRole("button", { name: "Back up all now" }).click();

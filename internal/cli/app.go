@@ -167,7 +167,7 @@ func (a *App) BackUpNow(ctx context.Context, folder string) (err error) {
 	case held && holder.Command != "run":
 		return busyWith(holder.Command)
 	case !held:
-		return &AppError{"not-running", "Nothing was backed up, as Rootcellar does not run.", "Press Start. What is due is then backed up by itself."}
+		return &AppError{"not-running", "Nothing was backed up, as Rootcellar is stopped.", "Press Start. What is due is then backed up by itself."}
 	case holder.Config == "":
 		return &AppError{"starting", "Rootcellar is just starting.", "Try again in a moment."}
 	case holder.Config != s.version:

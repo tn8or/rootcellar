@@ -25,6 +25,7 @@ var (
 		`Then run "rootcellar start"`, `Then press Start`,
 		`Start it with "rootcellar start".`, `Press Start to start it.`,
 		`To ask now, run "rootcellar backup photos"`, `To ask now, press Back up now`,
+		`Exclude those in the configuration,`, `Leave those out on the page `+changePage+`,`,
 		`exclude them in the configuration`, `leave them out on the page `+changePage,
 		`to exclude in the configuration, and restart in the same way`, `to what is left out, on the page `+changePage,
 		`To include them all, set cloud_files to true in the configuration.`, `To include them all, turn on `+cloudSwitch+` on the page `+changePage+`.`,

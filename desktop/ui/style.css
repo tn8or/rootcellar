@@ -930,12 +930,6 @@ button[aria-disabled="true"] {
   opacity: 0.6;
 }
 
-/* One in each row is too much to look at all the time. */
-.folder:not(:hover, :focus-within) .one {
-  border-color: transparent;
-  background: none;
-}
-
 .answer {
   display: flex;
   flex-wrap: wrap;
