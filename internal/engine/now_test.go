@@ -12,6 +12,7 @@ import (
 
 	"github.com/tn8or/rootcellar/internal/config"
 	"github.com/tn8or/rootcellar/internal/restic"
+	"github.com/tn8or/rootcellar/internal/state"
 )
 
 func TestBackUp(t *testing.T) {
@@ -132,6 +133,41 @@ func TestMore(t *testing.T) {
 	b.repo.more = false
 	b.wantCalls(3*time.Minute, "backup /a")
 	b.wantCalls(4 * time.Minute)
+}
+
+// When all backups of a folder were deleted, nothing of the old ones may count.
+func TestForgetFolder(t *testing.T) {
+	b := newBench(t, every4h("/a"), every4h("/b")).succeeded("/a", "/b").maintained()
+	b.State.Folders["/gone"] = b.State.Folders["/a"]
+	b.ForgetFolder("/gone")
+	if _, left := b.saved().Folders["/gone"]; left {
+		t.Error("a folder that is not in the configuration is still in the state")
+	}
+	b.wantCalls(time.Second) // nothing to do for it, or for the others
+
+	b.ForgetFolder("/b")
+	s := b.saved().Folders["/b"]
+	if !s.LastSuccess.IsZero() || !s.NoSuccessSince.Equal(b.Engine.now()) || !b.hurry {
+		t.Errorf("state %+v, hurry %v, at %v", s, b.hurry, b.Engine.now())
+	}
+	b.wantCalls(2*time.Second, "backup /b") // not first after 4 hours
+}
+
+// The backup that runs is not one of those that were deleted, and it must not look ended.
+func TestForgetFolderDuringBackup(t *testing.T) {
+	b := newBench(t, every4h("/a")).maintained()
+	since := b.Engine.now().Add(-time.Hour)
+	b.State.Folders = map[string]state.FolderState{"/a": {NoSuccessSince: since}}
+	b.repo.during = func(string) {
+		b.ForgetFolder("/a")
+		if s := b.State; s.BackingUp != "/a" || !s.Folders["/a"].NoSuccessSince.Equal(since) {
+			t.Errorf("backing up %q, state %+v", s.BackingUp, s.Folders["/a"])
+		}
+	}
+	b.wantCalls(time.Second, "backup /a")
+	if b.saved().Folders["/a"].LastSuccess.IsZero() {
+		t.Error("the backup that ran does not count")
+	}
 }
 
 // The last good backup may be newer than the interval, but the person wanted a new
