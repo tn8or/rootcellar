@@ -197,6 +197,9 @@ func noBare(t *testing.T, o Overview) {
 		if bare.MatchString(text) {
 			t.Errorf("it says %q", text)
 		}
+		if strings.Contains(strings.ToLower(text), "exclude th") {
+			t.Errorf("it names the file, and not the page: %q", text)
+		}
 	}
 }
 

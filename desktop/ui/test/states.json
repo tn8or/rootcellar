@@ -393,7 +393,7 @@
    {
     "code": "stopped",
     "title": "Backups are stopped",
-    "do": "Rootcellar does not run, so nothing is backed up by itself. Press Start.",
+    "do": "Rootcellar is stopped, so nothing is backed up by itself. Press Start.",
     "since": "",
     "folder": "",
     "details": "",

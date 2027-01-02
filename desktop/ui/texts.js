@@ -279,7 +279,7 @@ export const texts = {
     later: "Your changes are saved, but not used yet.",
     laterDo: "Rootcellar uses them by itself when the backup has ended, if this app is still open then. Otherwise, press Start again on this page.",
     waits: "Your changes are saved.",
-    waitsDo: "Rootcellar does not run now. It uses them when it starts.",
+    waitsDo: "Rootcellar is stopped now. It uses them when it starts.",
     window: "Your changes are saved, but not used yet.",
     windowDo: "Rootcellar runs in a window. Stop the command there, and run it again.",
     "not-installed": "Your changes are saved, but not used yet.",

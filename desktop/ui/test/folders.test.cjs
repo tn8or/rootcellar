@@ -336,7 +336,7 @@ test("a failure to start again is told as that", async (t) => {
 });
 
 test("saved for a program that does not run", async (t) => {
-  for (const [state, text] of [["waits", "Rootcellar does not run now."], ["window", "Rootcellar runs in a window."], ["not-installed", "not installed to run by itself with this setup"]]) {
+  for (const [state, text] of [["waits", "Rootcellar is stopped now."], ["window", "Rootcellar runs in a window."], ["not-installed", "not installed to run by itself with this setup"]]) {
     const { page } = await start(t, { saveFolders: { state } });
     await button(page, "Remove *.tmp").click();
     await button(page, "Save").click();

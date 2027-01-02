@@ -333,7 +333,7 @@ func (l *look) running(s *session, b background) {
 		l.busy = append(l.busy, Note{"soon", "Rootcellar starts in a few minutes"})
 	case jobStopped:
 		o.Service, l.nothingRuns = "stopped", true
-		l.service("stopped", "Backups are stopped", "Rootcellar does not run, so nothing is backed up by itself. Press Start.", "start")
+		l.service("stopped", "Backups are stopped", "Rootcellar is stopped, so nothing is backed up by itself. Press Start.", "start")
 	case jobUnknown:
 		o.Service, l.notKnown = "unknown", true
 	default:
