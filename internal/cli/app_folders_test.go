@@ -147,6 +147,46 @@ func TestSaveFolders(t *testing.T) {
 	}
 }
 
+func TestSavePhotos(t *testing.T) {
+	m := newMachine(t)
+	m.withFolders()
+	m.withPhotos()
+	a := m.app()
+	got := m.folders(a)
+	if got.Photos != "on" || got.PhotosPortion != 5 || got.PhotosKeepFree != 10 || got.PhotosLeastFree != 5 {
+		t.Errorf("%+v", got)
+	}
+	before := m.text()
+	err := a.SaveFolders(t.Context(), config.Change{Photos: &config.PhotosChange{Enabled: true, Portion: 5, KeepFree: 4}}, got.Version)
+	wantError(t, err, "refused", "at least 5GB")
+	if strings.Contains(err.Error(), "keep_free") || m.text() != before {
+		t.Errorf("%v\n%s", err, m.text())
+	}
+	if err := a.SaveFolders(t.Context(), config.Change{Photos: &config.PhotosChange{Enabled: false}}, got.Version); err != nil {
+		t.Fatal(err)
+	}
+	if want := strings.Replace(before, "enabled: true", "enabled: false", 1); m.text() != want {
+		t.Errorf("got\n%s\nwant\n%s", m.text(), want)
+	}
+	// What is written is suggested again.
+	if got = m.folders(a); got.Photos != "off" || got.PhotosSaved != "" || got.PhotosPortion != 5 || got.PhotosKeepFree != 10 {
+		t.Errorf("off: %+v", got)
+	}
+}
+
+// No other system has a Photos library.
+func TestSavePhotosWithoutPhotos(t *testing.T) {
+	m := newMachine(t)
+	m.withFolders()
+	a, before := m.app(), m.text()
+	got := m.folders(a)
+	err := a.SaveFolders(t.Context(), config.Change{Photos: &config.PhotosChange{Enabled: true, Portion: 10, KeepFree: 10}}, got.Version)
+	wantError(t, err, "refused", "nly a Mac has a Photos library")
+	if got.Photos != "" || m.text() != before {
+		t.Errorf("%+v\n%s", got, m.text())
+	}
+}
+
 func TestSaveFoldersRefuses(t *testing.T) {
 	add := func(path string, rules ...string) config.Change {
 		return config.Change{Add: []config.NewFolder{{Path: path, Every: "24h", Exclude: rules}}}

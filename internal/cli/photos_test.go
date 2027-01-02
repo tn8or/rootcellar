@@ -161,10 +161,10 @@ func TestOverviewOfPhotos(t *testing.T) {
 			facts: []string{"In the backup: 400 of 1000 photos and videos (5.0 GB)", "Could not be fetched: 2", "No longer in Photos: 3. New backups leave them out 30 days after they disappeared"}},
 		"no room": {state: well, report: func(r *photos.Report) { r.Waits, r.KeepFree = "space", 20e9 }, problem: restic.PhotosIncomplete.String(),
 			headline: "The Photos library waits for space on this Mac",
-			facts:    []string{"In the backup: 400 of 1000 photos and videos (5.0 GB)", "Waiting for space: it fetches more when over 20.0 GB is free, and looks about once an hour. What is fetched is safe in the backup. macOS may free some space by itself. To go on sooner, free some on this Mac"}},
+			facts:    []string{"In the backup: 400 of 1000 photos and videos (5.0 GB)", "Waiting for space: it fetches more when over 20.0 GB is free, and looks about once an hour. What is fetched is safe in the backup. macOS may free some space by itself. To go on sooner, free some on this Mac, or set a lower limit on the page \"Backup settings…\""}},
 		// The report is from before, as this one did not get as far as to the photos.
 		"failed since": {state: well, report: func(r *photos.Report) { r.Waits, r.KeepFree = "space", 20e9 }, problem: restic.WrongPassword.String(),
-			headline: "This computer can no longer open the backups", facts: []string{"In the backup: 400 of 1000 photos and videos (5.0 GB)", "Waiting for space: it fetches more when over 20.0 GB is free, and looks about once an hour. What is fetched is safe in the backup. macOS may free some space by itself. To go on sooner, free some on this Mac"}},
+			headline: "This computer can no longer open the backups", facts: []string{"In the backup: 400 of 1000 photos and videos (5.0 GB)", "Waiting for space: it fetches more when over 20.0 GB is free, and looks about once an hour. What is fetched is safe in the backup. macOS may free some space by itself. To go on sooner, free some on this Mac, or set a lower limit on the page \"Backup settings…\""}},
 		"no connection": {state: well, report: func(r *photos.Report) { r.Waits = "iCloud" }, problem: restic.PhotosIncomplete.String(),
 			headline: "Not all photos are in the backup yet", details: "The Photos library is not done",
 			facts: []string{"In the backup: 400 of 1000 photos and videos (5.0 GB)"}},
@@ -230,7 +230,7 @@ func TestOverviewWithoutPhotos(t *testing.T) {
 	m.save(nil)
 	tells := func() bool {
 		return slices.ContainsFunc(m.overview(m.app()).LeftOut, func(text string) bool {
-			return strings.HasPrefix(text, "The Photos library is not backed up as such. If this Mac") && !strings.Contains(text, "\n")
+			return strings.HasPrefix(text, "The Photos library is not backed up as such. If this Mac") && strings.HasSuffix(text, `turn on "Back up the Photos library" on the page "Backup settings…".`) && !strings.Contains(text, "\n")
 		})
 	}
 	if tells() {

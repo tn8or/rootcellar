@@ -88,7 +88,7 @@ To update, delete the old download first, or the new one gets another name, such
 
 #### The Photos library
 
-If Photos on your Mac is set to "Optimize Mac Storage", most of your originals are only in iCloud, and a backup of your folders does not have them. To back them up too, set `enabled` under `photos` in the configuration, and add it if it is not there. It is a setting of its own, and not one of the `folders`:
+If Photos on your Mac is set to "Optimize Mac Storage", most of your originals are only in iCloud, and a backup of your folders does not have them. To back them up too, turn on "Back up the Photos library" in the app, under "Backup settings…", and press Save. Or set `enabled` under `photos` in the configuration, and add it if it is not there. It is a setting of its own, and not one of the `folders`:
 
 ```yaml
 folders:
@@ -100,7 +100,7 @@ photos:
   keep_free: 10GB   # nothing is fetched when less is free
 ```
 
-Then run `rootcellar restart`. macOS asks if Rootcellar may read your photos. Choose full access. Nothing in Photos or iCloud is changed. The first time can take days, and other folders are backed up in between. `status` shows how far it is. To restore, use `photos` as the folder: `rootcellar restore latest photos/2024/05 --to ~/restored`.
+After a change in the file, run `rootcellar restart`. macOS asks if Rootcellar may read your photos. Choose full access. Nothing in Photos or iCloud is changed. The first time can take days, and other folders are backed up in between. `status` shows how far it is. To restore, use `photos` as the folder: `rootcellar restore latest photos/2024/05 --to ~/restored`.
 
 If you also back up your whole home folder or `~/Pictures`, add `~/Pictures/*.photoslibrary` to `exclude`. That is where Photos keeps its own files: previews, which it can make again, and copies of what is fetched, which would be read twice. It also holds keywords and the names of people, which `photos` does not get. Leave the rule out if you want a copy of those.
 

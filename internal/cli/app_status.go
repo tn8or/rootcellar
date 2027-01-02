@@ -529,7 +529,7 @@ func (l *look) leftOut(s *session, setup *loadedSetup) {
 		add("Of the Photos library, %d that could not be fetched from Photos.", n)
 	}
 	if setup.photosNote != "" {
-		add("%s", unwrapped(setup.photosNote))
+		add("%s", l.inWindow(l.c, unwrapped(setup.photosNote)))
 	}
 }
 

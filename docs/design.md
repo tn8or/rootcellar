@@ -96,7 +96,7 @@ alert: { no_success_for: 3d, mail_to: me@example.com, smtp_host: mail.example.co
 
 ## The Photos library
 
-Off unless `photos: enabled: true` is in the configuration. It backs up all photos and videos, also what is only in iCloud, without room for them all on the Mac.
+Off unless `photos: enabled: true` is in the configuration, where the window can set it too. It backs up all photos and videos, also what is only in iCloud, without room for them all on the Mac.
 
 - **Reading:** `rootcellar-photos`, a small Swift program in the app, asks Photos for a list and for the files, with Apple's PhotoKit. It never changes anything. Each asset gives its original, both parts of a Live Photo, the edited version and the edits. Hidden photos are included. Shared albums are not. Whether those of an iCloud Shared Photo Library are has not been tried.
 - **Staging folder:** the files are fetched in portions (`portion`) to `photos/library` in the data folder, as `2024/05/IMG_1234_1a2b3c4d.HEIC`, and restic backs up that folder as any other. Then each file is replaced with a placeholder of the same name, size and time, which takes no space. restic takes it for the unchanged file and points to the data that it has. So every snapshot has every photo fetched so far, and restore, retention, check and the trial restore work as usual.

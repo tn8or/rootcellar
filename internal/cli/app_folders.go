@@ -34,9 +34,14 @@ type FolderSettings struct {
 	Cloud       string          `json:"cloud"`       // "on" or "off"; "" where restic does not know files in the cloud
 	Photos      string          `json:"photos"`      // whether the Photos library is backed up, "on" or "off"; "" where there is none
 	PhotosSaved string          `json:"photosSaved"` // if it is on, how much of it is in the backup, or that this is not known
-	KeepAllDays int             `json:"keepAllDays"` // these two as in config.Retention
-	KeepMonthly int             `json:"keepMonthly"`
-	OwnFiles    string          `json:"ownFiles"` // the folder that is always left out
+	// How many gigabytes are fetched at a time, must be free for more, and must be so at least.
+	PhotosPortion   int `json:"photosPortion"`
+	PhotosKeepFree  int `json:"photosKeepFree"`
+	PhotosLeastFree int `json:"photosLeastFree"`
+
+	KeepAllDays int    `json:"keepAllDays"` // these two as in config.Retention
+	KeepMonthly int    `json:"keepMonthly"`
+	OwnFiles    string `json:"ownFiles"` // the folder that is always left out
 }
 
 // FolderSetting is one folder that is backed up.
@@ -165,6 +170,11 @@ func (a *App) Folders(ctx context.Context) (_ FolderSettings, err error) {
 		if cfg.Photos != nil {
 			out.PhotosSaved = c.photosSoFar()
 		}
+		sizes, err := config.PhotosSizesIn(text)
+		if err != nil {
+			return FolderSettings{}, Explain(err)
+		}
+		out.PhotosPortion, out.PhotosKeepFree, out.PhotosLeastFree = sizes.Portion, sizes.KeepFree, sizes.LeastKeepFree
 	}
 	looks := c.lookAt(cfg.Folders)
 	for i, f := range cfg.Folders { // in the same order
@@ -237,7 +247,7 @@ func (a *App) SaveFolders(ctx context.Context, change config.Change, version str
 }
 
 // placeInFile is where a fault is in the file, which says nothing in a window.
-var placeInFile = regexp.MustCompile(`^(folders(\[\d+\])?(\.\w+)?|exclude|target): `)
+var placeInFile = regexp.MustCompile(`^(folders(\[\d+\])?(\.\w+)?|exclude|target|photos(\.\w+)?): `)
 
 // refused is for what the commands refuse too.
 func refused(err error) *AppError {
