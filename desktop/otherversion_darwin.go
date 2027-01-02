@@ -5,6 +5,8 @@ package main
 /*
 #cgo CFLAGS: -x objective-c
 #cgo LDFLAGS: -framework Cocoa
+#include <errno.h>
+#include <signal.h>
 #include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
@@ -17,6 +19,8 @@ static pid_t otherRunning(const char *bundleID, char **version, char **path) {
 	@autoreleasepool {
 		for (NSRunningApplication *app in [NSRunningApplication runningApplicationsWithBundleIdentifier:@(bundleID)]) {
 			if (app.processIdentifier <= 0 || app.processIdentifier == getpid()) continue;
+			// macOS can still name one that has just ended.
+			if (kill(app.processIdentifier, 0) != 0 && errno == ESRCH) continue;
 			NSURL *url = app.bundleURL;
 			if (url != nil) {
 				*path = strdup(url.path.fileSystemRepresentation);
