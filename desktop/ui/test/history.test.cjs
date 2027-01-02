@@ -149,7 +149,7 @@ test("the tabs with the keyboard, and other pages without them", async (t) => {
   await page.keyboard.press("ArrowLeft");
   assert.ok(await page.locator("#status").isVisible());
   assert.equal(await page.evaluate(() => document.activeElement.id), "status-tab");
-  await page.getByRole("button", { name: "Change what is backed up…" }).click();
+  await page.getByRole("button", { name: "Backup settings…" }).click();
   assert.ok(await page.locator("#tabs").isHidden());
 });
 

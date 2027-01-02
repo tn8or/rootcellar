@@ -26,6 +26,7 @@ The app writes warnings and errors of its own to `app.log`, in `~/Library/Applic
 - `bridge.call(name, args)` in `bridge.js` is the only way from the page to Go. It posts JSON to `/bridge`, and `desktop/internal/bridge` runs the function with that name. Only names on the list in `newShell` exist.
 - Wails has a way of its own, `/wails/runtime`, with which a page can open files, read the clipboard and more. It answers 404 here, as our handler stands in front of it. So Go cannot send events to the page either: the page asks.
 - A call can be 1 MiB at most, as WebView2 cuts longer ones at about 2 MB.
+- All colours are at the top of `style.css`, one set for light and one for dark, and both systems have the same. They come from the icon and the front page, also for the main button, which does not follow the accent colour of the system. New parts of the page use those names and no colours of their own. The beet field at the bottom is `ground-light.svg` and `ground-dark.svg`.
 - All texts of the window are in `texts.js`. Those of the tray icon, the menus and the dialogs are in Go.
 
 ## How the state is found
@@ -114,7 +115,7 @@ Those for deleting old backups, beside those for reading them below. Nothing was
 | `in-use` | The folder is backed up again, so its backups are kept |
 | `shared` | A backup has more than one folder, which only another program makes |
 
-Those for old backups and getting files back:
+Those for old backups and restoring files:
 
 | Code | What it means for the page |
 |---|---|
@@ -142,7 +143,7 @@ Those for old backups and getting files back:
 - **Closed halfway:** before the setup is in place, one begins again with the file. After that, the state says that nothing is backed up by itself, and its button goes on. It opens the backups again first, as it must be known whether another computer has backups there. The file `setup-unfinished` in the app's own folder makes the next start go on with the access and the last page. It is written before the install, as the computer can be turned off at any time, and counts only if the background job is installed. It is removed when the person has seen the last page.
 - **The last page** says that the backups have started only if a backup runs or the level is `ok`. Otherwise it says that Rootcellar is starting, that not all is well, or that it is not known.
 - **Another version that is installed:** an older one is replaced, and the last page tells which. For a newer one, the page asks first, with "Keep the newer one" as the main button. On a Mac, the newer app then opens, and the person goes on there. On Windows, the installed program is told to run the backups. The command `install` replaces it without a question, as before. Programs on Windows have no number, so the time of their commit is compared.
-- **Backups of another computer:** the page offers to get files back first, with the pages below. They need the setup, and not the background job. After that, the person comes back here to start the backups.
+- **Backups of another computer:** the page offers to restore files first, with the pages below. They need the setup, and not the background job. After that, the person comes back here to start the backups.
 
 ### An update
 
@@ -191,7 +192,7 @@ Each way to quit asks `quit.Gate`: the icon, the menu, the Dock, and the system 
 - **Links:** restic reads a folder that is a link where it leads to, and compares a rule with that path. So a file or folder that is chosen, and a full path that is typed, becomes a rule with the path that restic sees, and one for each folder if they differ. A link inside a folder is left out as the link that it is.
 - **What is not seen here:** the page does not show what a rule leaves out before it is saved. That is ROOT-39. It refuses only a rule that leaves out a whole folder.
 
-## Old backups, and getting files back
+## Old backups, and restoring files
 
 `desktop/ui/restore.js` has the pages, `desktop/internal/getback` what they can ask Go for, and `internal/cli/app_restore.go` does the work. The steps are: which folder, which backup, what of it, where to, and how it went.
 
@@ -205,7 +206,7 @@ Each way to quit asks `quit.Gate`: the icon, the menu, the Dock, and the system 
 - **Room:** restic adds up the size first, which reads only the folders. If that is more than what is free, nothing begins. If it cannot be told, the page says so, and what happens when the disk gets full.
 - **A restore goes on by itself** in Go, and the page asks every second how it goes. So it goes on when the window is hidden, and is found again. There is a notification at the end if the window is not in front. The computer is kept awake meanwhile.
 - **Stopped or cut off:** restic makes each file as large as it will be before it fills it, so files that are left can have the right size and wrong content. The text says not to trust them. A new restore starts from the beginning, in another folder.
-- **"Your files are back"** is said only if restic has checked each file and reported nothing. Otherwise what failed is listed. restic names only the folder if the list of what is in it is lost, so the text says that all in it may be missing, and never how many files. "All other files are there" is said only if restic has come to its end: exit code 1 after a summary. A file of which only the rights or the time could not be set is in the list too, as restic does not check the content after any error.
+- **"Your files are restored"** is said only if restic has checked each file and reported nothing. Otherwise what failed is listed. restic names only the folder if the list of what is in it is lost, so the text says that all in it may be missing, and never how many files. "All other files are there" is said only if restic has come to its end: exit code 1 after a summary. A file of which only the rights or the time could not be set is in the list too, as restic does not check the content after any error.
 - **What a backup lacks:** files that were excluded, only in the cloud or could not be read. The pages say so, and never how the folder itself was. Which rules there were at that time is not known.
 - **Times** are written by the page itself, in the time of the computer, as it says "today" and "yesterday". When it is seen the day after, it writes only these again.
 - On a Mac, macOS can ask if Rootcellar may use the Desktop. `Info.plist` has the reason that it shows.

@@ -29,7 +29,7 @@ async function start(t, answers, options) {
 
 test("shows what is backed up and all rules", async (t) => {
   const { page } = await start(t);
-  assert.equal(await focused(page), "What is backed up");
+  assert.equal(await focused(page), "Backup settings");
   assert.ok(await page.locator("#status").isHidden());
   assert.match(await row(page, 0).innerText(), /Documents[^]*\/Users\/anna\/Documents/);
   assert.match(await row(page, 1).innerText(), /Not on this computer now/);
@@ -388,7 +388,7 @@ test("all of it with the keyboard", async (t) => {
     }
     assert.fail(`the keyboard does not come to ${name}`);
   };
-  await go("Change what is backed up…");
+  await go("Backup settings…");
   await page.keyboard.press("Enter");
   await page.locator("#edit-folders").waitFor();
   await go("Remove *.tmp");
@@ -400,7 +400,7 @@ test("all of it with the keyboard", async (t) => {
   assert.deepEqual(saved().change.exclude.remove, ["*.tmp"]);
 });
 
-const windows = { about: { ...about, system: "windows", accent: "rgb(0,95,184)" } };
+const windows = { about: { ...about, system: "windows" } };
 const openAll = (page) => page.locator("#edit details").evaluateAll((all) => all.forEach((d) => { d.open = true; }));
 const pages = {
   "1-all": [{}, async () => {}],

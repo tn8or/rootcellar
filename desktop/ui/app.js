@@ -29,21 +29,10 @@ addEventListener("contextmenu", (event) => {
 let system = navigator.userAgent.includes("Macintosh") ? "darwin" : navigator.userAgent.includes("Windows") ? "windows" : "other";
 const own = (choices) => choices[system] ?? choices.other;
 
-// useSystem takes the system and its accent colour from Go, as not all web views know the
-// colour.
+// useSystem takes the system from Go.
 function useSystem(about) {
   system = about.system;
   root.dataset.system = system;
-  const rgb = /^rgb\((\d+),\s*(\d+),\s*(\d+)\)$/.exec(about.accent);
-  if (!rgb) return;
-  const [r, g, b] = rgb.slice(1).map((v) => {
-    const c = v / 255;
-    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-  });
-  // White text, as the systems do, until it is hard to read.
-  const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  root.style.setProperty("--accent", about.accent);
-  root.style.setProperty("--on-accent", 1.05 / (luminance + 0.05) >= 3 ? "#fff" : "#000");
 }
 
 // The page is written again every two seconds, so nothing is touched that stays the same: a
@@ -499,8 +488,6 @@ async function start() {
   await Promise.race([refresh(), new Promise((done) => setTimeout(done, firstPatience))]);
   // The window is shown after this.
   if (about) bridge.call("ready", { version: about.version, guarded: inlineIsRefused() }).catch(() => {});
-  // The person may have changed the accent colour.
-  addEventListener("focus", () => bridge.call("about").then(useSystem, () => {}));
 }
 
 start();

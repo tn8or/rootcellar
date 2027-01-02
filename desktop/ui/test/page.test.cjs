@@ -207,7 +207,7 @@ test("with the keyboard only", async (t) => {
     reached.push(at);
   }
   // Chromium stops at a list that scrolls too, which these do not.
-  assert.deepEqual(reached, ["Status", "Details", "Back up all now", "Get files back…", "Change what is backed up…", "Back up Documents now", "Back up Pictures now", "Show the files", "What is not backed up", "Licences"]);
+  assert.deepEqual(reached, ["Status", "Details", "Back up all now", "Restore files…", "Backup settings…", "Back up Documents now", "Back up Pictures now", "Show the files", "Excluded from backup", "Licences"]);
   await page.locator("#lead summary").focus();
   await page.keyboard.press("Enter");
   assert.ok(await page.locator("#lead pre").isVisible());

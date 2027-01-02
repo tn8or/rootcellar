@@ -38,7 +38,7 @@ var (
 // What texts.js calls the button for the page about folders, and the switch on it for files that
 // are only in the cloud.
 const (
-	changePage  = `"Change what is backed up…"`
+	changePage  = `"Backup settings…"`
 	cloudSwitch = `"Back them up too"`
 )
 
@@ -79,7 +79,7 @@ func (l *look) todo(i alert.Issue, b background) (do, fix string) {
 	case i.Code == restic.NoFullAccess.String() && ours:
 		return "Files that macOS keeps from Rootcellar are not backed up, such as those of Mail, Messages and Safari, and maybe those in Documents and Desktop. Press Give access to change that.", "access"
 	case i.Code == restic.SourceMissing.String() && !l.c.isPhotos(i.Folder):
-		return "If it is on a disk, connect the disk. If it was deleted by mistake, get it back from a backup. If it was moved or renamed, press " + changePage + ", add it where it is now, and remove this one. If you no longer need it, remove it there.", ""
+		return "If it is on a disk, connect the disk. If it was deleted by mistake, restore it from a backup. If it was moved or renamed, press " + changePage + ", add it where it is now, and remove this one. If you no longer need it, remove it there.", ""
 	case i.Code == restic.SourceExcluded.String() && !l.c.isPhotos(i.Folder):
 		return "Press " + changePage + ", and remove the rule that leaves everything out, or the folder. If its files are only in the cloud, ask OneDrive or iCloud to always keep them on this computer, or choose on that page to back them up too.", ""
 	case !strings.Contains(i.Todo, alert.StartAgain):

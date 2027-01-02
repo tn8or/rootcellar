@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
-// The pages for getting files back: which folder, which backup, what of it, where to, how it
+// The pages for restoring files: which folder, which backup, what of it, where to, how it
 // goes, and how it went. The page never names a place: only Go chooses that. The pages for
 // deleting old backups are here too, as they look the same.
 import { bridge } from "./bridge.js";

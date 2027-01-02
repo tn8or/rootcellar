@@ -794,7 +794,7 @@
    "problem": {
     "code": "cancelled",
     "text": "This was stopped before all was there.",
-    "do": "Do not trust the files that are there now: some may be missing, and others have the right size but wrong content. Delete that folder, and get the files back again when you want them."
+    "do": "Do not trust the files that are there now: some may be missing, and others have the right size but wrong content. Delete that folder, and restore the files again when you want them."
    },
    "oldName": false
   }
@@ -819,7 +819,7 @@
    "problem": {
     "code": "no-room",
     "text": "This needs 93.6 GB, and only 20.1 GB is free on that disk. Nothing was restored.",
-    "do": "Choose a place on another disk, or get fewer files back at a time."
+    "do": "Choose a place on another disk, or restore fewer files at a time."
    },
    "oldName": false
   }

@@ -75,7 +75,7 @@ export const texts = {
   since: "Since {time}",
   details: "Details",
   notes: "Good to know",
-  leftOut: "What is not backed up",
+  leftOut: "Excluded from backup",
 
   none: "Welcome to Rootcellar",
   noneText: "Rootcellar backs up your files, encrypted, to a place that you or somebody you trust has chosen. Nothing is backed up on this computer yet.",
@@ -142,13 +142,13 @@ export const texts = {
 
     othersTitle: "Does this computer replace another one?",
     othersText: "Another computer has made backups with the same setup.",
-    othersWhy: "If this one replaces it, get your files back first. Otherwise Rootcellar starts to back up folders where they are missing. No backup is deleted by that, but your files are easier to find before. If you use both computers, start the backups now.",
-    restoreFirst: "Get files back first",
+    othersWhy: "If this one replaces it, restore your files first. Otherwise Rootcellar starts to back up folders where they are missing. No backup is deleted by that, but your files are easier to find before. If you use both computers, start the backups now.",
+    restoreFirst: "Restore files first",
     startNow: "Start backups now",
 
-    restoredTitle: "Are all your files back?",
+    restoredTitle: "Are all your files restored?",
     restoredText: "Move them to where you want them, and start the backups after that. Then the backups have them too.",
-    restoreMore: "Get more files back",
+    restoreMore: "Restore more files",
 
     startTitle: "Ready to start",
     startText: "Rootcellar makes the backups in the background from now on, also when this window is closed. It starts again by itself when you log in.",
@@ -218,18 +218,18 @@ export const texts = {
     doneWrong: "But not all is well yet. The next page tells what it is, and what you can do.",
     doneAccess: "macOS still keeps some files from Rootcellar, so those are not backed up. You can change that later on the next page.",
     codeTitle: "If this computer is lost",
-    codeText: "You can still get your files back, with the recovery code. The person who made the setup file has it, so make sure that you can reach that person.",
+    codeText: "You can still restore your files, with the recovery code. The person who made the setup file has it, so make sure that you can reach that person.",
     deleteTitle: "Delete the setup file",
     deleteNamed: "You no longer need “{file}”, and it can open your backups together with its password. Delete it, also where it was sent to you.",
     deleteText: "You no longer need the setup file, and it can open your backups together with its password. Delete it, also where it was sent to you.",
     showState: "Show my backups",
   },
 
-  change: "Change what is backed up…",
+  change: "Backup settings…",
 
   // The page about folders and exclude rules.
   edit: {
-    title: "What is backed up",
+    title: "Backup settings",
     text: "Nothing is changed before you press Save.",
     reading: "Reading the settings…",
     save: "Save",
@@ -254,7 +254,7 @@ export const texts = {
     removed: "When you save, this folder is no longer backed up.",
     removedWithin: "When you save, this folder is still backed up as a part of {other}, but no longer by itself.",
     removedLeftOut: "When you save, this folder is no longer backed up. {other} still is, but without this folder.",
-    removedKept: "The backups you already have are kept, and you can still get files back from them. They stay, and take up space, until you delete them under Advanced on this page.",
+    removedKept: "The backups you already have are kept, and you can still restore files from them. They stay, and take up space, until you delete them under Advanced on this page.",
     removedDetails: "All from the {days} days before the newest one are kept, and one a month from before that, for at least {months} months.",
     removedDetailsDays: "All from the {days} days before the newest one are kept.",
     last: "At least one folder must be backed up. Add another one before you remove this.",
@@ -322,11 +322,11 @@ export const texts = {
     "not-installedDo": "Rootcellar is not installed to run by itself with this setup. This page tells what to do.",
   },
 
-  getBack: "Get files back…",
+  getBack: "Restore files…",
 
-  // The pages for getting files back. Times and numbers are in the page's own words.
+  // The pages for restoring files. Times and numbers are in the page's own words.
   restore: {
-    title: "Get files back",
+    title: "Restore files",
     back: "Back",
     again: "Try again",
     cancel: "Cancel",
@@ -360,15 +360,15 @@ export const texts = {
 
     browseText: "This is what the backup has of this folder. The backup began {began} and was done {done}. Files that were changed after it began, left out, only in the cloud, or could not be read may be missing.",
     browseUnknown: "This is what the backup has of this folder. The backup began {began}. Files that were changed after that, left out, only in the cloud, or could not be read may be missing.",
-    browsePhotos: "These are the photos and videos that Rootcellar had fetched when the backup was done, by year and month. Those that it had not fetched yet are missing. The backup began {began}. You get them back as files, and can import them into Photos yourself. Your albums and favourites are in photos.json.",
+    browsePhotos: "These are the photos and videos that Rootcellar had fetched when the backup was done, by year and month. Those that it had not fetched yet are missing. The backup began {began}. They are restored as files, and can import them into Photos yourself. Your albums and favourites are in photos.json.",
     doneAt: "at {time}",
     doneOn: "{time}",
     way: "The folders above this one",
     openIt: "Open",
     open: "Open {name}",
-    get: "Get back…",
-    getOne: "Get back {name}",
-    all: "Get back all of it…",
+    get: "Restore…",
+    getOne: "Restore {name}",
+    all: "Restore all…",
     changed: "Changed {time}",
     kinds: { folder: "Folder", link: "Link", other: "Special file" },
     empty: "The backup has nothing in this folder. If you had files here that were only in the cloud, look for them there.",
@@ -389,10 +389,10 @@ export const texts = {
     choosePlace: "Choose a place…",
     chosen: "The place is now {place}",
     safe: "Nothing that you have is changed or overwritten.",
-    getIt: "Get the files back",
+    getIt: "Restore the files",
     starting: "Starting…",
 
-    runTitle: "Getting your files back",
+    runTitle: "Restoring your files",
     phases: {
       looking: "Finding out how much there is…",
       fetching: "Fetching your files…",
@@ -402,19 +402,19 @@ export const texts = {
     runText: "You can close this window. It goes on, and you are told when it has ended. Do not quit Rootcellar or turn off the computer before that. Until all is there and checked, the name of the folder ends with “(not finished)”.",
     roomUnknown: "It is not known if there is room for all of it. If the disk gets full, this stops and tells you, and nothing that you had is lost.",
     stop: "Stop",
-    stopTitle: "Stop getting your files back?",
-    stopText: "Not all of them are there yet, and those that are cannot be trusted. To get them later, you must start from the beginning.",
+    stopTitle: "Stop restoring your files?",
+    stopText: "Not all of them are there yet, and those that are cannot be trusted. To restore them later, you must start from the beginning.",
     goOn: "Go on",
     stopNow: "Stop now",
 
-    doneTitle: "Your files are back",
+    doneTitle: "Your files are restored",
     doneText: { one: "1 file is in this new folder:", more: "{count} files are in this new folder:" },
     move: "Move what you need to where you want it. It is still in your backups too.",
     oldName: "All is there and was checked. The name of the folder could not be changed, so it still ends with “(not finished)”. You can change it yourself.",
     noneTitle: "The backup has no files there",
     noneText: "The backup has no files in what you chose. Only its folders are in this new folder:",
     notIn: "Files that were left out, only in the cloud, or could not be read are not in a backup.",
-    partlyTitle: "Not all of your files are back",
+    partlyTitle: "Not all of your files were restored",
     nothingTitle: "Nothing was restored",
     failed: "Could not be restored",
     allInIt: "All in this folder may be missing",
@@ -422,11 +422,11 @@ export const texts = {
     there: "What there is now",
     openFolder: "Open the folder",
     openingFolder: "Opening the folder…",
-    getMore: "Get more files back",
+    getMore: "Restore more files",
     otherTime: "Choose another time",
     done: "Done",
     lostTitle: "Rootcellar does not know how it went",
-    lostText: "Rootcellar has started again meanwhile, so some of your files may not be back. If the name of the folder ends with “(not finished)”, do not trust what is in it, and get the files once more. They are put in another new folder.",
+    lostText: "Rootcellar has started again meanwhile, so some of your files may not be restored. If the name of the folder ends with “(not finished)”, do not trust what is in it, and restore the files once more. They are put in another new folder.",
   },
 
   // The pages for deleting old backups.
