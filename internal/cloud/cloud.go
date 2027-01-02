@@ -21,6 +21,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/tn8or/rootcellar/internal/atomicfile"
@@ -47,6 +48,8 @@ type Service interface {
 
 // What a Service can fail with. Any other error is about the one file.
 var (
+	// ErrBusy is when the service, or the connection to it, does not work now.
+	ErrBusy    = errors.New("the service does not answer")
 	ErrNoSpace = errors.New("there is too little free space on this computer")
 	ErrStopped = errors.New("the program that fetches files from the cloud has stopped")
 )
@@ -60,15 +63,18 @@ type Fetcher struct {
 	Turn time.Duration
 	Open func(ctx context.Context, folder string) (Service, error)
 	Now  func() time.Time
+	// Sleep waits until the time has passed or ctx ends. Nil is for a real wait.
+	Sleep func(ctx context.Context, d time.Duration)
 }
 
 var portion int64 = 10e9 // bytes to fetch between two backups; less in tests
 
 const (
 	portionFiles = 5000
-	fetchers     = 4 // files that are fetched at the same time
-	mostFails    = 8 // in a row, before it counts as having no connection
-	mostTries    = 2 // how often a file is fetched in one Backup
+	fetchers     = 4  // files that are fetched at the same time
+	freers       = 16 // files whose space is freed at the same time; iCloud takes 0.65 s for each
+	mostTries    = 2  // how often a file is fetched in one Backup
+	mostFails    = 3  // how often a file may fail in one Backup
 	// sameTime is how much the time of a file may differ. macOS moves it by less than a
 	// microsecond the first time that a file is fetched.
 	sameTime = time.Millisecond
@@ -78,6 +84,7 @@ const (
 const (
 	reasonSpace = "only in the cloud, and there is too little free space on this computer to fetch it"
 	reasonCloud = "only in the cloud, and cannot be fetched now"
+	reasonGone  = "only in the cloud, and not tried now, as too many others there could not be fetched"
 	reasonLost  = "only in the cloud, and its space was freed before it was backed up"
 )
 
@@ -89,7 +96,9 @@ type run struct {
 	started time.Time
 	j       journal
 	report  Report
-	tries   map[string]int
+	tries   map[string]int // how often a file was fetched
+	fails   map[string]int // how often it could not be
+	sources map[string]*source
 	reasons map[string]string // why a file is not fetched in this run, by path
 }
 
@@ -109,7 +118,7 @@ func (f *Fetcher) Backup(ctx context.Context, repo Repo, folder string, excludes
 	if err := os.MkdirAll(f.Dir, 0o700); err != nil {
 		return result, err
 	}
-	r := &run{Fetcher: f, service: service, folder: resolved, started: f.Now(), tries: map[string]int{}, reasons: map[string]string{}}
+	r := &run{Fetcher: f, service: service, folder: resolved, started: f.Now(), tries: map[string]int{}, fails: map[string]int{}, sources: map[string]*source{}, reasons: map[string]string{}}
 	if r.j, err = loadJournal(r.journalPath()); err != nil {
 		return result, err
 	}
@@ -140,7 +149,7 @@ func (f *Fetcher) Backup(ctx context.Context, repo Repo, folder string, excludes
 			res.FilesChanged += result.FilesChanged
 			res.BytesAdded += result.BytesAdded
 			result = res
-			if err := r.free(ctx, waiting, other); err != nil {
+			if err := r.free(ctx, waiting, other, func() { r.tell(reportPath(f.Dir, folder)) }); err != nil {
 				return result, err
 			}
 		}
@@ -149,14 +158,23 @@ func (f *Fetcher) Backup(ctx context.Context, repo Repo, folder string, excludes
 		over := r.over()
 		fetched := 0
 		if len(left) > 0 && !over {
+			tell := func() { r.tell(reportPath(f.Dir, folder)) }
 			r.report.Doing = Fetching
-			r.tell(reportPath(f.Dir, folder))
-			fetched, err = r.fetch(ctx, left, func() { r.tell(reportPath(f.Dir, folder)) })
-			if err := errors.Join(err, ctx.Err()); err != nil {
-				return result, err
+			tell()
+			for len(left) > 0 {
+				gone := r.gone()
+				fetched, err = r.fetch(ctx, left, tell)
+				if err := errors.Join(err, ctx.Err()); err != nil {
+					return result, err
+				}
+				if fetched > 0 || r.gone() == gone || r.over() {
+					break
+				}
+				left = r.left(waiting) // a service was given up, and the others get their try
 			}
+			over = r.over()
 			r.report.Doing = Uploading
-			r.tell(reportPath(f.Dir, folder))
+			tell()
 		}
 		if fetched > 0 {
 			continue
@@ -219,6 +237,9 @@ func (r *run) count(waiting []string) {
 		}
 	}
 	r.report.Waits = ""
+	if r.gone() > 0 {
+		r.report.Waits = "cloud"
+	}
 }
 
 // fetch fetches a portion of the files, and returns how many it got. An error is about all
@@ -263,38 +284,75 @@ func (r *run) fetch(ctx context.Context, files []string, tell func()) (got int, 
 		return 0, err
 	}
 
+	queues := map[*source][]item{}
+	var sources []*source
+	for _, it := range chosen {
+		of := r.source(it.path)
+		if queues[of] == nil {
+			sources = append(sources, of)
+		}
+		queues[of] = append(queues[of], it)
+	}
+
 	type outcome struct {
 		item
+		of  *source
 		err error
 	}
 	// What a stopped fetch still does must not hold this up.
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	results := make(chan outcome, fetchers)
-	running, next, fails := 0, 0, 0
+	running := 0
 	var stopped error
 	for {
-		for stopped == nil && ctx.Err() == nil && running < fetchers && next < len(chosen) && !r.over() {
-			it := chosen[next]
-			next++
-			running++
-			r.tries[it.path]++
-			// Some room below the limit is for what was begun just before it was reached.
-			go func() { results <- outcome{it, r.service.Download(ctx, it.path, it.size, r.KeepFree/2)} }()
+		var wait time.Duration // until a service that has a pause is tried again
+		for again := true; again; {
+			again = false
+			wait = 0
+			for _, of := range sources {
+				if stopped != nil || ctx.Err() != nil || running == fetchers || len(queues[of]) == 0 || of.gone != nil || r.over() {
+					continue
+				}
+				if left := of.until.Sub(r.Now()); left > 0 {
+					if wait == 0 || left < wait {
+						wait = left
+					}
+					continue
+				}
+				if of.running >= of.limit {
+					continue
+				}
+				it := queues[of][0]
+				queues[of] = queues[of][1:]
+				running++
+				of.running++
+				again = true
+				// Some room below the limit is for what was begun just before it was reached.
+				go func() { results <- outcome{it, of, r.service.Download(ctx, it.path, it.size, r.KeepFree/2)} }()
+			}
 		}
 		if running == 0 {
-			break
+			if wait == 0 || got > 0 { // what there is can be backed up in the pause
+				break
+			}
+			r.report.Doing = Pausing
+			tell()
+			r.sleep(ctx, wait)
+			r.report.Doing = Fetching
+			continue
 		}
 		o := <-results
 		running--
+		o.of.running--
 		switch {
 		case o.err == nil:
-			fails = 0
+			o.of.worked()
+			r.tries[o.path]++
 			got++
 			r.report.Fetched += o.size
 		case ctx.Err() != nil:
 		case errors.Is(o.err, ErrNoSpace):
-			r.tries[o.path]--
 			r.reasons[o.path], r.report.Waits = reasonSpace, "space"
 			stopped = o.err
 		case errors.Is(o.err, ErrStopped):
@@ -302,20 +360,22 @@ func (r *run) fetch(ctx context.Context, files []string, tell func()) (got int, 
 			err = o.err
 		default:
 			log.Printf("a file that is only in the cloud was not fetched: %v", o.err)
-			r.reasons[o.path] = reasonCloud + ": " + o.err.Error()
-			if fails++; fails >= mostFails {
-				r.report.Waits = "cloud"
-				stopped = o.err
+			if r.fails[o.path]++; r.fails[o.path] >= mostFails {
+				r.reasons[o.path] = reasonCloud + ": " + o.err.Error()
+			} else {
+				queues[o.of] = append(queues[o.of], o.item)
 			}
+			o.of.failed(o.err, r.Now())
 		}
 		tell()
 	}
-	if r.report.Waits == "cloud" {
-		for _, path := range files {
-			if r.tries[path] == 0 {
-				r.reasons[path] = cmp.Or(r.reasons[path], reasonCloud)
-			}
+	for _, path := range files {
+		if gone := r.source(path).gone; gone != nil {
+			r.reasons[path] = cmp.Or(r.reasons[path], reasonGone+": "+gone.Error())
 		}
+	}
+	if r.gone() > 0 {
+		r.report.Waits = cmp.Or(r.report.Waits, "cloud")
 	}
 	if got > 0 { // which are backed up first
 		err = nil
@@ -326,7 +386,7 @@ func (r *run) fetch(ctx context.Context, files []string, tell func()) (got int, 
 // free frees the space of the files that this package had fetched and that are in the newest
 // backup. One that was changed since is left alone. One that is not in the backup for another
 // reason keeps its space until it is.
-func (r *run) free(ctx context.Context, waiting []string, other []restic.FileError) error {
+func (r *run) free(ctx context.Context, waiting []string, other []restic.FileError, tell func()) error {
 	lacks, unread := map[string]bool{}, map[string]bool{}
 	for _, path := range waiting {
 		lacks[path] = true
@@ -334,13 +394,15 @@ func (r *run) free(ctx context.Context, waiting []string, other []restic.FileErr
 	for _, f := range other {
 		unread[f.Path] = true
 	}
-	kept := 0
-	var why error
+	var todo []string
 	for path, f := range r.j {
 		if path != r.folder && !strings.HasPrefix(path, strings.TrimSuffix(r.folder, string(filepath.Separator))+string(filepath.Separator)) {
 			continue
 		}
 		info, err := os.Lstat(path)
+		if lacks[path] && r.fails[path] > 0 {
+			continue // it may still arrive
+		}
 		if lacks[path] || err != nil && errors.Is(err, fs.ErrNotExist) || err == nil && !f.is(info) {
 			delete(r.j, path)
 			continue
@@ -348,19 +410,50 @@ func (r *run) free(ctx context.Context, waiting []string, other []restic.FileErr
 		if within(path, unread) {
 			continue
 		}
-		if err == nil {
-			err = r.service.Evict(ctx, path)
-		}
-		if ctx.Err() != nil || errors.Is(err, ErrStopped) {
-			break // the next backup does the rest
-		}
-		if err != nil {
-			kept++
-			why = err
-			continue
-		}
-		delete(r.j, path)
+		todo = append(todo, path)
 	}
+	if len(todo) == 0 {
+		return r.j.save(r.journalPath())
+	}
+	r.report.Doing = Freeing
+	tell()
+	defer func() { r.report.Doing = Uploading }()
+
+	kept := 0
+	var why error
+	stopped := false // the next backup does the rest
+	var mu sync.Mutex
+	var all sync.WaitGroup
+	next := make(chan string)
+	for range min(freers, len(todo)) {
+		all.Go(func() {
+			for path := range next {
+				err := r.service.Evict(ctx, path)
+				mu.Lock()
+				switch {
+				case err == nil:
+					delete(r.j, path)
+				case ctx.Err() != nil || errors.Is(err, ErrStopped):
+					stopped = true
+				default:
+					kept++
+					why = err
+				}
+				mu.Unlock()
+			}
+		})
+	}
+	for _, path := range todo {
+		mu.Lock()
+		stop := stopped || ctx.Err() != nil
+		mu.Unlock()
+		if stop {
+			break
+		}
+		next <- path
+	}
+	close(next)
+	all.Wait()
 	if kept > 0 {
 		log.Printf("the space of %d files that are in the cloud could not be freed, and is tried again after the next backup: %v", kept, why)
 	}

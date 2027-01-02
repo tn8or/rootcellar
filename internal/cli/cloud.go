@@ -69,10 +69,10 @@ func (s *session) cloudFacts(folder string, runs bool) (facts []string, uploadin
 		facts = append(facts, fmt.Sprintf("Only in the cloud, and not in the backup yet: %s (%s)", count(r.Waiting, "file"), size(r.Bytes)))
 	}
 	switch {
-	case runs && !r.Ended && r.Doing == cloud.Fetching:
+	case runs && !r.Ended && r.Doing != cloud.Uploading:
 		uploading = false
 		now := "Now: " + r.Doing
-		if r.Fetched > 0 {
+		if r.Fetched > 0 && r.Doing != cloud.Freeing {
 			now += fmt.Sprintf(", %s so far", size(r.Fetched))
 		}
 		facts = append(facts, now)

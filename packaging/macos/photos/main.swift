@@ -13,6 +13,7 @@
 // It ends when its input does. internal/photos/helper.go is the other side.
 
 import CryptoKit
+import FileProvider
 import Foundation
 import Photos
 
@@ -147,6 +148,9 @@ func explain(_ error: Error) -> Failure {
     return Failure(kind: "space", text: text)
   }
   if e.domain == NSURLErrorDomain
+    || e.domain == NSPOSIXErrorDomain && busy.contains(Int32(e.code))
+    || e.domain == NSFileProviderErrorDomain && busyProvider.contains(e.code)
+    || e.domain == NSCocoaErrorDomain && e.code == NSUbiquitousFileUbiquityServerNotAvailable
     || e.domain == PHPhotosErrorDomain
       && [PHPhotosError.networkError.rawValue, PHPhotosError.networkAccessRequired.rawValue]
         .contains(e.code)
@@ -272,12 +276,23 @@ func onlyInCloud(_ path: String) throws -> Bool {
 
 func posix(_ code: Int32) -> NSError { NSError(domain: NSPOSIXErrorDomain, code: Int(code)) }
 
-/// Has a file, or the list of a folder, fetched from the cloud. Reading it does that, and
-/// cannot be stopped, so it has a thread of its own, which ends with this program.
+/// What the system says when the service, or the connection to it, does not work now.
+let busy: Set<Int32> = [
+  ETIMEDOUT, EAGAIN, EBUSY, ENETDOWN, ENETUNREACH, ECONNABORTED, ECONNRESET, ECONNREFUSED,
+  EHOSTDOWN, EHOSTUNREACH,
+]
+
+/// The same for NSFileProviderError: notAuthenticated, serverUnreachable, providerNotFound
+/// and cannotSynchronize.
+let busyProvider: Set<Int> = [-1000, -1004, -2001, -2005]
+
+/// Has a file, or the list of a folder, fetched from the cloud. It waits for that, and so has
+/// a thread of its own, which ends with this program.
 final class Download {
   let request: Request
   let path: String
   let queue = DispatchQueue(label: "download")
+  let coordinator = NSFileCoordinator()
   let deadline: Date
   var timer: DispatchSourceTimer?
   var done = false
@@ -313,11 +328,11 @@ final class Download {
       while readdir(folder) != nil {}
       return errno == 0 ? nil : explain(posix(errno))
     }
-    let file = open(path, O_RDONLY | O_NOFOLLOW)
-    guard file >= 0 else { return explain(posix(errno)) }
-    defer { close(file) }
-    var byte: UInt8 = 0
-    guard Darwin.read(file, &byte, 1) >= 0 else { return explain(posix(errno)) }
+    // Reading the start of a file can fetch only that part, and the file is then still not
+    // here. File coordination fetches all of it.
+    var problem: NSError?
+    coordinator.coordinate(readingItemAt: URL(fileURLWithPath: path), error: &problem) { _ in }
+    if let problem { return explain(problem) }
     do {
       if try onlyInCloud(path) {
         return Failure(kind: "failed", text: "macOS did not fetch it")
@@ -332,7 +347,7 @@ final class Download {
     if free(path) < request.floor ?? 0 {
       finish(Failure(kind: "space", text: ""))
     } else if Date() > deadline {
-      finish(Failure(kind: "failed", text: "it took too long"))
+      finish(Failure(kind: "cloud", text: "it took too long"))
     }
   }
 
@@ -341,6 +356,7 @@ final class Download {
     done = true
     timer?.cancel()
     timer = nil
+    coordinator.cancel()
     if let failure { fail(request, failure) } else { succeed(request, true) }
   }
 }

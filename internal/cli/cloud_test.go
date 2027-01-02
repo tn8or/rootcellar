@@ -75,6 +75,8 @@ func TestCloudFacts(t *testing.T) {
 		"no cloud":     {func(r *cloud.Report) { r.Waits = "cloud" }, false, true, []string{waiting}},
 		"no space":     {func(r *cloud.Report) { r.Waits = "space" }, false, true, []string{waiting, "Waiting for space: 10 GB must stay free on this computer, and 11.0 GB was free. The next backup tries again."}},
 		"fetching":     {func(r *cloud.Report) { r.Ended, r.Doing, r.Fetched = false, cloud.Fetching, 3e9 }, true, false, []string{waiting, "Now: Fetching files that are only in the cloud, 3.0 GB so far"}},
+		"pausing":      {func(r *cloud.Report) { r.Ended, r.Doing = false, cloud.Pausing }, true, false, []string{waiting, "Now: " + cloud.Pausing}},
+		"freeing":      {func(r *cloud.Report) { r.Ended, r.Doing, r.Fetched = false, cloud.Freeing, 3e9 }, true, false, []string{waiting, "Now: " + cloud.Freeing}},
 		"backing up":   {func(r *cloud.Report) { r.Ended, r.Doing = false, cloud.Uploading }, true, true, []string{waiting}},
 		"cut off":      {func(r *cloud.Report) { r.Ended, r.Doing = false, cloud.Fetching }, false, true, []string{waiting}},
 	} {

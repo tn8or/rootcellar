@@ -39,12 +39,16 @@ type world struct {
 	pinned   bool             // no space is freed
 	fetched  []string
 	perFetch time.Duration
-	passed   time.Duration // by what was fetched
+	passed   time.Duration // by what was fetched, and by pauses
+	slept    []time.Duration
+	answer   func(path string) error // what Download fails with, or nil
+	asked    []string
 
 	snapshots []map[string]time.Time // the files in each
 	fail      error
 	before    func() // each backup
 	evicted   int
+	evicting  func() // each Evict, which may run at the same time as others
 }
 
 func newWorld(t *testing.T, free int64) *world {
@@ -54,6 +58,9 @@ func newWorld(t *testing.T, free int64) *world {
 func (w *world) add(name string, size int64, away bool) string {
 	w.t.Helper()
 	path := filepath.Join(w.folder, name)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		w.t.Fatal(err)
+	}
 	if err := os.WriteFile(path, nil, 0o600); err != nil {
 		w.t.Fatal(err)
 	}
@@ -81,8 +88,14 @@ func sizeOf(path string) int64 {
 func (w *world) Download(ctx context.Context, path string, size, floor int64) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	w.asked = append(w.asked, path)
 	if err := errors.Join(w.broken[path], w.broken[""]); err != nil {
 		return err
+	}
+	if w.answer != nil {
+		if err := w.answer(path); err != nil {
+			return err
+		}
 	}
 	if w.away[path] {
 		// As macOS does.
@@ -98,6 +111,9 @@ func (w *world) Download(ctx context.Context, path string, size, floor int64) er
 }
 
 func (w *world) Evict(_ context.Context, path string) error {
+	if w.evicting != nil {
+		w.evicting()
+	}
 	if w.pinned {
 		return errors.New("not evictable")
 	}
@@ -127,31 +143,35 @@ func (w *world) BackupWith(_ context.Context, folder string, _ []string, _ ...st
 		last = w.snapshots[n-1]
 	}
 	saved := map[string]time.Time{}
-	entries, err := os.ReadDir(folder)
-	if err != nil {
-		return res, err
-	}
-	for _, e := range entries {
-		path := filepath.Join(folder, e.Name())
-		info, err := e.Info()
+	files := 0
+	err = filepath.WalkDir(folder, func(path string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		files++
+		info, err := d.Info()
 		if err != nil {
-			return res, err
+			return err
 		}
 		had, ok := last[path]
 		if w.away[path] && (!ok || !had.Equal(info.ModTime())) {
 			res.Unreadable = append(res.Unreadable, restic.FileError{Path: path, Message: restic.PlainReason("open " + path + ": resource deadlock avoided")})
-			continue
+			return nil
 		}
 		if path == w.locked && !w.away[path] {
 			res.Unreadable = append(res.Unreadable, restic.FileError{Path: path, Message: "permission denied"})
-			continue
+			return nil
 		}
 		if !ok {
 			res.FilesNew++
 		}
 		saved[path] = info.ModTime()
+		return nil
+	})
+	if err != nil {
+		return res, err
 	}
-	if len(saved) == 0 && len(entries) > 0 {
+	if len(saved) == 0 && files > 0 {
 		return restic.BackupResult{Unreadable: res.Unreadable}, &restic.Error{Kind: restic.SourceUnreadable, ExitCode: -1, Message: "nothing was saved"}
 	}
 	w.snapshots = append(w.snapshots, saved)
@@ -165,6 +185,11 @@ func (w *world) fetcher() *Fetcher {
 			w.mu.Lock()
 			defer w.mu.Unlock()
 			return w.now.Add(w.passed)
+		}, Sleep: func(_ context.Context, d time.Duration) {
+			w.mu.Lock()
+			defer w.mu.Unlock()
+			w.passed += d
+			w.slept = append(w.slept, d)
 		}}
 }
 
@@ -312,10 +337,13 @@ func TestNoConnection(t *testing.T) {
 	for i := range 50 {
 		w.add(fmt.Sprintf("%02d", i), 1, true)
 	}
-	w.broken[""] = errors.New("operation timed out")
+	w.broken[""] = fmt.Errorf("%w: operation timed out", ErrBusy)
 	f := w.fetcher()
 	res := w.backup(f)
-	if len(res.Unreadable) != 50 || res.More || !strings.HasPrefix(res.Unreadable[49].Message, reasonCloud) || len(w.snapshots) != 1 {
+	if !slices.Equal(w.slept, pauses) || len(w.asked) > 20 {
+		t.Errorf("it waited %v, and asked %d times", w.slept, len(w.asked))
+	}
+	if len(res.Unreadable) != 50 || res.More || !strings.HasPrefix(res.Unreadable[49].Message, reasonGone) || !strings.HasSuffix(res.Unreadable[49].Message, "operation timed out") || len(w.snapshots) != 1 {
 		t.Errorf("%d missing, %v, %d backups", len(res.Unreadable), res.Unreadable[49], len(w.snapshots))
 	}
 	if r, _ := ReadReport(f.Dir, w.folder); r.Waits != "cloud" {
@@ -329,6 +357,90 @@ func TestNoConnection(t *testing.T) {
 	w.broken = map[string]error{filepath.Join(w.folder, "00"): errors.New("odd")}
 	if res := w.backup(f); len(res.Unreadable) != 1 || !strings.HasSuffix(res.Unreadable[0].Message, "odd") || len(w.newest()) != 50 {
 		t.Errorf("%+v, %v", res.Unreadable, w.newest())
+	}
+}
+
+const dropbox, oneDrive = "Library/CloudStorage/Dropbox", "Library/CloudStorage/OneDrive-Personal"
+
+func (w *world) addMany(dir string, n int) {
+	for i := range n {
+		w.add(fmt.Sprintf("%s/%02d", dir, i), 1, true)
+	}
+}
+
+// One service that does not work keeps no others away, also if all its files come first.
+func TestOneServiceFails(t *testing.T) {
+	portionWas := portion
+	portion = 30 // bytes
+	t.Cleanup(func() { portion = portionWas })
+	for name, failure := range map[string]error{"busy": fmt.Errorf("%w: timed out", ErrBusy), "odd": errors.New("odd")} {
+		w := newWorld(t, 100*gb)
+		w.addMany(dropbox, 80)
+		w.addMany(oneDrive, 40)
+		w.addMany("Desktop", 40)
+		w.answer = func(path string) error {
+			if strings.Contains(filepath.ToSlash(path), dropbox) {
+				return failure
+			}
+			return nil
+		}
+		f := w.fetcher()
+		res := w.backup(f)
+		if len(res.Unreadable) != 80 || len(w.newest()) != 80 || len(w.fetched) != 80 {
+			t.Errorf("%s: %d are missing, %d in the backup, %d fetched", name, len(res.Unreadable), len(w.newest()), len(w.fetched))
+		}
+		for _, u := range res.Unreadable {
+			if !strings.Contains(filepath.ToSlash(u.Path), dropbox) || !strings.HasSuffix(u.Message, failure.Error()) {
+				t.Errorf("%s: %+v", name, u)
+			}
+		}
+	}
+}
+
+// A service that slows down is left alone for a while, and then gives the rest.
+func TestServiceThatSlowsDown(t *testing.T) {
+	w := newWorld(t, 100*gb)
+	w.addMany(oneDrive, 60)
+	var until time.Duration
+	w.answer = func(string) error {
+		if len(w.fetched) == 20 && until == 0 {
+			until = w.passed + 5*time.Minute
+		}
+		if w.passed < until {
+			return fmt.Errorf("%w: timed out", ErrBusy)
+		}
+		return nil
+	}
+	if res := w.backup(w.fetcher()); len(res.Unreadable) > 0 || len(w.newest()) != 60 || len(w.slept) == 0 {
+		t.Errorf("%+v, %d in the backup, waited %v", res.Unreadable, len(w.newest()), w.slept)
+	}
+}
+
+// Some files that cannot be fetched, one after the other, are no reason for a pause.
+func TestFilesThatFail(t *testing.T) {
+	w := newWorld(t, 100*gb)
+	w.addMany(dropbox, 60)
+	w.answer = func(path string) error {
+		if filepath.Base(path) < "15" {
+			return errors.New("odd")
+		}
+		return nil
+	}
+	if res := w.backup(w.fetcher()); len(res.Unreadable) != 15 || len(w.newest()) != 45 || len(w.slept) > 0 || len(w.asked) != 45+15*mostFails {
+		t.Errorf("%d are missing, %d in the backup, waited %v, asked %d times", len(res.Unreadable), len(w.newest()), w.slept, len(w.asked))
+	}
+}
+
+// A pause does not last longer than the turn.
+func TestPauseAndTurn(t *testing.T) {
+	w := newWorld(t, 100*gb)
+	w.addMany(oneDrive, 5)
+	w.broken[""] = ErrBusy
+	f := w.fetcher()
+	f.Turn = 90 * time.Second
+	w.add("local", 1, false)
+	if res := w.backup(f); !res.More || !slices.Equal(w.slept, []time.Duration{time.Minute, 30 * time.Second}) {
+		t.Errorf("%+v, waited %v", res, w.slept)
 	}
 }
 
@@ -378,6 +490,36 @@ func TestFailures(t *testing.T) {
 	w.before = cancel
 	if res, err := w.fetcher().Backup(ctx, w, w.folder, nil); !errors.Is(err, context.Canceled) || res.SnapshotID != "" {
 		t.Errorf("stopped: %+v, %v", res, err)
+	}
+}
+
+// iCloud takes long to free the space of a file, so many are done at a time.
+func TestFreesManyAtATime(t *testing.T) {
+	w := newWorld(t, 50*gb)
+	w.addMany("Desktop", 2*freers)
+	f := w.fetcher()
+	var mu sync.Mutex
+	running, doing := 0, ""
+	full := make(chan struct{})
+	w.evicting = func() {
+		mu.Lock()
+		if running++; running == freers {
+			r, _ := ReadReport(f.Dir, w.folder)
+			doing = r.Doing
+			close(full)
+		}
+		mu.Unlock()
+		select {
+		case <-full:
+		case <-time.After(10 * time.Second):
+			t.Error("they are not freed at the same time")
+		}
+	}
+	if w.backup(f); w.evicted != 2*freers || w.disk != 50*gb || doing != Freeing {
+		t.Errorf("%d freed, %d is free, it said %q", w.evicted, w.disk, doing)
+	}
+	if j, err := loadJournal(f.journalPath()); err != nil || len(j) != 0 {
+		t.Errorf("%v, %v", j, err)
 	}
 }
 
