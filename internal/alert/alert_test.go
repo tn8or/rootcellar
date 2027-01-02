@@ -216,12 +216,12 @@ func TestAtOnce(t *testing.T) {
 		restic.AuthRejected: "target", restic.HostKeyChanged: "target", restic.TargetFull: "target",
 		restic.SourceMissing: "folder:" + folderA, restic.SourceUnreadable: "folder:" + folderA,
 		restic.WrongPassword: "repository", restic.NoRepository: "repository", restic.Damaged: "damage",
-		restic.NoFullAccess: "access", restic.CannotStart: "start", restic.TargetRefused: "target",
+		restic.NoFullAccess: "access", restic.WaitsForAccess: "access", restic.CannotStart: "start", restic.TargetRefused: "target",
 		restic.PhotosRefused: "folder:" + folderA,
 		restic.KeyRejected:   "target", restic.NoBucket: "target", restic.LocksKept: "target",
 	}
 	// Beyond the last kind are those that are added later. They must not be silent.
-	for kind := restic.Unknown; kind <= restic.LocksKept+3; kind++ {
+	for kind := restic.Unknown; kind <= restic.WaitsForAccess+3; kind++ {
 		problem, now := atOnce[kind]
 		if !now {
 			problem = "folder:" + folderA
@@ -230,7 +230,7 @@ func TestAtOnce(t *testing.T) {
 		b.Folders = b.Folders[:1]
 		b.backup(folderA, problem, kind).Flush(t.Context())
 		// These may be over before a person has seen the mail.
-		if kind == restic.NoFullAccess || kind == restic.CannotStart {
+		if kind == restic.NoFullAccess || kind == restic.WaitsForAccess || kind == restic.CannotStart {
 			b.at(15*time.Minute - time.Second).Flush(t.Context())
 			if len(b.mails) > 0 {
 				t.Errorf("kind %s: a mail within 15 minutes", kind)

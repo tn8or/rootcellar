@@ -11,7 +11,7 @@
     "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
     "began": "It began 1 January 2027 at 11:59, and took 5 minutes",
     "next": "today at 16:04",
-    "waitsFor": "", "noPower": false, "cutOff": false, "asked": false,
+    "waitsFor": "", "noAccess": false, "noPower": false, "cutOff": false, "asked": false,
     "progress": null,
     "problem": "",
     "unread": 0, "photos": []
@@ -21,7 +21,7 @@
     "lastBackup": "1 January 2027 at 09:10 (3 hours ago)",
     "began": "It began 1 January 2027 at 09:10, and took less than a minute",
     "next": "tomorrow at 09:10",
-    "waitsFor": "", "noPower": false, "cutOff": false, "asked": false,
+    "waitsFor": "", "noAccess": false, "noPower": false, "cutOff": false, "asked": false,
     "progress": null,
     "problem": "",
     "unread": 0, "photos": []
@@ -31,7 +31,7 @@
     "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
     "began": "It began 1 January 2027 at 11:59, and took 5 minutes",
     "next": "today at 16:04",
-    "waitsFor": "", "noPower": false, "cutOff": false, "asked": true,
+    "waitsFor": "", "noAccess": false, "noPower": false, "cutOff": false, "asked": true,
     "progress": null,
     "problem": "",
     "unread": 0, "photos": []
@@ -58,7 +58,7 @@
     "lastBackup": "31 December 2026 at 12:04 (24 hours ago)",
     "began": "It began 31 December 2026 at 12:04, and took less than a minute",
     "next": "",
-    "waitsFor": "", "noPower": false, "cutOff": false, "asked": false,
+    "waitsFor": "", "noAccess": false, "noPower": false, "cutOff": false, "asked": false,
     "progress": {
      "percent": 25,
      "done": "Done: 25.0 GB of 100.0 GB, and 1200 of 5000 files (25%)",
@@ -76,7 +76,7 @@
     "lastBackup": "never",
     "began": "",
     "next": "",
-    "waitsFor": "/Users/anna/Documents", "noPower": false, "cutOff": true, "asked": false,
+    "waitsFor": "/Users/anna/Documents", "noAccess": false, "noPower": false, "cutOff": true, "asked": false,
     "progress": null,
     "problem": "",
     "unread": 0, "photos": []
@@ -108,7 +108,7 @@
     "lastBackup": "never",
     "began": "",
     "next": "",
-    "waitsFor": "", "noPower": false, "cutOff": false, "asked": false,
+    "waitsFor": "", "noAccess": false, "noPower": false, "cutOff": false, "asked": false,
     "progress": {
      "percent": -1,
      "done": "Done: 1.0 GB and 120 files. Still counting: 40.0 GB and 5000 files found so far",
@@ -143,7 +143,7 @@
     "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
     "began": "It began 1 January 2027 at 11:59, and took 5 minutes",
     "next": "today at 16:04",
-    "waitsFor": "", "noPower": false, "cutOff": false, "asked": false,
+    "waitsFor": "", "noAccess": false, "noPower": false, "cutOff": false, "asked": false,
     "progress": null,
     "problem": "Some files in the folder \"/Users/anna/Documents\" cannot be read",
     "unread": 2, "photos": []
@@ -153,7 +153,7 @@
     "lastBackup": "27 December 2026 at 09:10 (5 days ago)",
     "began": "It began 27 December 2026 at 09:10, and took less than a minute",
     "next": "soon",
-    "waitsFor": "", "noPower": false, "cutOff": false, "asked": false,
+    "waitsFor": "", "noAccess": false, "noPower": false, "cutOff": false, "asked": false,
     "progress": null,
     "problem": "The folder \"/Users/anna/Pictures\" has not been backed up for too long",
     "unread": 0, "photos": []
@@ -216,7 +216,7 @@
     "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
     "began": "It began 1 January 2027 at 11:59, and took 5 minutes",
     "next": "today at 16:04",
-    "waitsFor": "", "noPower": false, "cutOff": false, "asked": false,
+    "waitsFor": "", "noAccess": false, "noPower": false, "cutOff": false, "asked": false,
     "progress": null,
     "problem": "",
     "unread": 0, "photos": []
@@ -226,7 +226,7 @@
     "lastBackup": "27 December 2026 at 09:10 (5 days ago)",
     "began": "It began 27 December 2026 at 09:10, and took less than a minute",
     "next": "soon",
-    "waitsFor": "", "noPower": false, "cutOff": false, "asked": false,
+    "waitsFor": "", "noAccess": false, "noPower": false, "cutOff": false, "asked": false,
     "progress": null,
     "problem": "",
     "unread": 0, "photos": []
@@ -269,7 +269,7 @@
     "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
     "began": "It began 1 January 2027 at 11:59, and took 5 minutes",
     "next": "today at 16:04",
-    "waitsFor": "", "noPower": false, "cutOff": false, "asked": false,
+    "waitsFor": "", "noAccess": false, "noPower": false, "cutOff": false, "asked": false,
     "progress": null,
     "problem": "",
     "unread": 0, "photos": []
@@ -279,7 +279,7 @@
     "lastBackup": "27 December 2026 at 09:10 (5 days ago)",
     "began": "It began 27 December 2026 at 09:10, and took less than a minute",
     "next": "soon",
-    "waitsFor": "", "noPower": false, "cutOff": false, "asked": false,
+    "waitsFor": "", "noAccess": false, "noPower": false, "cutOff": false, "asked": false,
     "progress": null,
     "problem": "",
     "unread": 0, "photos": []
@@ -290,6 +290,59 @@
     "code": "no-full-access",
     "title": "macOS does not let Rootcellar read all files",
     "do": "Files that macOS keeps from Rootcellar are not backed up, such as those of Mail, Messages and Safari, and maybe those in Documents and Desktop. Press Give access to change that.",
+    "since": "31 December 2026 at 09:10",
+    "folder": "",
+    "details": "",
+    "service": false,
+    "fix": "access"
+   }
+  ],
+  "leftOut": [
+   "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, turn on \"Back them up too\" on the page \"Backup settings…\". They stay on the disk, and there must be room for all of them, as Rootcellar does not free the space again yet.",
+   "In all folders, what matches these rules: *.tmp, node_modules, .DS_Store",
+   "In /Users/anna, the folder /Users/anna/Library/Application Support/Rootcellar, which holds the keys of Rootcellar."
+  ],
+  "notes": [
+   {
+    "code": "no-mail",
+    "text": "You get no mail when a backup fails. You can turn that on under Mail on the page \"Backup settings…\"."
+   }
+  ],
+  "command": "/Applications/Rootcellar.app/Contents/MacOS/rootcellar"
+ },
+ "waits": {
+  "setup": "done",
+  "level": "attention",
+  "headline": "The first backup waits for Full Disk Access",
+  "headlineCode": "waits-for-access",
+  "service": "running",
+  "folders": [
+   {
+    "path": "/Users/anna/Documents",
+    "lastBackup": "never",
+    "began": "",
+    "next": "",
+    "waitsFor": "", "noAccess": true, "noPower": false, "cutOff": false, "asked": false,
+    "progress": null,
+    "problem": "",
+    "unread": 0, "photos": []
+   },
+   {
+    "path": "/Users/anna/Pictures",
+    "lastBackup": "never",
+    "began": "",
+    "next": "",
+    "waitsFor": "", "noAccess": true, "noPower": false, "cutOff": false, "asked": false,
+    "progress": null,
+    "problem": "",
+    "unread": 0, "photos": []
+   }
+  ],
+  "problems": [
+   {
+    "code": "waits-for-access",
+    "title": "The first backup waits for Full Disk Access",
+    "do": "Nothing is backed up yet. Press Give access to let Rootcellar read all your files, or to back up without that.",
     "since": "31 December 2026 at 09:10",
     "folder": "",
     "details": "",
@@ -322,7 +375,7 @@
     "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
     "began": "It began 1 January 2027 at 11:59, and took 5 minutes",
     "next": "today at 16:04",
-    "waitsFor": "", "noPower": false, "cutOff": false, "asked": false,
+    "waitsFor": "", "noAccess": false, "noPower": false, "cutOff": false, "asked": false,
     "progress": null,
     "problem": "",
     "unread": 0, "photos": []
@@ -332,7 +385,7 @@
     "lastBackup": "27 December 2026 at 09:10 (5 days ago)",
     "began": "It began 27 December 2026 at 09:10, and took less than a minute",
     "next": "soon",
-    "waitsFor": "", "noPower": false, "cutOff": false, "asked": false,
+    "waitsFor": "", "noAccess": false, "noPower": false, "cutOff": false, "asked": false,
     "progress": null,
     "problem": "The folder \"/Users/anna/Pictures\" has not been backed up for too long",
     "unread": 0, "photos": []
@@ -375,7 +428,7 @@
     "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
     "began": "It began 1 January 2027 at 11:59, and took 5 minutes",
     "next": "",
-    "waitsFor": "", "noPower": false, "cutOff": false, "asked": false,
+    "waitsFor": "", "noAccess": false, "noPower": false, "cutOff": false, "asked": false,
     "progress": null,
     "problem": "",
     "unread": 0, "photos": []
@@ -385,7 +438,7 @@
     "lastBackup": "1 January 2027 at 09:10 (3 hours ago)",
     "began": "It began 1 January 2027 at 09:10, and took less than a minute",
     "next": "",
-    "waitsFor": "", "noPower": false, "cutOff": false, "asked": false,
+    "waitsFor": "", "noAccess": false, "noPower": false, "cutOff": false, "asked": false,
     "progress": null,
     "problem": "",
     "unread": 0, "photos": []
@@ -423,7 +476,7 @@
     "lastBackup": "never",
     "began": "",
     "next": "",
-    "waitsFor": "", "noPower": false, "cutOff": false, "asked": false,
+    "waitsFor": "", "noAccess": false, "noPower": false, "cutOff": false, "asked": false,
     "progress": null,
     "problem": "",
     "unread": 0, "photos": []
@@ -433,7 +486,7 @@
     "lastBackup": "never",
     "began": "",
     "next": "",
-    "waitsFor": "", "noPower": false, "cutOff": false, "asked": false,
+    "waitsFor": "", "noAccess": false, "noPower": false, "cutOff": false, "asked": false,
     "progress": null,
     "problem": "",
     "unread": 0, "photos": []
@@ -471,7 +524,7 @@
     "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
     "began": "It began 1 January 2027 at 11:59, and took 5 minutes",
     "next": "today at 16:04",
-    "waitsFor": "", "noPower": false, "cutOff": false, "asked": false,
+    "waitsFor": "", "noAccess": false, "noPower": false, "cutOff": false, "asked": false,
     "progress": null,
     "problem": "",
     "unread": 0, "photos": []
@@ -509,7 +562,7 @@
     "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
     "began": "It began 1 January 2027 at 11:59, and took 5 minutes",
     "next": "today at 16:04",
-    "waitsFor": "", "noPower": false, "cutOff": false, "asked": false,
+    "waitsFor": "", "noAccess": false, "noPower": false, "cutOff": false, "asked": false,
     "progress": null,
     "problem": "",
     "unread": 0, "photos": []
@@ -547,7 +600,7 @@
     "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
     "began": "It began 1 January 2027 at 11:59, and took 5 minutes",
     "next": "today at 16:04",
-    "waitsFor": "", "noPower": false, "cutOff": false, "asked": false,
+    "waitsFor": "", "noAccess": false, "noPower": false, "cutOff": false, "asked": false,
     "progress": null,
     "problem": "",
     "unread": 0, "photos": []
@@ -585,7 +638,7 @@
     "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
     "began": "It began 1 January 2027 at 11:59, and took 5 minutes",
     "next": "",
-    "waitsFor": "", "noPower": false, "cutOff": false, "asked": false,
+    "waitsFor": "", "noAccess": false, "noPower": false, "cutOff": false, "asked": false,
     "progress": null,
     "problem": "",
     "unread": 0, "photos": []
@@ -612,7 +665,7 @@
     "lastBackup": "never",
     "began": "",
     "next": "",
-    "waitsFor": "", "noPower": false, "cutOff": false, "asked": false,
+    "waitsFor": "", "noAccess": false, "noPower": false, "cutOff": false, "asked": false,
     "progress": null,
     "problem": "",
     "unread": 0, "photos": []
@@ -644,7 +697,7 @@
     "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
     "began": "It began 1 January 2027 at 11:59, and took 5 minutes",
     "next": "",
-    "waitsFor": "", "noPower": false, "cutOff": false, "asked": false,
+    "waitsFor": "", "noAccess": false, "noPower": false, "cutOff": false, "asked": false,
     "progress": null,
     "problem": "",
     "unread": 0, "photos": []
@@ -723,7 +776,7 @@
     "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
     "began": "It began 1 January 2027 at 11:59, and took 5 minutes",
     "next": "today at 16:04",
-    "waitsFor": "", "noPower": false, "cutOff": false, "asked": false,
+    "waitsFor": "", "noAccess": false, "noPower": false, "cutOff": false, "asked": false,
     "progress": null,
     "problem": "The folder \"/Users/anna/<img src=x onerror=\"document.title='ran'\">\" is missing",
     "unread": 0, "photos": []
@@ -733,7 +786,7 @@
     "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
     "began": "It began 1 January 2027 at 11:59, and took 5 minutes",
     "next": "today at 16:04",
-    "waitsFor": "", "noPower": false, "cutOff": false, "asked": false,
+    "waitsFor": "", "noAccess": false, "noPower": false, "cutOff": false, "asked": false,
     "progress": null,
     "problem": "The folder \"/Users/anna/\"quotes\" & 'more' </li><script>document.title='ran'</script>\" is missing",
     "unread": 0, "photos": []
@@ -743,7 +796,7 @@
     "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
     "began": "It began 1 January 2027 at 11:59, and took 5 minutes",
     "next": "today at 16:04",
-    "waitsFor": "", "noPower": false, "cutOff": false, "asked": false,
+    "waitsFor": "", "noAccess": false, "noPower": false, "cutOff": false, "asked": false,
     "progress": null,
     "problem": "The folder \"/Users/anna/👩‍👩‍👧‍👦 family 🥕\" is missing",
     "unread": 0, "photos": []
@@ -753,7 +806,7 @@
     "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
     "began": "It began 1 January 2027 at 11:59, and took 5 minutes",
     "next": "today at 16:04",
-    "waitsFor": "", "noPower": false, "cutOff": false, "asked": false,
+    "waitsFor": "", "noAccess": false, "noPower": false, "cutOff": false, "asked": false,
     "progress": null,
     "problem": "The folder \"/Users/anna/a-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-namea-very-long-name/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" is missing",
     "unread": 0, "photos": []
@@ -763,7 +816,7 @@
     "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
     "began": "It began 1 January 2027 at 11:59, and took 5 minutes",
     "next": "today at 16:04",
-    "waitsFor": "", "noPower": false, "cutOff": false, "asked": false,
+    "waitsFor": "", "noAccess": false, "noPower": false, "cutOff": false, "asked": false,
     "progress": null,
     "problem": "The folder \"/Users/anna/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep\" is missing",
     "unread": 0, "photos": []
@@ -773,7 +826,7 @@
     "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
     "began": "It began 1 January 2027 at 11:59, and took 5 minutes",
     "next": "today at 16:04",
-    "waitsFor": "", "noPower": false, "cutOff": false, "asked": false,
+    "waitsFor": "", "noAccess": false, "noPower": false, "cutOff": false, "asked": false,
     "progress": null,
     "problem": "The folder \"/Users/anna/{time} $& ‮gnp.exe\" is missing",
     "unread": 0, "photos": []
@@ -889,7 +942,7 @@
         "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
         "began": "It began 1 January 2027 at 11:59, and took 5 minutes",
         "next": "today at 16:04",
-        "waitsFor": "", "noPower": false, "cutOff": false, "asked": false,
+        "waitsFor": "", "noAccess": false, "noPower": false, "cutOff": false, "asked": false,
         "progress": null,
         "problem": "",
         "unread": 0,
@@ -900,7 +953,7 @@
         "lastBackup": "1 January 2027 at 11:20 (1 hour ago)",
         "began": "It began 1 January 2027 at 10:20, and took 1 hour",
         "next": "today at 13:20",
-        "waitsFor": "", "noPower": false, "cutOff": false, "asked": false,
+        "waitsFor": "", "noAccess": false, "noPower": false, "cutOff": false, "asked": false,
         "progress": null,
         "problem": "Not all photos are in the backup yet",
         "unread": 2,
@@ -944,7 +997,7 @@
         "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
         "began": "It began 1 January 2027 at 11:59, and took 5 minutes",
         "next": "today at 16:04",
-        "waitsFor": "", "noPower": false, "cutOff": false, "asked": false,
+        "waitsFor": "", "noAccess": false, "noPower": false, "cutOff": false, "asked": false,
         "progress": null,
         "problem": "",
         "unread": 0,
@@ -983,7 +1036,7 @@
         "lastBackup": "1 January 2027 at 12:04 (12 minutes ago)",
         "began": "It began 1 January 2027 at 11:59, and took 5 minutes",
         "next": "today at 16:04",
-        "waitsFor": "", "noPower": false, "cutOff": false, "asked": false,
+        "waitsFor": "", "noAccess": false, "noPower": false, "cutOff": false, "asked": false,
         "progress": null,
         "problem": "The folder \"/Users/anna/Documents\" cannot be read",
         "unread": 0,
@@ -994,7 +1047,7 @@
         "lastBackup": "27 December 2026 at 09:10 (5 days ago)",
         "began": "It began 27 December 2026 at 09:10, and took less than a minute",
         "next": "soon",
-        "waitsFor": "", "noPower": false, "cutOff": false, "asked": false,
+        "waitsFor": "", "noAccess": false, "noPower": false, "cutOff": false, "asked": false,
         "progress": null,
         "problem": "",
         "unread": 0,

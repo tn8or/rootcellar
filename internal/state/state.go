@@ -56,6 +56,7 @@ type State struct {
 	TargetKeeps   []string // the jobs that a rule of the storage has kept from deleting since they last succeeded
 	LocalDiskFull bool     // on this machine, since the last success
 	NoFullAccess  bool     // macOS kept the copy that looked last out of some folders
+	WithoutAccess bool     // a person has said that the backups are not to wait for that
 
 	Problems map[string]Problem // that are open
 	Solved   map[string]Problem // that were mailed about, but not yet as solved

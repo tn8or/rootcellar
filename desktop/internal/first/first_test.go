@@ -27,6 +27,8 @@ const password = "abcd-efgh-2345-6723"
 
 // fake is an engine that notes what it is asked to do.
 type fake struct {
+	access  func(context.Context) (cli.Access, error) // or nil
+	without int                                       // how often the backups were told not to wait for the access
 	did     []string
 	busy    chan struct{} // closed when UseSetup has begun, if it is not nil
 	install cli.Installed
@@ -65,10 +67,14 @@ func (e *fake) installs(how string) (cli.Installed, error) {
 	}
 	return e.install, e.err
 }
-func (e *fake) Access(_ context.Context, again bool) (cli.Access, error) {
+func (e *fake) Access(ctx context.Context, again bool) (cli.Access, error) {
+	if e.access != nil {
+		return e.access(ctx)
+	}
 	return cli.Access{Known: again}, e.err
 }
 func (e *fake) OpenAccessSettings() error { return e.err }
+func (e *fake) GoOnWithoutAccess() error  { e.without++; return e.err }
 
 type flow struct {
 	*Flow
@@ -203,10 +209,36 @@ func TestInstall(t *testing.T) {
 	f.want("install", `{"newer":""}`, `"restarts":false`)
 	f.want("access", `{"again":true}`, `"known":true`)
 	f.want("openAccess", "{}", "null")
+	f.want("withoutAccess", "{}", "null")
+	if f.engine.without != 1 {
+		t.Error("the backup still waits for the access")
+	}
 	f.want("finish", "{}", "null")
 	f.want("finish", "{}", "null")
 	if f.Unfinished() || f.Active() || f.log.Len() > 0 {
 		t.Errorf("after the last page: %s", &f.log)
+	}
+}
+
+// macOS offers to quit the app and open it again when the access is given, which is when the
+// background job is started again. It does not open an app that says that it must wait.
+func TestAccessDoesNotKeepTheApp(t *testing.T) {
+	f := newFlow(t)
+	waits := make(chan struct{})
+	f.engine.access = func(ctx context.Context) (cli.Access, error) {
+		close(waits)
+		<-ctx.Done()
+		return cli.Access{}, nil
+	}
+	ended := make(chan error)
+	go func() { _, err := f.Access(true); ended <- err }()
+	<-waits
+	f.Cancel()
+	if err := <-ended; err != nil {
+		t.Error(err)
+	}
+	if !f.Work.TryLock() {
+		t.Error("the app may not end")
 	}
 }
 

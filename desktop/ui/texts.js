@@ -33,6 +33,7 @@ export const texts = {
   next: "Next: {time}",
   waiting: "Backup requested",
   waits: "Waiting for its turn. Running now: {name}",
+  noAccess: "Waiting for Full Disk Access",
   noPower: "Waiting until this computer is plugged in",
   cutOff: "Its newest backup was stopped before it had ended, and goes on with what is left",
   unread: { one: "1 file could not be read", more: "{count} files could not be read" },
@@ -196,6 +197,7 @@ export const texts = {
 
     accessTitle: "Let Rootcellar read all your files",
     accessText: "macOS keeps some files from Rootcellar, such as those of Mail, Messages and Safari, until you allow it.",
+    accessWaits: "The first backup waits until then. Otherwise macOS would ask about one folder after the other.",
     accessSteps: [
       "Open System Settings with the button below.",
       "Click Full Disk Access, if that page is not open already.",
@@ -206,6 +208,8 @@ export const texts = {
     accessMissing: "Is Rootcellar not in the list? Press + and choose {app}. This page sees by itself when it is done.",
     accessApp: "Rootcellar",
     accessOpen: "Open System Settings",
+    accessWithout: "Back up without it",
+    accessGoingOn: "Starting the backup…",
     accessOpening: "Opening System Settings…",
     accessChecking: "Looking if Rootcellar has the access now…",
     accessNot: "Rootcellar does not have the access yet.",

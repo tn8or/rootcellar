@@ -90,6 +90,7 @@ type Installed struct {
 	// if nothing was installed, as App is newer and can do that itself.
 	State        string `json:"state"`
 	NoFullAccess bool   `json:"noFullAccess"` // macOS keeps files from it
+	Waits        bool   `json:"waits"`        // as in Access
 	NoShare      bool   `json:"noShare"`      // a folder on the network cannot be opened
 	App          string `json:"app"`          // the app that was put in place, on a Mac
 	Version      string `json:"-"`            // that was installed, in words; "" if it is not known
@@ -107,6 +108,7 @@ type Places struct {
 type Access struct {
 	Known   bool `json:"known"`
 	Granted bool `json:"granted"`
+	Waits   bool `json:"waits"` // it is not, and the first backup waits for it
 }
 
 // What the person can do about a setup file that is no good.
@@ -472,6 +474,7 @@ func (a *App) install(ctx context.Context, choose func(service.Copies) (program 
 	_ = c.goOn(placed.again) // if that fails, the backup is made when it is due
 	job, _, _ := c.job()
 	done := Installed{NoFullAccess: now.NoFullAccess, NoShare: now.NoShare, App: job.App, Version: service.VersionInWords(placed.version)}
+	done.Waits = now.NoFullAccess && c.awaitsAccess()
 	if placed.before != placed.version {
 		done.Before = service.VersionInWords(placed.before)
 	}
@@ -692,7 +695,9 @@ func readsAll(s *session) bool {
 
 // Access tells whether the background job can read all files. macOS gives the access to no
 // program that runs, so the job must be started again to have it. That is done if again is
-// set and it has none, and by itself once, when this program can see that it was given.
+// set and it has none, and by itself once, when this program can see that it was given. Once it
+// has been started, ctx ends the wait for its answer. macOS may want to end the app just then,
+// and does not open it again if that takes long.
 func (a *App) Access(ctx context.Context, again bool) (_ Access, err error) {
 	defer a.shown(&err)
 	c, err := a.call(ctx)
@@ -712,7 +717,7 @@ func (a *App) Access(ctx context.Context, again bool) (_ Access, err error) {
 	}
 	if !again {
 		if a.accessTried || !a.hasAccess(s) {
-			return Access{Known: true}, nil
+			return Access{Known: true, Waits: c.awaitsAccess()}, nil
 		}
 		a.accessTried = true
 	}
@@ -720,12 +725,34 @@ func (a *App) Access(ctx context.Context, again bool) (_ Access, err error) {
 		return Access{}, Explain(err)
 	}
 	defer a.forgetJob()
-	now, runs, err := c.startAnew(s.version)
+	now, runs, err := c.startAnew(ctx, s.version)
 	if err != nil {
 		return Access{}, installError(err)
 	}
-	known := runs && now.Repository != ""
-	return Access{Known: known, Granted: known && !now.NoFullAccess}, nil
+	if !runs || now.Repository == "" {
+		return Access{}, nil
+	}
+	return Access{Known: true, Granted: !now.NoFullAccess, Waits: now.NoFullAccess && c.awaitsAccess()}, nil
+}
+
+// awaitsAccess tells whether the first backup waits if macOS keeps files from the background job.
+func (c *call) awaitsAccess() bool {
+	s, err := c.loadSetUp()
+	return err == nil && s.awaitsAccess()
+}
+
+// GoOnWithoutAccess lets the first backup begin although macOS keeps files from it. The
+// background job sees that within a minute.
+func (a *App) GoOnWithoutAccess() (err error) {
+	defer a.shown(&err)
+	c, err := a.call(context.Background())
+	if err == nil {
+		err = c.dir.RequestWithoutAccess()
+	}
+	if err != nil {
+		return Explain(err)
+	}
+	return nil
 }
 
 // OpenAccessSettings shows the page in System Settings where a person can give the access.

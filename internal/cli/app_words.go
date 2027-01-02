@@ -81,6 +81,8 @@ func (l *look) todo(i alert.Issue, b background) (do, fix string) {
 	switch {
 	case i.Code == restic.NoFullAccess.String() && ours:
 		return "Files that macOS keeps from Rootcellar are not backed up, such as those of Mail, Messages and Safari, and maybe those in Documents and Desktop. Press Give access to change that.", "access"
+	case i.Code == restic.WaitsForAccess.String() && ours:
+		return "Nothing is backed up yet. Press Give access to let Rootcellar read all your files, or to back up without that.", "access"
 	case i.Code == restic.SourceMissing.String() && !l.c.isPhotos(i.Folder):
 		return "If it is on a disk, connect the disk. If it was deleted by mistake, restore it from a backup. If it was moved or renamed, press " + changePage + ", add it where it is now, and remove this one. If you no longer need it, remove it there.", ""
 	case i.Code == restic.SourceExcluded.String() && !l.c.isPhotos(i.Folder):
