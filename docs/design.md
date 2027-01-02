@@ -195,9 +195,9 @@ Mail goes through ordinary SMTP with a separate account. If it cannot be sent, o
 - [ ] Does Windows remove the program at the next restart when `uninstall` was run with the installed one?
 - [x] Can restic read protected folders on macOS when the service has Full Disk Access? Yes, but a program that is not signed loses the access when it is updated. See [the trial](restic-behaviour.md#in-the-background).
 - [ ] Does `install` get Full Disk Access turned on as described, on a real Mac? The Macs at GitHub have System Integrity Protection off, so they refuse nothing. The tests use a folder without read permission instead.
-- [x] Does a program that is signed with a Developer ID keep Full Disk Access when it is updated? Yes, on a real Mac with macOS 27.3.1. Not tried with the window as the main program of the app.
+- [x] Does a program that is signed with a Developer ID keep Full Disk Access when it is updated? Yes, on a real Mac with macOS 27.3.1, also when the window became the main program of the app.
 - [x] Does macOS remove the originals that Photos has fetched for a backup when the disk gets full, and does it do so before `keep_free` is reached? Yes, with a limit of 10 GB, but not with 20 GB. With 19 GB free, 110 GB of them were still there. With the lower limit, all 341 GB was fetched on a Mac that had 119 GB free, and 70 GB was free in the end, so about 290 GB was removed. This is from one Mac.
-- [ ] Does macOS ask for access to Photos when the background service wants it, and does the answer survive an update?
+- [x] Does macOS ask for access to Photos when the background service wants it? Yes, at once, on a real Mac. The answer survives an update, also the one that made the window the main program of the app.
 - [x] Does the job on Linux start with the computer when nobody is logged in, and does a shutdown during a backup leave a lock at the target? It starts, and there is no lock left. Tested in containers with systemd, on Ubuntu 22.04 and 24.04.
 - [ ] The same on a real Linux machine, over SFTP.
 - [x] Is Wails 3 stable enough for the tray icon and the window on both systems? CI opens both on each change. What had to be worked around is in [The desktop app](desktop.md).

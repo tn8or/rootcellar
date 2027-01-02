@@ -21,10 +21,13 @@ type ruleGroup struct {
 // or cannot be read.
 var suggested = map[string][]ruleGroup{
 	"darwin": {
-		{"Files that macOS makes, and the trash.", "The trash, logs, and files that macOS makes by itself", []string{
+		{"Files that macOS makes, such as the search index of Spotlight, and the trash. macOS\nkeeps some of them closed while the screen is locked.", "The trash, logs, and files that macOS makes by itself", []string{
 			".DS_Store",
 			"~/.Trash",
 			"~/Library/Logs",
+			"~/Library/Metadata/CoreSpotlight",
+			"~/Library/Biome/streams/restricted",
+			"~/Library/Daemon Containers/*/Data/com.apple.milod",
 		}},
 		{"Caches. Programs fill them again.", plainCaches, []string{
 			"~/Library/Caches",
@@ -32,6 +35,7 @@ var suggested = map[string][]ruleGroup{
 			"~/Library/Group Containers/*/Library/Caches",
 			"~/Library/Group Containers/*/Caches",
 			"~/Library/Application Support/*/Cache",
+			"~/Library/Developer/CoreSimulator/Devices/*/data/Library/Caches",
 			"Code Cache",
 			"GPUCache",
 			"~/.cache",
