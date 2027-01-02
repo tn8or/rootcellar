@@ -50,7 +50,7 @@ For macOS 13 or newer, there is also a signed app, for both kinds of Mac: [Rootc
 - **With a setup file** that somebody has [prepared for you](#prepare-a-computer-for-someone-else): choose "Use a setup file". The app asks for the password of the file, installs itself and starts the backups.
 - **Without one:** the window cannot make the first setup yet. Use the program inside the app, in Terminal, as `./rootcellar` above, and then `install`. After that, the window shows your backups.
 
-Closing the window or quitting the app does not stop the backups. To update, quit the app from its icon in the menu bar first, as the old one comes forward otherwise. Then download and open the new one. It says that an older version makes your backups, and "Update…" takes care of it. You can also drag the new app to Applications, in place of the old one, and open it there. The backups go on with the old version until you press "Update…", or "Start" if Rootcellar is stopped.
+Closing the window or quitting the app does not stop the backups. To update, download the new app and open it. If the old one is still open, the new one offers to quit it. Then it says that an older version makes your backups, and "Update…" takes care of it. You can also quit the app from its icon in the menu bar, drag the new one to Applications in place of it, and open it there. The backups go on with the old version until you press "Update…", or "Start" if Rootcellar is stopped.
 
 The rest of this section is for the command line. To see what it can do:
 
