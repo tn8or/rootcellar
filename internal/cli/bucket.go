@@ -5,9 +5,11 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 
 	"github.com/tn8or/rootcellar/internal/bucket"
+	"github.com/tn8or/rootcellar/internal/config"
 	"github.com/tn8or/rootcellar/internal/restic"
 	"github.com/tn8or/rootcellar/internal/secrets"
 )
@@ -86,4 +88,58 @@ func (s *session) keepsBackups() string {
 		return ""
 	}
 	return "The storage has a rule against deletion, so old backups are kept, and take up space, until the rule is taken away."
+}
+
+func (c *call) bucketTarget(p Place) (string, error) {
+	host, name, path := strings.TrimSpace(p.Host), strings.TrimSpace(p.Bucket), strings.Trim(strings.TrimSpace(p.Path), "/")
+	bad := func(text, do string) (string, error) { return "", &AppError{"bad-place", text, do} }
+	if host == "" {
+		return bad("The address of the storage is missing.", "The storage provider can tell you what it is.")
+	}
+	if !strings.Contains(host, "://") {
+		host = "https://" + host
+	}
+	u, err := url.Parse(host)
+	if err != nil || u.Scheme != "https" && u.Scheme != "http" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return bad("This is not the address of a storage.", "Copy it from the storage provider. It begins with https://.")
+	}
+	// Some providers show the address with the bucket.
+	if inAddress := strings.Trim(u.Path, "/"); inAddress != "" {
+		if name != "" && name != inAddress {
+			return bad("The address has another bucket in it.", "Leave out what comes after the name of the storage.")
+		}
+		name = inAddress
+	}
+	if name == "" {
+		return bad("The name of the bucket is missing.", "Make a bucket at the storage provider, and type its name here.")
+	} else if strings.ContainsAny(name, `/\`) {
+		return bad("This is not the name of a bucket.", "A folder in the bucket has its own field.")
+	}
+	u.Path = "/" + name + "/" + path
+	return "s3:" + strings.TrimSuffix(u.String(), "/"), nil
+}
+
+// keepBucketKey stores the access key of the place p, which cfg has. If it is no bucket, one
+// from before is removed.
+func (c *call) keepBucketKey(cfg *config.Config, home string, p Place) error {
+	s, err := c.newSession(cfg, home)
+	if err != nil {
+		return err
+	}
+	if !cfg.Target.IsBucket() {
+		return s.secrets.Delete(secrets.BucketKey)
+	}
+	secret := p.Secret
+	if secret == "" {
+		if old, err := s.bucketKeys(); err == nil && old.ID == strings.TrimSpace(p.KeyID) {
+			return nil
+		} else if err != nil && !errors.Is(err, errNoBucketKey) {
+			return err
+		}
+	}
+	keys, err := bucket.NewKeys(p.KeyID, secret)
+	if err != nil {
+		return &AppError{"bad-place", sentence(err.Error()) + ".", "The storage provider shows both parts when the key is made. If you do not have them, make a new one."}
+	}
+	return s.secrets.Set(secrets.BucketKey, keys.Stored())
 }

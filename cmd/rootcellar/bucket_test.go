@@ -5,10 +5,13 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/tn8or/rootcellar/internal/cli"
 	"github.com/tn8or/rootcellar/internal/s3test"
+	"github.com/tn8or/rootcellar/internal/secrets"
 )
 
 // wantNoSecret looks for the secret of the bucket where it must not be.
@@ -148,5 +151,106 @@ func TestExportImportBucket(t *testing.T) {
 	w.want(1, []string{"import", file}, "no longer valid")
 	if left, err := os.ReadDir(string(w.secrets)); err != nil || len(left) > 0 {
 		t.Errorf("secrets are left: %v, %v", left, err)
+	}
+}
+
+// The first setup in the window, from nothing to a backup.
+func TestAppNewInBucket(t *testing.T) {
+	w, s := newcomer(t), s3test.New(t)
+	a, ctx := w.app(), t.Context()
+	place := cli.Place{Kind: "bucket", Host: s.URL + "/" + s3test.Bucket + "/", Path: "anna", KeyID: s3test.KeyID}
+	for _, p := range []cli.Place{
+		{Kind: "bucket", Bucket: "b", KeyID: "id", Secret: "secret"},
+		{Kind: "bucket", Host: "s3.example.com", KeyID: "id", Secret: "secret"},
+		{Kind: "bucket", Host: "sftp://s3.example.com", Bucket: "b", KeyID: "id", Secret: "secret"},
+		{Kind: "bucket", Host: "https://id:secret@s3.example.com", Bucket: "b", KeyID: "id", Secret: "secret"},
+		{Kind: "bucket", Host: "https://s3.example.com/a", Bucket: "b", KeyID: "id", Secret: "secret"},
+		{Kind: "bucket", Host: "s3.example.com", Bucket: "a/b", KeyID: "id", Secret: "secret"},
+		{Kind: "bucket", Host: "s3.example.com", Bucket: "b", Path: "../c", KeyID: "id", Secret: "secret"},
+		{Kind: "bucket", Host: "s3.example.com", Bucket: "b", Secret: "secret"},
+		place, // no secret, and none from before
+	} {
+		_, err := a.SetPlace(ctx, p)
+		if err == nil {
+			t.Errorf("%+v was taken", p)
+		}
+		wantCode(t, err, "bad-place")
+		if e := cli.Explain(err); strings.Contains(e.Text+e.Do, "id:secret") {
+			t.Errorf("the secret is in %+v", e)
+		}
+	}
+	wantGone(t, w.data.Config())
+
+	place.Secret = "wrong"
+	begun, err := a.SetPlace(ctx, place)
+	wantNext(t, begun, err, "check")
+	_, err = a.CheckPlace(ctx)
+	wantCode(t, err, "access-key")
+	place.Secret = s3test.Secret
+	begun, err = a.SetPlace(ctx, place)
+	wantNext(t, begun, err, "check")
+	want := cli.Place{Kind: "bucket", Host: s.URL, Bucket: s3test.Bucket, Path: "anna", KeyID: s3test.KeyID}
+	if begun.Place != want || !strings.Contains(begun.Where, "the bucket backups") {
+		t.Errorf("got %+v, want %+v", begun, want)
+	}
+	// The page does not get the secret, so without one it stays the same.
+	begun, err = a.SetPlace(ctx, begun.Place)
+	wantNext(t, begun, err, "check")
+	if begun.Place != want {
+		t.Errorf("again: %+v", begun)
+	}
+	s.Set(func(s *s3test.State) { s.NoBucket = true })
+	_, err = a.CheckPlace(ctx)
+	wantCode(t, err, "no-bucket")
+	s.Set(func(s *s3test.State) { s.NoBucket, s.Down = false, true })
+	_, err = a.CheckPlace(ctx)
+	wantCode(t, err, "not-reachable")
+	s.Set(func(s *s3test.State) { s.Down, s.ReadOnly = false, true })
+	checked, err := a.CheckPlace(ctx)
+	wantCode(t, err, "")
+	if checked.HasBackups {
+		t.Error("an empty bucket has backups")
+	}
+	w.onlyDocs(a)
+	_, err = a.NewCode(ctx)
+	wantCode(t, err, "access-key", "write")
+	s.Set(func(s *s3test.State) { s.ReadOnly = false })
+	code, err := a.NewCode(ctx)
+	wantCode(t, err, "")
+	if code.Address != "s3:"+s.URL+"/backups/anna" {
+		t.Errorf("the address is %q", code.Address)
+	}
+	_, err = a.ConfirmCode(ctx, code.Code)
+	wantCode(t, err, "")
+	w.write(filepath.Join(w.docs, "a"), "a")
+	w.want(0, words("backup"), "1 new")
+	w.wantNoSecret("")
+
+	// Old backups of a folder that is no longer backed up cannot be deleted against the rule.
+	s.Set(func(s *s3test.State) { s.Kept = []string{"anna/snapshots/"} })
+	st := w.state()
+	st.TargetKeeps = []string{"forget"}
+	if err := st.Save(w.data.State()); err != nil {
+		t.Fatal(err)
+	}
+	o, err := a.Overview(ctx)
+	if err != nil || !slices.ContainsFunc(o.Notes, func(n cli.Note) bool { return n.Code == "storage-keeps" }) {
+		t.Errorf("%+v, %v", o.Notes, err)
+	}
+}
+
+// Another place leaves no key behind.
+func TestAppNewLeavesBucket(t *testing.T) {
+	w := newcomer(t)
+	a := w.app()
+	got, err := a.SetPlace(t.Context(), cli.Place{Kind: "bucket", Host: "s3.example.com", Bucket: "b", Path: "", KeyID: "id", Secret: "secret"})
+	wantNext(t, got, err, "check")
+	if got.Place.Host != "https://s3.example.com" || got.Place.Path != "" {
+		t.Errorf("%+v", got.Place)
+	}
+	got, err = a.SetPlace(t.Context(), cli.Place{Kind: "folder", Path: w.disk("usb")})
+	wantNext(t, got, err, "check")
+	if key, err := w.secrets.Get(secrets.BucketKey); err == nil {
+		t.Errorf("the key %q is left", key)
 	}
 }
