@@ -1,0 +1,422 @@
+// SPDX-License-Identifier: MPL-2.0
+
+// Package cloud backs up the files of a folder that are only in the cloud, without room for
+// them all on this computer.
+//
+// It lets restic back up the folder first, without having any file fetched. What restic could
+// not read for that reason is what is missing. A portion of those is fetched, the folder is
+// backed up again, and the space of what is now in the backup is freed. restic takes a file
+// whose space was freed over from the backup before, as its size and time are the same. So
+// every snapshot has every file that was fetched so far.
+package cloud
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/tn8or/rootcellar/internal/atomicfile"
+	"github.com/tn8or/rootcellar/internal/restic"
+)
+
+// Repo is what is needed from restic.Repo, which must have CloudFiles and InPortions set.
+type Repo interface {
+	BackupWith(ctx context.Context, folder string, excludes []string, options ...string) (restic.BackupResult, error)
+}
+
+// Service is the system's access to files in the cloud. Its methods may be called at the
+// same time.
+type Service interface {
+	// Free is how many bytes are free on the disk, without what the system could remove.
+	Free(ctx context.Context) (int64, error)
+	// Download has the file or the list of a folder fetched. It gives up with ErrNoSpace
+	// when less than floor bytes are free.
+	Download(ctx context.Context, path string, size, floor int64) error
+	// Evict frees the space of a file. It stays in the cloud.
+	Evict(ctx context.Context, path string) error
+	Close() error
+}
+
+// What a Service can fail with. Any other error is about the one file.
+var (
+	ErrNoSpace = errors.New("there is too little free space on this computer")
+	ErrStopped = errors.New("the program that fetches files from the cloud has stopped")
+)
+
+// Fetcher backs up folders with files that are only in the cloud.
+type Fetcher struct {
+	Dir      string // holds everything that this package writes
+	KeepFree int64  // nothing is fetched that would leave less than this free
+	// Turn is how long a Backup fetches before it ends, so that other folders get their
+	// turn too. BackupResult.More then tells that it can go on at once. Zero is no limit.
+	Turn time.Duration
+	Open func(ctx context.Context, folder string) (Service, error)
+	Now  func() time.Time
+}
+
+var portion int64 = 10e9 // bytes to fetch between two backups; less in tests
+
+const (
+	portionFiles = 5000
+	fetchers     = 4 // files that are fetched at the same time
+	mostFails    = 8 // in a row, before it counts as having no connection
+	mostTries    = 2 // how often a file is fetched in one Backup
+	// sameTime is how much the time of a file may differ. macOS moves it by less than a
+	// microsecond the first time that a file is fetched.
+	sameTime = time.Millisecond
+)
+
+// What files that are not fetched have as the reason.
+const (
+	reasonSpace = "only in the cloud, and there is too little free space on this computer to fetch it"
+	reasonCloud = "only in the cloud, and cannot be fetched now"
+	reasonLost  = "only in the cloud, and its space was freed before it was backed up"
+)
+
+// run is one call of Backup.
+type run struct {
+	*Fetcher
+	service Service
+	folder  string
+	started time.Time
+	j       journal
+	report  Report
+	tries   map[string]int
+	reasons map[string]string // why a file is not fetched in this run, by path
+}
+
+// Backup backs up folder until nothing in it is missing, or something is in the way. Files
+// that could not be fetched are in Unreadable, but not those whose turn comes when More is
+// set.
+func (f *Fetcher) Backup(ctx context.Context, repo Repo, folder string, excludes []string) (result restic.BackupResult, err error) {
+	service, err := f.Open(ctx, folder)
+	if err != nil {
+		return result, err
+	}
+	defer service.Close()
+	resolved, err := restic.Resolve(folder)
+	if err != nil {
+		resolved = folder // restic says what is wrong
+	}
+	if err := os.MkdirAll(f.Dir, 0o700); err != nil {
+		return result, err
+	}
+	r := &run{Fetcher: f, service: service, folder: resolved, started: f.Now(), tries: map[string]int{}, reasons: map[string]string{}}
+	if r.j, err = loadJournal(r.journalPath()); err != nil {
+		return result, err
+	}
+	r.report = Report{Started: r.started, KeepFree: f.KeepFree, Doing: Uploading}
+	r.tell(reportPath(f.Dir, folder))
+	defer func() {
+		r.report.Doing = ""
+		r.report.Ended = true
+		r.tell(reportPath(f.Dir, folder))
+	}()
+
+	for {
+		res, err := repo.BackupWith(ctx, folder, excludes)
+		if ctx.Err() != nil {
+			return restic.BackupResult{}, ctx.Err()
+		}
+		waiting, other := split(res.Unreadable)
+		nothing := err != nil // a folder with only such files gives no snapshot
+		if nothing {
+			if restic.KindOf(err) != restic.SourceUnreadable || len(other) > 0 || len(waiting) == 0 && !restic.OnlyInCloud(err.Error()) {
+				return res, err
+			}
+			if len(waiting) == 0 {
+				waiting = []string{resolved} // not even the names in it are here
+			}
+		} else {
+			res.FilesNew += result.FilesNew
+			res.FilesChanged += result.FilesChanged
+			res.BytesAdded += result.BytesAdded
+			result = res
+			if err := r.free(ctx, waiting, other); err != nil {
+				return result, err
+			}
+		}
+		r.count(waiting)
+		left := r.left(waiting)
+		over := r.over()
+		fetched := 0
+		if len(left) > 0 && !over {
+			r.report.Doing = Fetching
+			r.tell(reportPath(f.Dir, folder))
+			fetched, err = r.fetch(ctx, left, func() { r.tell(reportPath(f.Dir, folder)) })
+			if err := errors.Join(err, ctx.Err()); err != nil {
+				return result, err
+			}
+			r.report.Doing = Uploading
+			r.tell(reportPath(f.Dir, folder))
+		}
+		if fetched > 0 {
+			continue
+		}
+		if nothing {
+			for _, path := range waiting {
+				result.Unreadable = append(result.Unreadable, restic.FileError{Path: path, Message: r.reason(path)})
+			}
+			return result, &restic.Error{Kind: restic.SourceUnreadable, ExitCode: -1,
+				Message: fmt.Sprintf("nothing in %s was saved: all its files are %s", folder, r.reason(waiting[0]))}
+		}
+		result.Unreadable = other
+		result.More = over && len(left) > 0
+		for _, path := range waiting {
+			if r.reasons[path] != "" || !result.More {
+				result.Unreadable = append(result.Unreadable, restic.FileError{Path: path, Message: r.reason(path)})
+			}
+		}
+		return result, nil
+	}
+}
+
+// over tells whether others should get their turn.
+func (r *run) over() bool { return r.Turn > 0 && r.Now().Sub(r.started) >= r.Turn }
+
+func (r *run) reason(path string) string { return cmp.Or(r.reasons[path], reasonCloud) }
+
+// split returns the files that are only in the cloud, and what else could not be read.
+func split(unreadable []restic.FileError) (waiting []string, other []restic.FileError) {
+	for _, f := range unreadable {
+		if restic.OnlyInCloud(f.Message) {
+			waiting = append(waiting, f.Path)
+		} else {
+			other = append(other, f)
+		}
+	}
+	return waiting, other
+}
+
+// left returns those that may be tried now. What had no room is tried again, as the space of
+// what was fetched is free now.
+func (r *run) left(waiting []string) (left []string) {
+	for _, path := range waiting {
+		if r.tries[path] >= mostTries {
+			r.reasons[path] = cmp.Or(r.reasons[path], reasonLost)
+		}
+		if why := r.reasons[path]; why == "" || why == reasonSpace {
+			delete(r.reasons, path)
+			left = append(left, path)
+		}
+	}
+	return left
+}
+
+func (r *run) count(waiting []string) {
+	r.report.Waiting, r.report.Bytes = len(waiting), 0
+	for _, path := range waiting {
+		if info, err := os.Lstat(path); err == nil && info.Mode().IsRegular() {
+			r.report.Bytes += info.Size()
+		}
+	}
+	r.report.Waits = ""
+}
+
+// fetch fetches a portion of the files, and returns how many it got. An error is about all
+// of them.
+func (r *run) fetch(ctx context.Context, files []string, tell func()) (got int, err error) {
+	free, err := r.service.Free(ctx)
+	if err != nil {
+		return 0, err
+	}
+	r.report.Free = free
+	type item struct {
+		path string
+		size int64
+	}
+	var chosen []item
+	var bytes int64
+	for _, path := range files {
+		if bytes >= portion || len(chosen) >= portionFiles {
+			break
+		}
+		info, err := os.Lstat(path)
+		if err != nil {
+			r.reasons[path] = reasonCloud + ": " + err.Error()
+			continue
+		}
+		size := int64(0)
+		if info.Mode().IsRegular() {
+			size = info.Size()
+		}
+		if free-bytes-size < r.KeepFree {
+			r.reasons[path], r.report.Waits = reasonSpace, "space"
+			continue
+		}
+		if info.Mode().IsRegular() {
+			r.j[path] = file{size, info.ModTime()}
+		}
+		bytes += size
+		chosen = append(chosen, item{path, size})
+	}
+	// Before they are fetched, so that the space is freed also after a crash.
+	if err := r.j.save(r.journalPath()); err != nil {
+		return 0, err
+	}
+
+	type outcome struct {
+		item
+		err error
+	}
+	// What a stopped fetch still does must not hold this up.
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	results := make(chan outcome, fetchers)
+	running, next, fails := 0, 0, 0
+	var stopped error
+	for {
+		for stopped == nil && ctx.Err() == nil && running < fetchers && next < len(chosen) && !r.over() {
+			it := chosen[next]
+			next++
+			running++
+			r.tries[it.path]++
+			// Some room below the limit is for what was begun just before it was reached.
+			go func() { results <- outcome{it, r.service.Download(ctx, it.path, it.size, r.KeepFree/2)} }()
+		}
+		if running == 0 {
+			break
+		}
+		o := <-results
+		running--
+		switch {
+		case o.err == nil:
+			fails = 0
+			got++
+			r.report.Fetched += o.size
+		case ctx.Err() != nil:
+		case errors.Is(o.err, ErrNoSpace):
+			r.tries[o.path]--
+			r.reasons[o.path], r.report.Waits = reasonSpace, "space"
+			stopped = o.err
+		case errors.Is(o.err, ErrStopped):
+			stopped = o.err
+			err = o.err
+		default:
+			log.Printf("a file that is only in the cloud was not fetched: %v", o.err)
+			r.reasons[o.path] = reasonCloud + ": " + o.err.Error()
+			if fails++; fails >= mostFails {
+				r.report.Waits = "cloud"
+				stopped = o.err
+			}
+		}
+		tell()
+	}
+	if r.report.Waits == "cloud" {
+		for _, path := range files {
+			if r.tries[path] == 0 {
+				r.reasons[path] = cmp.Or(r.reasons[path], reasonCloud)
+			}
+		}
+	}
+	if got > 0 { // which are backed up first
+		err = nil
+	}
+	return got, err
+}
+
+// free frees the space of the files that this package had fetched and that are in the newest
+// backup. One that was changed since is left alone. One that is not in the backup for another
+// reason keeps its space until it is.
+func (r *run) free(ctx context.Context, waiting []string, other []restic.FileError) error {
+	lacks, unread := map[string]bool{}, map[string]bool{}
+	for _, path := range waiting {
+		lacks[path] = true
+	}
+	for _, f := range other {
+		unread[f.Path] = true
+	}
+	kept := 0
+	var why error
+	for path, f := range r.j {
+		if path != r.folder && !strings.HasPrefix(path, strings.TrimSuffix(r.folder, string(filepath.Separator))+string(filepath.Separator)) {
+			continue
+		}
+		info, err := os.Lstat(path)
+		if lacks[path] || err != nil && errors.Is(err, fs.ErrNotExist) || err == nil && !f.is(info) {
+			delete(r.j, path)
+			continue
+		}
+		if within(path, unread) {
+			continue
+		}
+		if err == nil {
+			err = r.service.Evict(ctx, path)
+		}
+		if ctx.Err() != nil || errors.Is(err, ErrStopped) {
+			break // the next backup does the rest
+		}
+		if err != nil {
+			kept++
+			why = err
+			continue
+		}
+		delete(r.j, path)
+	}
+	if kept > 0 {
+		log.Printf("the space of %d files that are in the cloud could not be freed, and is tried again after the next backup: %v", kept, why)
+	}
+	return r.j.save(r.journalPath())
+}
+
+// within tells whether path, or a folder that it is in, is one of paths.
+func within(path string, paths map[string]bool) bool {
+	for len(paths) > 0 {
+		if paths[path] {
+			return true
+		}
+		up := filepath.Dir(path)
+		if up == path {
+			break
+		}
+		path = up
+	}
+	return false
+}
+
+// journal has the files that were fetched and still take space, by path.
+type journal map[string]file
+
+type file struct {
+	Size int64
+	Time time.Time
+}
+
+// is tells whether the file is still as it was.
+func (f file) is(info fs.FileInfo) bool {
+	return info.Mode().IsRegular() && info.Size() == f.Size && info.ModTime().Sub(f.Time).Abs() < sameTime
+}
+
+func (f *Fetcher) journalPath() string { return filepath.Join(f.Dir, "fetched.json") }
+
+func loadJournal(path string) (journal, error) {
+	j := journal{}
+	b, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return j, nil
+	} else if err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(b, &j); err != nil {
+		// Only the space of what it had is not freed.
+		log.Printf("the list of files that were fetched from the cloud cannot be read: %v", err)
+		return journal{}, nil
+	}
+	return j, nil
+}
+
+func (j journal) save(path string) error {
+	b, err := json.Marshal(j)
+	if err != nil {
+		return err
+	}
+	return atomicfile.Write(path, b, nil)
+}

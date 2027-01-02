@@ -20,6 +20,7 @@ import (
 
 	"github.com/tn8or/rootcellar/internal/alert"
 	"github.com/tn8or/rootcellar/internal/bundle"
+	"github.com/tn8or/rootcellar/internal/cloud"
 	"github.com/tn8or/rootcellar/internal/config"
 	"github.com/tn8or/rootcellar/internal/datadir"
 	"github.com/tn8or/rootcellar/internal/photos"
@@ -53,7 +54,10 @@ type Program struct {
 	OnBattery func() bool
 	// Photos opens the Photos library of this computer. dir is a folder on the disk that it
 	// is fetched to. It is nil where there is no such library.
-	Photos  func(ctx context.Context, dir string) (photos.Source, error)
+	Photos func(ctx context.Context, dir string) (photos.Source, error)
+	// Cloud fetches files of a folder that are only in the cloud, and frees their space. It is
+	// nil where that cannot be done.
+	Cloud   func(ctx context.Context, folder string) (cloud.Service, error)
 	Service service.Manager
 	Hosted  bool // started by the system, not a person
 	// ToolsDir is the folder for restic and what it writes, if that is not the data folder.

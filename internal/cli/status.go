@@ -33,12 +33,12 @@ func (s *session) cloudNote() string {
 	case s.cfg.CloudFiles:
 		return `cloud_files is true, so files that are only in the cloud, as OneDrive, iCloud and Dropbox
 can keep them, are to be fetched and backed up too.
-` + cloudWarning + `
+` + s.cloudWarning() + `
 To leave them out, set cloud_files to false in the configuration.`
 	}
 	return `Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are
 not in the backups. To include them all, set cloud_files to true in the configuration.
-` + cloudWarning
+` + s.cloudWarning()
 }
 
 func (c *call) status() error {
@@ -113,6 +113,12 @@ func (c *call) status() error {
 		working := true // restic, and not only what comes before it
 		if c.isPhotos(f.Path) {
 			working = c.sayPhotos(runs, now)
+		}
+		if facts, uploading, ok := s.cloudFacts(f.Path, runs); ok {
+			working = uploading
+			for _, fact := range facts {
+				c.say("  %s", fact)
+			}
 		}
 		if s.waitsForAccess(b) {
 			c.say("  Waiting for Full Disk Access. To back up without it, run: %s", c.command("backup"))

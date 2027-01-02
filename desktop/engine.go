@@ -42,6 +42,7 @@ func newEngine() *cli.App {
 		},
 		// It opens no library here, but a setup that has one is refused without this.
 		Photos:     photos.Opener(),
+		Cloud:      photos.CloudOpener(), // only to tell what it does
 		Service:    service.New(),
 		WithWindow: withCommand,
 	}, "")

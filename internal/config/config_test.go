@@ -420,6 +420,30 @@ func TestConnections(t *testing.T) {
 	}
 }
 
+func TestCloudKeepFree(t *testing.T) {
+	home := t.TempDir()
+	text := "target: sftp://u@h/x\nfolders: [{path: ~/a}]\n"
+	for more, want := range map[string]int64{"": 0, "cloud_keep_free: 20GB\n": 0, "cloud_files: true\n": DefaultCloudKeepFree, "cloud_files: true\ncloud_keep_free: 20GB\n": 20e9} {
+		if got := mustParse(t, text+more, home).CloudKeepFree; got != want {
+			t.Errorf("%q: %d, want %d", more, got, want)
+		}
+	}
+	on, more := mustParse(t, text+"cloud_files: true\n", home), mustParse(t, text+"cloud_files: true\ncloud_keep_free: 20GB\n", home)
+	old := *on
+	old.CloudKeepFree = 0 // as before there was such a setting
+	if old.Fingerprint() != on.Fingerprint() {
+		t.Error("the default changes older fingerprints")
+	}
+	if on.Fingerprint() == more.Fingerprint() {
+		t.Error("the fingerprint does not follow the meaning")
+	}
+	for _, bad := range []string{"1GB", "much"} {
+		if _, err := Parse([]byte(text+"cloud_keep_free: "+bad+"\n"), home); err == nil || !strings.HasPrefix(err.Error(), "cloud_keep_free: ") {
+			t.Errorf("%s: %v", bad, err)
+		}
+	}
+}
+
 func TestCloudFiles(t *testing.T) {
 	const text = "target: sftp://u@h/b\nfolders: [{path: ~/a}]\n"
 	home := t.TempDir()

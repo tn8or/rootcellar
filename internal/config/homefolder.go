@@ -58,7 +58,8 @@ func ForHomeFolder(b []byte, system string) ([]byte, error) {
 	if f.History != nil {
 		history = *f.History
 	}
-	f.Photos = nil // each system has its own library
+	f.CloudFree = "" // which is about the disk of the other computer
+	f.Photos = nil   // each system has its own library
 	f.Folders, f.Exclude, f.CloudFiles, f.Threads, f.Connections, f.KeepAwake, f.OnBattery, f.History = []folder{home}, nil, false, nil, nil, nil, nil, nil
 
 	var out bytes.Buffer

@@ -46,6 +46,10 @@ type Repo struct {
 	// CloudFiles makes Backup also read files that are only in the cloud.
 	CloudFiles bool
 
+	// InPortions makes Backup not have any file fetched, although CloudFiles is set. Those
+	// that it cannot take over from the backup before are in Unreadable, see OnlyInCloud.
+	InPortions bool
+
 	// Snapshot makes Backup read from a shadow copy, which also has the files that other
 	// programs keep locked. restic refuses it where CanSnapshot is false.
 	Snapshot bool
@@ -79,7 +83,7 @@ type BackupResult struct {
 	NoSnapshot string
 	Shadowed   bool // whether it read from a shadow copy
 	// More tells that the backup is good, but ended early to let others in, and can go on.
-	// Only that of the Photos library does.
+	// Only what is fetched from the cloud does.
 	More bool
 }
 
@@ -200,7 +204,7 @@ func (r *Repo) BackupWith(ctx context.Context, folder string, excludes []string,
 	if err := r.needMachine(); err != nil {
 		return BackupResult{}, err
 	}
-	undo, err := fetchCloudFiles(r.CloudFiles)
+	undo, err := fetchCloudFiles(r.CloudFiles && !r.InPortions)
 	if err != nil {
 		log.Print(err) // the files that it is about are then listed as unreadable
 	}
@@ -218,6 +222,10 @@ func (r *Repo) BackupWith(ctx context.Context, folder string, excludes []string,
 	var args []string
 	if r.skipsCloudFiles() {
 		args = append(args, "--exclude-cloud-files")
+	}
+	if r.InPortions {
+		// macOS changes it when it fetches a file or frees its space.
+		args = append(args, "--ignore-ctime")
 	}
 	// Not through a file: restic expands $VAR, trims spaces and skips lines
 	// with # there.
@@ -347,12 +355,18 @@ func readFolder(folder string) ([]os.DirEntry, *Error) {
 	return entries, nil
 }
 
+const notFetched = "only in the cloud, and not fetched to this computer"
+
+// OnlyInCloud tells whether message, from a FileError or an Error, is about a file that is
+// only in the cloud and was not to be fetched.
+func OnlyInCloud(message string) bool { return strings.HasSuffix(message, notFetched) }
+
 // PlainReason returns why a file cannot be read, in words for a person. macOS says
 // "resource deadlock avoided" about a file that is only in the cloud when a program may not
 // have it fetched.
 func PlainReason(message string) string {
 	if before, ok := strings.CutSuffix(message, "resource deadlock avoided"); ok {
-		return before + "only in the cloud, and not fetched to this computer"
+		return before + notFetched
 	}
 	return message
 }

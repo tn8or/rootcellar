@@ -45,6 +45,13 @@ func TestResticFetchesAsTheSettingSays(t *testing.T) {
 			if got, err := os.ReadFile(told); err != nil || string(got) != fmt.Sprint(want) {
 				t.Errorf("from %d, cloud files %v: restic has %q, want %d (%v)", start, cloud, got, want, err)
 			}
+			r.InPortions = true
+			if _, err := r.Backup(t.Context(), t.TempDir(), nil); err != nil {
+				t.Fatal(err)
+			}
+			if got, err := os.ReadFile(told); err != nil || string(got) != fmt.Sprint(datalessFilesOff) {
+				t.Errorf("from %d, in portions: restic has %q (%v)", start, got, err)
+			}
 			if now, err := iopolicy(getPolicy, 0); err != nil || now != start {
 				t.Errorf("from %d, cloud files %v: %d afterwards (%v)", start, cloud, now, err)
 			}

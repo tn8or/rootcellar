@@ -341,7 +341,7 @@ func TestCloudFilesInTheWindow(t *testing.T) {
 		for _, p := range o.Problems {
 			do += p.Do
 		}
-		if told := strings.Contains(do, `Turn off "Back them up too" on the page `+changePage+" to exclude them, or let"); told != on || strings.Contains(do, "cloud_files") {
+		if told := strings.Contains(do, `Turn off "Back them up too" on the page `+changePage+" to exclude them, or let"); told != (on && restic.KnowsCloudFiles) || strings.Contains(do, "cloud_files") {
 			t.Errorf("on %v: %q", on, do)
 		}
 		if !slices.ContainsFunc(o.LeftOut, func(text string) bool { return strings.Contains(text, "1500 files that could not be read") }) || o.Folders[0].Unread != 1500 {

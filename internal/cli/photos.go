@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/tn8or/rootcellar/internal/alert"
+	"github.com/tn8or/rootcellar/internal/cloud"
 	"github.com/tn8or/rootcellar/internal/config"
 	"github.com/tn8or/rootcellar/internal/engine"
 	"github.com/tn8or/rootcellar/internal/photos"
@@ -104,14 +105,18 @@ const photosTurn = time.Hour
 
 // repoWithPhotos does for the Photos library what restic cannot do alone.
 type repoWithPhotos struct {
-	*restic.Repo
+	folderRepo
 	library *photos.Library
 }
 
 // withPhotos returns what the engine uses as the repository. repo may be nil.
-func (s *session) withPhotos(repo *restic.Repo) engine.Repo {
-	if repo == nil {
-		return repo
+func (s *session) withPhotos(plain *restic.Repo) engine.Repo {
+	if plain == nil {
+		return plain
+	}
+	repo := folderRepo{Repo: plain}
+	if s.fetchesInPortions() {
+		repo.fetcher = &cloud.Fetcher{Dir: s.dir.Cloud(), KeepFree: s.cfg.CloudKeepFree, Turn: s.photosTurn, Open: s.Cloud, Now: time.Now}
 	}
 	dir := s.dir.Photos()
 	library := &photos.Library{Dir: dir, Now: time.Now}
@@ -128,7 +133,7 @@ func (r repoWithPhotos) Backup(ctx context.Context, folder string, excludes []st
 	if folder == photos.Folder(r.library.Dir) {
 		return r.library.Backup(ctx, r.Repo) // all of it, so no exclude rules
 	}
-	return r.Repo.Backup(ctx, folder, excludes)
+	return r.folderRepo.Backup(ctx, folder, excludes)
 }
 
 func (r repoWithPhotos) Forget(ctx context.Context, keepAllDays, keepMonthly int) error {
