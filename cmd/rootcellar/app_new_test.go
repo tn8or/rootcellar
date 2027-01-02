@@ -6,6 +6,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -22,11 +23,12 @@ func (w *world) disk(name string) string {
 	return path
 }
 
-// newComputer is a world where nothing is set up.
-func newComputer(t *testing.T) *world {
+// newcomer is a world where nothing is set up, and that may keep its backups anywhere.
+func newcomer(t *testing.T) *world {
 	t.Helper()
 	w := newWorld(t)
 	w.moveTo("anna")
+	w.checkTarget = func(string) error { return nil }
 	return w
 }
 
@@ -53,7 +55,7 @@ func (w *world) onlyDocs(a *cli.App) {
 }
 
 func TestAppNewOnDisk(t *testing.T) {
-	w := newComputer(t)
+	w := newcomer(t)
 	disk := w.disk("usb")
 	a := w.app()
 	begun, err := a.BegunSetup(t.Context())
@@ -125,7 +127,7 @@ func TestAppNewOnDisk(t *testing.T) {
 
 // A second computer finds the backups of the first, and joins them with their code.
 func TestAppNewJoins(t *testing.T) {
-	w := newComputer(t)
+	w := newcomer(t)
 	disk := w.disk("usb")
 	a := w.app()
 	begun, err := a.SetPlace(t.Context(), cli.Place{Kind: "folder", Path: disk})
@@ -177,7 +179,7 @@ func TestAppNewJoins(t *testing.T) {
 }
 
 func TestAppNewRefusesPlaces(t *testing.T) {
-	w := newComputer(t)
+	w := newcomer(t)
 	a := w.app()
 	for _, p := range []cli.Place{
 		{},
@@ -230,9 +232,25 @@ func TestAppNewRefusesPlaces(t *testing.T) {
 	wantCode(t, err, "not-approved")
 }
 
+// On Windows, the service does not use a folder that other programs can change. The person is
+// told so at once, and not when the service is installed.
+func TestAppNewOnUnsafeFolder(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("only on Windows")
+	}
+	w := newcomer(t)
+	w.checkTarget = nil
+	_, err := w.app().SetPlace(t.Context(), cli.Place{Kind: "folder", Path: w.disk("usb")})
+	if err == nil {
+		t.Fatal("a folder that anybody can change was taken")
+	}
+	wantCode(t, err, "bad-place", "safely")
+	wantGone(t, w.data.Config())
+}
+
 // The configuration that somebody has begun to write keeps what it has.
 func TestAppNewKeepsConfiguration(t *testing.T) {
-	w := newComputer(t)
+	w := newcomer(t)
 	w.configure("# mine\ntarget: sftp://u@example.com/old # here\nfolders: [{path: '" + w.docs + "'}]\n")
 	a := w.app()
 	got, err := a.SetPlace(t.Context(), cli.Place{Kind: "folder", Path: w.disk("usb")})
@@ -254,7 +272,7 @@ func TestAppNewKeepsConfiguration(t *testing.T) {
 }
 
 func TestAppNewWithoutDisk(t *testing.T) {
-	w := newComputer(t)
+	w := newcomer(t)
 	disk := w.disk("usb")
 	a := w.app()
 	_, err := a.SetPlace(t.Context(), cli.Place{Kind: "folder", Path: disk})

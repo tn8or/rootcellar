@@ -111,8 +111,8 @@ func (e *driveError) inWindow() string {
 
 // checkSafety refuses a target where the background job could be made to do harm.
 func (c *call) checkSafety(target string) error {
-	if c.checkTarget != nil {
-		return c.checkTarget(target)
+	if c.CheckTarget != nil {
+		return c.CheckTarget(target)
 	}
 	return datadir.CheckTarget(target)
 }

@@ -14,7 +14,7 @@ import (
 )
 
 func TestAppNewOnServer(t *testing.T) {
-	w := newComputer(t)
+	w := newcomer(t)
 	server := sshtest.Start(t)
 	me, err := user.Current()
 	if err != nil {

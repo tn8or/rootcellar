@@ -155,6 +155,8 @@ type world struct {
 	answers []string // given before those that follow from the question
 
 	onAnswer func(question string) // may be nil
+
+	checkTarget func(string) error // for app; nil for the real one
 }
 
 func newWorld(t *testing.T) *world {
