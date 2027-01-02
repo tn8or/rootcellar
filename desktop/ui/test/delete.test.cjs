@@ -4,7 +4,7 @@
 const assert = require("node:assert/strict");
 const path = require("node:path");
 const { test } = require("node:test");
-const { noneTooWide, open, tooPale } = require("./helper.cjs");
+const { endIsClear, noneTooWide, open, tooPale } = require("./helper.cjs");
 const { folders, restore, states, within } = require("./server.cjs");
 
 const usual = { now: new Date("2027-01-01T12:30:00+01:00"), timezoneId: "Europe/Copenhagen" };
@@ -137,6 +137,8 @@ test("it can be read in light and dark, and fits", async (t) => {
       const look = async (name) => {
         assert.deepEqual(await tooPale(page), [], `${name} ${colorScheme}`);
         await noneTooWide(page);
+        await endIsClear(page);
+        await page.evaluate(() => { document.querySelector("main").scrollTop = 0; });
         if (process.env.PICTURES && width === 860) await page.screenshot({ path: path.join(process.env.PICTURES, `${name}-${colorScheme}.png`) });
       };
       await look("delete-list");
