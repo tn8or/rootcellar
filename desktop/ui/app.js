@@ -490,6 +490,9 @@ async function start() {
   element("licences-open").textContent = element("licences-title").textContent = texts.licences;
   element("licences-close").textContent = texts.close;
   element("licences-open").onclick = showLicences;
+  element("website").textContent = texts.website;
+  // Go opens it in the person's browser. If that fails, the address can still be read here.
+  element("website").onclick = () => bridge.call("website").catch(() => {});
   element("licences-close").onclick = () => element("licences").close();
   if (about?.setup) setup.finish();
   await Promise.race([refresh(), new Promise((done) => setTimeout(done, firstPatience))]);
