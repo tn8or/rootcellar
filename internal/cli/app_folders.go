@@ -39,6 +39,8 @@ type FolderSettings struct {
 	PhotosKeepFree  int `json:"photosKeepFree"`
 	PhotosLeastFree int `json:"photosLeastFree"`
 
+	Mail MailSettings `json:"mail"`
+
 	KeepAllDays int    `json:"keepAllDays"` // these two as in config.Retention
 	KeepMonthly int    `json:"keepMonthly"`
 	OwnFiles    string `json:"ownFiles"` // the folder that is always left out
@@ -160,7 +162,7 @@ func (a *App) Folders(ctx context.Context) (_ FolderSettings, err error) {
 	if err != nil {
 		return FolderSettings{}, Explain(err)
 	}
-	out := FolderSettings{Version: versionOf(text), File: c.dir.Config(), Folders: []FolderSetting{}, Rules: rulesOf(home, written.Exclude),
+	out := FolderSettings{Version: versionOf(text), File: c.dir.Config(), Folders: []FolderSetting{}, Rules: rulesOf(home, written.Exclude), Mail: mailOf(cfg.Alert),
 		KeepAllDays: cfg.Retention.KeepAllDays, KeepMonthly: cfg.Retention.KeepMonthly, OwnFiles: string(c.dir)}
 	if restic.KnowsCloudFiles {
 		out.Cloud = map[bool]string{true: "on", false: "off"}[cfg.CloudFiles]
@@ -208,6 +210,14 @@ func (a *App) SaveFolders(ctx context.Context, change config.Change, version str
 	if versionOf(text) != version {
 		return changed
 	}
+	save := func(write func() error) error { return write() }
+	if change.Mail != nil {
+		m, err := c.checkMail(*change.Mail, before.Alert)
+		if err != nil {
+			return err
+		}
+		change.Mail, save = &m.change, m.save
+	}
 	edited, err := config.Edit(text, change)
 	byHand := (*config.ByHandError)(nil)
 	switch {
@@ -224,7 +234,7 @@ func (a *App) SaveFolders(ctx context.Context, change config.Change, version str
 		return refused(err)
 	}
 	if bytes.Equal(edited, text) {
-		return nil
+		return save(func() error { return nil }) // the password for mail may be new
 	}
 	after, err := config.Parse(edited, home)
 	if err != nil {
@@ -236,18 +246,20 @@ func (a *App) SaveFolders(ctx context.Context, change config.Change, version str
 	if err := leavesOutAll(before, after); err != nil {
 		return &AppError{"refused", err.Error() + " " + nothingSaved, "Change the rule, or the folder."}
 	}
-	// It took a while to look at the folders.
-	if now, err := atomicfile.Read(c.dir.Config()); err != nil || !bytes.Equal(now, text) {
-		return changed
-	}
-	if err := atomicfile.Replace(c.dir.Config(), edited); err != nil {
-		return &AppError{"other", "The settings could not be saved: " + err.Error(), "Check that you are logged in as the person who made the setup, and that the disk is not full."}
-	}
-	return nil
+	return save(func() error {
+		// It took a while to look at the folders.
+		if now, err := atomicfile.Read(c.dir.Config()); err != nil || !bytes.Equal(now, text) {
+			return changed
+		}
+		if err := atomicfile.Replace(c.dir.Config(), edited); err != nil {
+			return &AppError{"other", "The settings could not be saved: " + err.Error(), "Check that you are logged in as the person who made the setup, and that the disk is not full."}
+		}
+		return nil
+	})
 }
 
 // placeInFile is where a fault is in the file, which says nothing in a window.
-var placeInFile = regexp.MustCompile(`^(folders(\[\d+\])?(\.\w+)?|exclude|target|photos(\.\w+)?): `)
+var placeInFile = regexp.MustCompile(`^(folders(\[\d+\])?(\.\w+)?|exclude|target|photos(\.\w+)?|alert(\.\w+)?): `)
 
 // refused is for what the commands refuse too.
 func refused(err error) *AppError {

@@ -21,7 +21,7 @@
     "photosPortion": 10,
     "photosKeepFree": 10,
     "photosLeastFree": 5,
-    "keepAllDays": 30,
+    "mail": { "to": "", "from": "", "host": "", "port": 0, "user": "" }, "keepAllDays": 30,
     "keepMonthly": 12,
     "ownFiles": "/Users/anna/Library/Application Support/Rootcellar"
   },
@@ -39,7 +39,7 @@
     "photosPortion": 10,
     "photosKeepFree": 10,
     "photosLeastFree": 5,
-    "keepAllDays": 30,
+    "mail": { "to": "", "from": "", "host": "", "port": 0, "user": "" }, "keepAllDays": 30,
     "keepMonthly": 0,
     "ownFiles": "/Users/anna/Library/Application Support/Rootcellar"
   },

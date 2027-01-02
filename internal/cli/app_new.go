@@ -237,13 +237,19 @@ func badPlace(err error) *AppError {
 // quotedYAML is text, which has no control characters, for the configuration.
 func quotedYAML(text string) string { return "'" + strings.ReplaceAll(text, "'", "''") + "'" }
 
+// isHost tells whether text can be the name or the address of a server, and nothing more.
+func isHost(text string) bool {
+	return text != "" && !strings.ContainsAny(text, "/@\\?#%[]") && (!strings.Contains(text, ":") || net.ParseIP(text) != nil) &&
+		!strings.ContainsFunc(text, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) })
+}
+
 func (c *call) serverTarget(p Place) (string, error) {
 	host, user, path := strings.TrimSpace(p.Host), strings.TrimSpace(p.User), strings.TrimSpace(p.Path)
 	bad := func(text, do string) (string, error) { return "", &AppError{"bad-place", text, do} }
 	switch {
 	case host == "":
 		return bad("The name of the server is missing.", "Your provider can tell you what it is.")
-	case strings.ContainsAny(host, "/@\\?#%[]") || strings.Contains(host, ":") && net.ParseIP(host) == nil || strings.ContainsFunc(host, unicode.IsSpace):
+	case !isHost(host):
 		return bad("This is not the name of a server.", "Type only the name, as in u12345.your-storagebox.de. The user name and the port have their own fields.")
 	case user == "":
 		return bad("The user name is missing.", "Type the name that you log in to the server with.")

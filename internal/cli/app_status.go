@@ -480,19 +480,19 @@ func (l *look) backups(s *session, setup *loadedSetup, b background) {
 	}
 	if s.lacksMailPassword(b) { // and so no mail that waits can be sent either
 		l.wrong(Problem{Code: "mail-password", Title: "No mail can be sent, so nobody is told when a backup fails",
-			Do: "Rootcellar runs without the password for the mail server. To store it again, run: " + l.command(l.c, "setup --mail-password")}, "mail-password")
+			Do: "Rootcellar runs without the password for the mail server. Type it again under Mail on the page " + changePage + "."}, "mail-password")
 	} else if e, failed := s.mailError(); failed && e.NoneWaiting {
 		l.note("last-mail", fmt.Sprintf("The last mail, on %s, could not be sent. No mail is waiting now, but the next one may fail too.", e.At.Local().Format(timeFormat)))
 	} else if failed {
 		l.wrong(Problem{Code: "mail", Title: "A mail could not be sent, so you may not have been told about a problem",
-			Do:    fmt.Sprintf("Check the settings for mail in %s. While Rootcellar runs, it keeps trying.", l.c.dir.Config()),
+			Do:    "Check the settings under Mail on the page " + changePage + ", and send a test mail there. While Rootcellar runs, it keeps trying.",
 			Since: e.At.Local().Format(timeFormat), Details: alert.Indent(e.Text)}, "mail")
 	}
 	if note := s.startedOffline(b, issues); note != "" && runsNow == "" {
 		l.note("started-offline", note)
 	}
-	if note := s.noMailSetUp(); note != "" {
-		l.note("no-mail", note)
+	if s.cfg.Alert.MailTo == "" {
+		l.note("no-mail", "You get no mail when a backup fails. You can turn that on under Mail on the page "+changePage+".")
 	}
 	if s.state.CleanupPaused {
 		l.note("cleanup-paused", "Cleanup is paused, so no old backups are deleted.")

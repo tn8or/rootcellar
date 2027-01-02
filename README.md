@@ -131,9 +131,10 @@ On Windows and a Mac, "Set up this computer" asks for this:
 2. **If it is the right server:** compare the fingerprint with the one from your provider.
 3. **The key of this computer:** the app adds it to a Storage Box with the password, which is used once and not saved. For another server, copy the line and add it yourself.
 4. **What to back up.** Your whole home folder is suggested.
-5. **The recovery code:** keep it in a password manager or on paper, with the address of the backups. Without it, nobody can restore your files if the computer is lost.
+5. **Mail when a backup fails,** if you want it. You need a mail account that can send with a password, and can send a test mail at once. Gmail and iCloud need an app password for it. Outlook.com does not work for sending.
+6. **The recovery code:** keep it in a password manager or on paper, with the address of the backups. Without it, nobody can restore your files if the computer is lost.
 
-If there are backups at that place already, the app asks for their recovery code. You can close the app on the way, and go on later. For mail when a backup fails, add `alert` to the configuration afterwards.
+If there are backups at that place already, the app asks for their recovery code. You can close the app on the way, and go on later. Mail can also be turned on, changed and turned off later, under "Backup settings…".
 
 #### The command line
 

@@ -21,6 +21,7 @@ import (
 type Engine interface {
 	Folders(ctx context.Context) (cli.FolderSettings, error)
 	SaveFolders(ctx context.Context, change config.Change, version string) error
+	TestMail(ctx context.Context, mail config.MailChange) error
 	UseSettings(ctx context.Context) (string, error)
 	RunningBackup(ctx context.Context) (string, error)
 	NewFolder(ctx context.Context, path string, draft cli.Draft) (cli.PickedFolder, error)
@@ -63,6 +64,7 @@ func (p *Pages) Funcs() map[string]bridge.Func {
 		"pickRule":    bridge.Call(p.pickRule),
 		"checkRule":   bridge.Call(p.checkRule),
 		"saveFolders": bridge.Call(p.save),
+		"testMail":    bridge.Call(p.testMail),
 		"unsaved":     bridge.Call(p.setUnsaved),
 	}
 }
@@ -158,6 +160,11 @@ func (p *Pages) checkRule(ctx context.Context, args struct {
 	Folders []string
 }) ([]cli.Rule, error) {
 	return work(p, ctx, func(ctx context.Context) ([]cli.Rule, error) { return p.Engine.NewRule(ctx, args.Rule, args.Folders) })
+}
+
+// testMail sends a mail with what is on the page, which need not be saved.
+func (p *Pages) testMail(ctx context.Context, args struct{ Mail config.MailChange }) (any, error) {
+	return work(p, ctx, func(ctx context.Context) (any, error) { return nil, p.Engine.TestMail(ctx, args.Mail) })
 }
 
 // saved is how a change is used: as UseSettings returns it, or "later".

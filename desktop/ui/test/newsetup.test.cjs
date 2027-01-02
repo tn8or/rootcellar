@@ -48,6 +48,7 @@ const steps = {
   server: async (page) => { await page.getByLabel("Server", { exact: true }).fill("u12345.your-storagebox.de"); await button(page, "Continue").click(); await title(page, "Is this the right server?"); await button(page, "It is the same").waitFor(); },
   key: async (page) => { await button(page, "It is the same").click(); await title(page, "Let this computer log in"); await button(page, "Add the key").waitFor(); },
   folders: async (page) => { await page.getByLabel("Password for u12345").fill("secret"); await button(page, "Add the key").click(); await title(page, "What should be backed up?"); await button(page, "Add a folder…").waitFor(); },
+  mail: async (page) => { await button(page, "Continue").click(); await title(page, "Do you want a mail when a backup fails?"); await page.getByRole("switch").waitFor(); },
   code: async (page) => { await button(page, "Continue").click(); await title(page, "Keep your recovery code"); await button(page, "I have kept it").waitFor(); },
   type: async (page) => { await button(page, "I have kept it").click(); await title(page, "Type the recovery code"); },
   ready: async (page) => { await page.getByLabel("Recovery code").fill(code); await button(page, "Continue").click(); await title(page, "Ready to start"); },
@@ -79,7 +80,7 @@ test("a Storage Box, from nothing to the backups", async (t) => {
   await button(page, "Show my backups").click();
   await title(page, states.ok.headline);
   const did = calls.map((c) => c.name).filter((name) => !["about", "ready", "overview"].includes(name));
-  assert.deepEqual(did, ["begunSetup", "setPlace", "askServer", "approveServer", "checkPlace", "ownKey", "installKey", "checkPlace", "folders", "saveFolders", "newCode", "confirmCode", "install", "placed", "finish"]);
+  assert.deepEqual(did, ["begunSetup", "setPlace", "askServer", "approveServer", "checkPlace", "ownKey", "installKey", "checkPlace", "folders", "saveFolders", "folders", "newCode", "confirmCode", "install", "placed", "finish"]);
   const args = (name) => calls.find((c) => c.name === name).args;
   // The account is in the name of the server.
   assert.deepEqual(args("setPlace"), { place: { kind: "server", host: "u12345.your-storagebox.de", user: "u12345", port: 0, path: "backup" } });
@@ -219,15 +220,64 @@ test("the folders", async (t) => {
   assert.equal(count("saveFolders"), 0);
   await button(page, "Add a folder…").click();
   await rows.first().waitFor();
+  await steps.mail(page);
   await steps.code(page);
   const { change, version, use } = calls.find((c) => c.name === "saveFolders").args;
-  assert.deepEqual(change, { add: [{ path: folders.picked.path, every: "24h", exclude: [] }], remove: ["~"], every: {}, exclude: { add: [], remove: [] }, excludeIn: {}, cloudFiles: null, photos: null });
+  assert.deepEqual(change, { add: [{ path: folders.picked.path, every: "24h", exclude: [] }], remove: ["~"], every: {}, exclude: { add: [], remove: [] }, excludeIn: {}, cloudFiles: null, photos: null, mail: null });
   assert.deepEqual([version, use], ["1", true]);
+});
+
+const switchOn = (page) => page.getByRole("switch", { name: "Send me a mail when a backup fails" });
+
+test("mail, for who wants it", async (t) => {
+  let wrong = true;
+  const { page, calls, count } = await open(t, onDisk({
+    folders: () => ({ ...setup.home, version: String(count("saveFolders") + 1) }),
+    testMail: () => { if (wrong) fail("mail-failed", "The mail was not sent: the mail server rejects the login", "Check the user name and the password."); },
+  }));
+  await disk(page);
+  await steps.mail(page);
+  assert.ok(!await switchOn(page).isChecked());
+  assert.equal(await page.getByLabel("Your mail address").isVisible(), false);
+  await switchOn(page).check();
+  await button(page, "Continue").click();
+  await page.getByText("Type your mail address first.").waitFor();
+
+  // The address tells the rest, until something else is typed.
+  const [host, user] = [page.getByLabel("Mail server"), page.getByLabel("User name")];
+  await page.getByLabel("Your mail address").fill("anna@gmail.com");
+  assert.deepEqual([await host.inputValue(), await user.inputValue()], ["smtp.gmail.com", "anna@gmail.com"]);
+  await page.getByText("Gmail needs an app password").waitFor();
+  await page.getByLabel("Your mail address").fill("anna@example.com");
+  assert.deepEqual([await host.inputValue(), await user.inputValue()], ["", "anna@example.com"]);
+  await button(page, "Send a test mail").click();
+  await page.getByText("The mail server is missing.").waitFor();
+  assert.equal(count("testMail"), 0);
+  await host.fill("mail.example.com");
+  await user.fill("anna");
+  await page.getByLabel("Your mail address").fill("anna@icloud.com");
+  assert.deepEqual([await host.inputValue(), await user.inputValue()], ["mail.example.com", "anna"]);
+
+  await page.getByLabel("Password").fill("mail secret");
+  await button(page, "Send a test mail").click();
+  await page.getByText("rejects the login").waitFor();
+  wrong = false;
+  await button(page, "Send a test mail").click();
+  await page.locator(".note", { hasText: "A test mail was sent to anna@icloud.com." }).waitFor();
+  const mail = { enabled: true, to: "anna@icloud.com", from: "", host: "mail.example.com", port: 0, user: "anna", password: "mail secret" };
+  assert.deepEqual(calls.findLast((c) => c.name === "testMail").args, { mail });
+  await steps.code(page);
+  const saved = calls.filter((c) => c.name === "saveFolders").map((c) => c.args);
+  assert.deepEqual([saved[1].change.mail, saved[1].version], [mail, "2"]);
+  assert.ok(!(await page.evaluate(() => document.documentElement.outerHTML)).includes("mail secret"));
+  await button(page, "Back").click();
+  await title(page, "Do you want a mail when a backup fails?");
 });
 
 test("the recovery code", async (t) => {
   const { page, count } = await open(t, onDisk());
   await disk(page);
+  await steps.mail(page);
   await steps.code(page);
   const shown = await page.innerText("#setup");
   assert.ok(shown.includes(code) && shown.includes(setup.code.address));
@@ -259,6 +309,7 @@ test("backups that are there already", async (t) => {
   await button(page, "Use this place").click();
   await title(page, "What should be backed up?");
   await button(page, "Add a folder…").waitFor();
+  await steps.mail(page);
   await button(page, "Continue").click();
   await title(page, "Type their recovery code");
   await page.getByLabel("Recovery code").fill(code);
@@ -291,7 +342,14 @@ test("how the pages look", async (t) => {
       await noneTooWide(page);
     };
     await look("begin");
-    await until(page, "ready", look);
+    await until(page, "ready", async (name) => {
+      await look(name);
+      if (name !== "mail") return;
+      await switchOn(page).check();
+      await page.getByLabel("Your mail address").fill("anna@gmail.com");
+      await look("mail-on");
+      await switchOn(page).uncheck();
+    });
   }
   const { page } = await open(t, good(), { viewport: { width: 560, height: 420 } });
   await page.evaluate(() => document.documentElement.style.setProperty("--size", "26px"));

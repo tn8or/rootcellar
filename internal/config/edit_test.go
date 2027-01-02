@@ -23,6 +23,9 @@ func TestEdit(t *testing.T) {
 	add := func(rules ...string) Change { return Change{Exclude: Rules{Add: rules}} }
 	remove := func(rules ...string) Change { return Change{Exclude: Rules{Remove: rules}} }
 	in := func(path string, r Rules) Change { return Change{ExcludeIn: map[string]Rules{path: r}} }
+	mail := func(to, from, host string, port int, user string) Change {
+		return Change{Mail: &MailChange{Enabled: true, To: to, From: from, Host: host, Port: port, User: user, Password: "secret"}}
+	}
 	photosTo := func(on bool, portion, keepFree int) Change {
 		return Change{Photos: &PhotosChange{on, portion, keepFree}}
 	}
@@ -123,6 +126,22 @@ func TestEdit(t *testing.T) {
 		"cloud, the same":    {"folders: [{path: /a}]\n", Change{CloudFiles: on(false)}, "folders: [{path: /a}]\n"},
 		"cloud, not there":   {"folders: [{path: /a}]\n", Change{CloudFiles: on(true)}, "folders: [{path: /a}]\n\n" + CloudFilesSetting(true)},
 		"cloud, with a mark": {"\ufefffolders: [{path: /a}]\ncloud_files: false\n", Change{CloudFiles: on(true)}, "\ufefffolders: [{path: /a}]\ncloud_files: true\n"},
+
+		"mail, not there": {"folders: [{path: /a}]\n", mail("me@example.com", "", "mail.example.com", 0, "me"),
+			"folders: [{path: /a}]\n\nalert:\n  mail_to: 'me@example.com'\n  smtp_host: 'mail.example.com'\n  smtp_user: 'me'\n"},
+		"mail, as suggested": {"folders: [{path: /a}]\nalert:\n  no_success_for: 3d\n  #mail_to: me@example.com\n", mail("a@b.c", "d@b.c", "b.c", 465, "x y"),
+			"folders: [{path: /a}]\nalert:\n  no_success_for: 3d\n  mail_to: 'a@b.c'\n  mail_from: 'd@b.c'\n  smtp_host: 'b.c'\n  smtp_port: 465\n  smtp_user: 'x y'\n  #mail_to: me@example.com\n"},
+		"mail, all in one": {"{folders: [{path: /a}], TARGET, alert: {}}", mail("a@b.c", "", "b.c", 0, ""), "{folders: [{path: /a}], TARGET, alert: {mail_to: 'a@b.c', smtp_host: 'b.c'}}"},
+		"mail, empty":      {"alert: # none\nfolders: [{path: /a}]\n", mail("a@b.c", "", "b.c", 0, ""), "alert: {mail_to: 'a@b.c', smtp_host: 'b.c'} # none\nfolders: [{path: /a}]\n"},
+		"mail, changed": {"alert:\n  # me\n  mail_to: \"a@b.c\" # mine\n  smtp_port: 465 # odd\n  smtp_host: b.c\n  smtp_user: u\n\nfolders: [{path: /a}]\n", mail("z@b.c", "", "b.c", 0, "v"),
+			"alert:\n  # me\n  mail_to: \"z@b.c\" # mine\n  smtp_host: b.c\n  smtp_user: 'v'\n\nfolders: [{path: /a}]\n"},
+		"mail, the same": {"alert: {mail_to: a@b.c, smtp_host: b.c}\nfolders: [{path: /a}]\n", mail("a@b.c", "", "b.c", 0, ""), "alert: {mail_to: a@b.c, smtp_host: b.c}\nfolders: [{path: /a}]\n"},
+		"mail, off": {"alert:\n  mail_to: a@b.c\n  no_success_for: 2d\n  smtp_host: b.c\n  # the end\n\nfolders: [{path: /a}]\n", Change{Mail: &MailChange{To: "a@b.c"}},
+			"alert:\n  no_success_for: 2d\n  # the end\n\nfolders: [{path: /a}]\n"},
+		"mail, off in a row":   {"alert: {mail_to: a@b.c, smtp_host: b.c, no_success_for: 2d}\nfolders: [{path: /a}]\n", Change{Mail: &MailChange{}}, "alert: {no_success_for: 2d}\nfolders: [{path: /a}]\n"},
+		"mail, off and alone":  {"alert:\n  mail_to: a@b.c\n  smtp_host: b.c\nfolders: [{path: /a}]\n", Change{Mail: &MailChange{}}, "alert:\nfolders: [{path: /a}]\n"},
+		"mail, off already":    {"folders: [{path: /a}]\n", Change{Mail: &MailChange{}}, "folders: [{path: /a}]\n"},
+		"mail, with an anchor": {"alert: {mail_to: &x a@b.c, smtp_host: b.c, smtp_user: *x}\nfolders: [{path: /a}]\n", mail("z@b.c", "", "b.c", 0, "a@b.c"), ""},
 
 		"photos, as suggested": {"folders: [{path: /a}]\n" + PhotosSetting("darwin"), photosTo(true, 10, 10), "folders: [{path: /a}]\n" + strings.Replace(PhotosSetting("darwin"), "enabled: false", "enabled: true", 1)},
 		"photos, not there":    {"folders: [{path: /a}]\n", photosTo(true, 10, 8), "folders: [{path: /a}]\n\n" + photosSetting(true, "10GB", "8GB")},
@@ -372,11 +391,20 @@ func checkEdit(t *testing.T, text []byte, c Change) bool {
 		checkPhotos(t, text, got, a.Photos, b.Photos, *c.Photos)
 		a.Photos, b.Photos = nil, nil
 	}
+	if m := c.Mail; m != nil {
+		if !m.Enabled {
+			m = &MailChange{}
+		}
+		if b.Alert.MailTo != m.To || b.Alert.MailFrom != m.From || b.Alert.SMTPHost != m.Host || b.Alert.SMTPPort != m.Port || b.Alert.SMTPUser != m.User {
+			t.Fatalf("the mail is not as was meant:\n%s\n%s", text, got)
+		}
+		a.Alert.NoSuccessFor, b.Alert = b.Alert.NoSuccessFor, a.Alert
+	}
 	if !reflect.DeepEqual(a, b) {
 		t.Fatalf("other settings have changed:\n%s\n%s", text, got)
 	}
-	adds := len(c.Add)+len(c.Exclude.Add)+len(c.Every) > 0 || c.CloudFiles != nil || c.Photos != nil
-	removes := len(c.Remove)+len(c.Exclude.Remove)+len(c.Every) > 0 || c.CloudFiles != nil || c.Photos != nil
+	adds := len(c.Add)+len(c.Exclude.Add)+len(c.Every) > 0 || c.CloudFiles != nil || c.Photos != nil || c.Mail != nil
+	removes := len(c.Remove)+len(c.Exclude.Remove)+len(c.Every) > 0 || c.CloudFiles != nil || c.Photos != nil || c.Mail != nil
 	for _, r := range c.ExcludeIn {
 		adds, removes = adds || len(r.Add) > 0, removes || len(r.Remove) > 0
 	}
@@ -572,6 +600,7 @@ func FuzzEdit(f *testing.F) {
 		"folders:\n- &f\n  path: /a\n- <<: *f\n  path: /b\n  ? exclude\n  : [!!str a]\n---\nx: y\n",
 		"photos: {enabled: no, portion: '5GB'}\nfolders: [{path: /a}]\n",
 		"photos:\n  # x\n  keep_free: 6 gb\n  enabled: true\nfolders: [{path: /a}]\n",
+		"alert:\n  # x\n  mail_to: a@b.c\n\n  smtp_host: 'x'\n  smtp_port: 25\nfolders: [{path: /a}]\n",
 		"{folders: [{path: /a,},], exclude: [a b, 'c'\n,d]}",
 		"\ufeff# c\r\nfolders:\r\n-\tpath: /a\r\n  every: !!str 4h\r\n  exclude:\r\n  - a\r\n",
 	} {
@@ -590,6 +619,8 @@ func FuzzEdit(f *testing.F) {
 			{CloudFiles: on(true)},
 			{Photos: &PhotosChange{true, 7, 8}},
 			{Photos: &PhotosChange{Enabled: false}},
+			{Mail: &MailChange{Enabled: true, To: "a@b.c", Host: new, Port: 25, User: rule}},
+			{Mail: &MailChange{}},
 		} {
 			checkEdit(t, []byte(text), c)
 		}

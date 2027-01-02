@@ -197,7 +197,7 @@
   "notes": [
    {
     "code": "no-mail",
-    "text": "No mail is set up, so nobody will be told when a backup fails. For that, add alert.mail_to and alert.smtp_host to /Users/anna/Library/Application Support/Rootcellar/config.yaml."
+    "text": "You get no mail when a backup fails. You can turn that on under Mail on the page \"Backup settings…\"."
    }
   ],
   "command": "/Applications/Rootcellar.app/Contents/MacOS/rootcellar"
@@ -250,7 +250,7 @@
   "notes": [
    {
     "code": "no-mail",
-    "text": "No mail is set up, so nobody will be told when a backup fails. For that, add alert.mail_to and alert.smtp_host to /Users/anna/Library/Application Support/Rootcellar/config.yaml."
+    "text": "You get no mail when a backup fails. You can turn that on under Mail on the page \"Backup settings…\"."
    }
   ],
   "command": "/Applications/Rootcellar.app/Contents/MacOS/rootcellar"
@@ -303,7 +303,7 @@
   "notes": [
    {
     "code": "no-mail",
-    "text": "No mail is set up, so nobody will be told when a backup fails. For that, add alert.mail_to and alert.smtp_host to /Users/anna/Library/Application Support/Rootcellar/config.yaml."
+    "text": "You get no mail when a backup fails. You can turn that on under Mail on the page \"Backup settings…\"."
    }
   ],
   "command": "/Applications/Rootcellar.app/Contents/MacOS/rootcellar"
@@ -356,7 +356,7 @@
   "notes": [
    {
     "code": "no-mail",
-    "text": "No mail is set up, so nobody will be told when a backup fails. For that, add alert.mail_to and alert.smtp_host to /Users/anna/Library/Application Support/Rootcellar/config.yaml."
+    "text": "You get no mail when a backup fails. You can turn that on under Mail on the page \"Backup settings…\"."
    }
   ],
   "command": "/Applications/Rootcellar.app/Contents/MacOS/rootcellar"
@@ -1039,7 +1039,7 @@
     "notes": [
       {
         "code": "no-mail",
-        "text": "No mail is set up, so nobody will be told when a backup fails. For that, add alert.mail_to and alert.smtp_host to /Users/anna/Library/Application Support/Rootcellar/config.yaml."
+        "text": "You get no mail when a backup fails. You can turn that on under Mail on the page \"Backup settings…\"."
       }
     ],
     "command": "/Applications/Rootcellar.app/Contents/MacOS/rootcellar"

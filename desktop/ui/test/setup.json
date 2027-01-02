@@ -68,6 +68,6 @@
     "version": "1", "file": "/Users/anna/Library/Application Support/Rootcellar/config.yaml",
     "folders": [{ "path": "~", "full": "/Users/anna", "every": "4h", "everyText": "4 hours", "rules": [], "missing": false }],
     "rules": [{ "rule": "~/Library/Caches", "about": "Caches, which programs fill again" }],
-    "cloud": "off", "photos": "off", "photosSaved": "", "photosPortion": 10, "photosKeepFree": 10, "photosLeastFree": 5, "keepAllDays": 90, "keepMonthly": 12, "ownFiles": "/Users/anna/Library/Application Support/Rootcellar"
+    "cloud": "off", "photos": "off", "photosSaved": "", "photosPortion": 10, "photosKeepFree": 10, "photosLeastFree": 5, "mail": { "to": "", "from": "", "host": "", "port": 0, "user": "" }, "keepAllDays": 90, "keepMonthly": 12, "ownFiles": "/Users/anna/Library/Application Support/Rootcellar"
   }
 }

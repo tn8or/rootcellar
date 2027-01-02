@@ -467,6 +467,10 @@ input[type="radio"] {
   margin: 0.1rem 0 0;
 }
 
+.switch + .form {
+  margin-top: 0.9rem;
+}
+
 #setup-body .form {
   margin-top: 1.3rem;
 }

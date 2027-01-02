@@ -31,6 +31,9 @@ const (
 	longestSubject = 200 // characters
 )
 
+// ErrLogin means that the mail server does not accept the user and the password.
+var ErrLogin = errors.New("the mail server rejects the login")
+
 // SMTP sends mail through a server, and only over TLS with a valid certificate.
 type SMTP struct {
 	Cfg      config.Alert
@@ -138,7 +141,7 @@ func login(c *smtp.Client, host, user, password string) error {
 	}
 	// Some servers repeat the command that they reject.
 	sent := base64.StdEncoding.EncodeToString([]byte("\x00" + user + "\x00" + password))
-	return fmt.Errorf("the mail server rejects the login: %s", strings.NewReplacer(sent, "***", password, "***").Replace(err.Error()))
+	return fmt.Errorf("%w: %s", ErrLogin, strings.NewReplacer(sent, "***", password, "***").Replace(err.Error()))
 }
 
 // message returns a mail with its header. It holds nothing about this computer but
