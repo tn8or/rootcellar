@@ -4,21 +4,24 @@
     <h1>Backup, der passer sig selv</h1>
     <div>
       <p class="lead">Rootcellar gemmer krypterede kopier af dine mapper fra Mac og Windows på din egen lagerplads. Du hører kun fra den, når noget kræver din hjælp.</p>
-      <p class="status"><strong>Under bygning.</strong> Den virker på Mac og Windows, men har ikke noget vindue endnu. Du kan <a href="{{ site.Params.repo }}#try-it">prøve udviklingsversionen</a> med filer, du kan undvære.</p>
+      <p class="status"><strong>Tidlig udgave.</strong> Appen virker på Mac og Windows, men den er stadig under udvikling. Du kan <a href="{{ site.Params.repo }}#try-it">prøve udviklingsversionen</a> med filer, du kan undvære.</p>
     </div>
   </div>
   {{ partial "scene.html" . }}
 </section>
 
 <section class="band earth">
-  <h2>Det skal version 1 kunne</h2>
+  <h2>Det kan Rootcellar</h2>
   <dl class="facts">
     <div><dt>Låst, før det forlader maskinen</dt><dd>Alt krypteres på din egen computer. Dem, der driver lagerpladsen, kan ikke læse dine filer.</dd></div>
     <div><dt>Kører i baggrunden</dt><dd>Hver mappe har sin egen tidsplan. Har maskinen været slukket, indhenter den det, når den er tændt og online.</dd></div>
-    <div><dt>Skriver, når det er nødvendigt</dt><dd>Du får én mail, når et problem kræver handling, for eksempel efter tre dage uden backup, og én, når det er løst.</dd></div>
+    <div><dt>Skriver, når det er nødvendigt</dt><dd>Slår du mail til, får du én, når et problem kræver handling, for eksempel efter tre dage uden backup, og én, når det er løst.</dd></div>
     <div><dt>Koden bevises først</dt><dd>Ingen backup går i gang, før du har gemt en gendannelseskode, og appen har åbnet dit lager med den.</dd></div>
     <div><dt>Prøver sig selv af</dt><dd>Hver måned gendanner den en tilfældig fil og kontrollerer, at indholdet er rigtigt.</dd></div>
     <div><dt>Du er ikke låst til appen</dt><dd>Dine backupper er almindelige restic-lagre. Koden åbner dem også uden Rootcellar.</dd></div>
+    <div><dt>Fotos fra iCloud kommer med</dt><dd>På en Mac kan den også hente og gemme de originaler fra Fotos, der kun ligger i iCloud.</dd></div>
+    <div><dt>Intet springes over i smug</dt><dd>Du kan se og ændre alt, der bliver udeladt. Foreslår en ny version at udelade mere, spørger appen først.</dd></div>
+    <div><dt>Du bestemmer over batteriet</dt><dd>Lad den tage backup på batteri, eller lad den vente, til computeren får strøm.</dd></div>
   </dl>
 </section>
 
@@ -27,18 +30,19 @@
   <ul>
     <li><strong>Hetzner Storage Box</strong> Den lagerplads, appen er bygget til.</li>
     <li><strong>En anden SFTP-server</strong> For eksempel din egen derhjemme.</li>
+    <li><strong>Skylager med S3</strong> Prøvet med Cloudflare R2.</li>
     <li><strong>En mappe eller et netværksdrev</strong> Alt, din computer kan se som en mappe.</li>
   </ul>
 </section>
 
 <section class="band progress">
   <h2>Så langt er vi</h2>
-  <p class="asof">Status den <time datetime="2027-01-01">1. januar 2027</time></p>
+  <p class="asof">Status den <time datetime="2027-01-02">2. januar 2027</time></p>
   <ol>
-    <li class="done"><strong>Motoren</strong> Backup, oprydning og gendannelse fra kommandolinjen, prøvet på en rigtig Mac og en rigtig Windows-pc. <em>Virker</em></li>
+    <li class="done"><strong>Motoren</strong> Backup, oprydning og gendannelse, prøvet på en rigtig Mac og en rigtig Windows-pc. Kommandolinjen findes også til Linux. <em>Virker</em></li>
     <li class="done"><strong>I baggrunden</strong> Starter selv sammen med computeren eller ved login. På Windows kommer filer, som andre programmer har åbne, også med. <em>Virker</em></li>
-    <li class="now"><strong>Appen</strong> Mapper, historik og gendannelse i et vindue på Mac og Windows. <em>Bygges nu</em></li>
-    <li><strong>Installation</strong> Signerede pakker til begge systemer, så du kan hente og opdatere på almindelig vis.</li>
+    <li class="done"><strong>Appen</strong> Opsætning, mapper, historik og gendannelse i et vindue på Mac og Windows. <em>Virker</em></li>
+    <li class="now"><strong>Installation</strong> Signerede pakker, så du kan hente og opdatere på almindelig vis. Mac-appen er allerede signeret. <em>Næste skridt</em></li>
     <li><strong>Vagten</strong> En separat kontrol, der opdager, hvis en maskine er død eller stjålet.</li>
   </ol>
   <p><a class="button" href="{{ site.Params.repo }}">Følg med på GitHub</a></p>

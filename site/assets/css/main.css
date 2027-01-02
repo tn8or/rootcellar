@@ -63,7 +63,7 @@ dt{font-size:1.3rem;font-weight:600;line-height:1.2;color:#fbc46b}
 dd{margin:8px 0 0}
 
 .places{background:var(--carrot);color:#2c0a1e}
-.places ul{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:24px 48px;list-style:none;margin:28px 0 0;padding:0}
+.places ul{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:24px 48px;list-style:none;margin:28px 0 0;padding:0}
 li strong{display:block;font-size:1.2rem;line-height:1.3}
 
 .progress{background:var(--paper)}
