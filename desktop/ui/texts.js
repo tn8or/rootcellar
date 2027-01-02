@@ -328,6 +328,7 @@ export const texts = {
     doneAt: "at {time}",
     doneOn: "{time}",
     way: "The folders above this one",
+    openIt: "Open",
     open: "Open {name}",
     get: "Get back…",
     getOne: "Get back {name}",
