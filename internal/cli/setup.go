@@ -92,6 +92,9 @@ func (c *call) setup() error {
 		if err := atomicfile.Write(c.dir.Config(), example, atomicfile.UserAndAdministrators); err != nil {
 			return err
 		}
+		if err := c.keepOffered(c.offered(example)); err != nil { // before the person removes some
+			return err
+		}
 		c.say("There was no configuration, so an example was written to\n\n  %s\n\nOpen it in a text editor, fill in where the backups go and what to back up,\nand run this again:\n\n  %s", c.dir.Config(), c.command("setup"))
 		return errDone
 	}

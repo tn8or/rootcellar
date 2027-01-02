@@ -72,7 +72,7 @@ test("from the file to the backups", async (t) => {
   for (const part of ["recovery code", "Delete it", `“${file}”`]) assert.ok(last.includes(part), part);
   await button(page, "Show my backups").click();
   await title(page, states.ok.headline);
-  const did = calls.map((c) => c.name).filter((name) => !["about", "ready", "overview"].includes(name));
+  const did = calls.map((c) => c.name).filter((name) => !["about", "ready", "overview", "suggestions"].includes(name));
   assert.deepEqual(did, ["chooseFile", "openSetup", "useSetup", "install", "placed", "finish"]);
   assert.deepEqual(calls.find((c) => c.name === "openSetup").args, { password });
 });

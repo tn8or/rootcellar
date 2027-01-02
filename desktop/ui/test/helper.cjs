@@ -20,7 +20,7 @@ async function open(t, answers, options = {}) {
   const calls = [];
   const server = await serve((name, args) => {
     calls.push({ name, args });
-    const answer = { about, ready: null, ...answers }[name];
+    const answer = { about, ready: null, suggestions: [], ...answers }[name];
     return typeof answer === "function" ? answer(args) : answer;
   });
   const own = `http://127.0.0.1:${server.address().port}`;
@@ -63,7 +63,7 @@ async function noneTooWide(page) {
 // buttons, which stay at the bottom of the window.
 async function endIsClear(page) {
   const gap = await page.evaluate(() => {
-    const foot = Array.from(document.querySelectorAll("#setup-foot, #edit-foot, #past-foot")).find((e) => e.getClientRects().length);
+    const foot = Array.from(document.querySelectorAll("#setup-foot, #edit-foot, #offer-foot, #past-foot")).find((e) => e.getClientRects().length);
     if (!foot) return null;
     const main = document.querySelector("main");
     main.scrollTop = main.scrollHeight;

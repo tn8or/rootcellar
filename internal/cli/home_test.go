@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -147,7 +148,7 @@ func TestSetupAndImportSaveHome(t *testing.T) {
 		anna, other := folders()
 		target := filepath.Join(filepath.Dir(m.folder), "backup")
 		sealed, err := transfer.Seal(transfer.Bundle{System: runtime.GOOS, RepoKey: "key", RepositoryID: "r", RecoveryKey: "k",
-			Config: "target: '" + target + "'\nfolders: [{path: ~/Documents}]\n"}, "pass-word")
+			Config: "target: '" + target + "'\nfolders: [{path: ~/Documents}]\n", Offered: "node_modules\nGPUCache"}, "pass-word")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -167,6 +168,10 @@ func TestSetupAndImportSaveHome(t *testing.T) {
 		m.wantHome(anna)
 		if st, err := state.Load(m.dir.State()); err != nil || !st.RecoveryConfirmed {
 			t.Fatalf("not imported: %+v, %v\n%s%s", st, err, &m.out, &m.errOut)
+		}
+		// What was decided on the other computer is not asked about here.
+		if got := m.c().readOffered(); !slices.Equal(got, []string{"GPUCache", "node_modules"}) {
+			t.Errorf("offered %q", got)
 		}
 		as(m, other, "pass-word\n", "import", file)
 		m.wantHome(anna)

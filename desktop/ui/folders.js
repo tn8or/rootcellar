@@ -10,7 +10,10 @@ import { fill, texts } from "./texts.js";
 const words = texts.edit;
 const choices = Object.keys(words.every);
 // After these, the changes are saved, and the state tells the rest.
-const afterSaving = ["not-used", "not-started", "not-resumed"];
+export const afterSaving = ["not-used", "not-started", "not-resumed"];
+
+// savedAs is what to tell when the changes are saved, by how they are used.
+export const savedAs = (state) => ({ text: words[state], do: words[`${state}Do`] ?? "", start: state === "waits", good: state === "used" });
 
 const element = (id) => document.getElementById(id);
 
@@ -524,7 +527,7 @@ export class FoldersPage {
       this.#close({ text: error.message, do: error.do, start: error.code === "not-started" });
       return true;
     });
-    if (saved) this.#close({ text: words[saved.state], do: words[`${saved.state}Do`] ?? "", start: saved.state === "waits", good: saved.state === "used" });
+    if (saved) this.#close(savedAs(saved.state));
   }
 
   // work calls Go. It returns null if that failed, which failed can tell about, and nothing if

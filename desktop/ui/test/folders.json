@@ -45,5 +45,10 @@
   },
   "picked": { "path": "~/Documents/Work", "full": "/Users/anna/Documents/Work", "notes": [], "again": "" },
   "rules": [{ "rule": "~/Movies", "about": "" }],
-  "within": [{ "path": "~/Pictures", "in": "", "leftOut": false }]
+  "within": [{ "path": "~/Pictures", "in": "", "leftOut": false }],
+  "suggestions": [
+    { "about": "Caches, which programs fill again", "data": false, "rules": ["~/Library/Group Containers/*/Caches", "GPUCache"] },
+    { "about": "What tools for developers can fetch or make again, as in folders named node_modules", "data": false, "rules": ["~/.kube/cache"] },
+    { "about": "Everything in Docker, also its data", "data": true, "rules": ["~/Library/Containers/com.docker.docker/Data/vms"] }
+  ]
 }

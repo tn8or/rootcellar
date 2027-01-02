@@ -30,6 +30,9 @@ type Bundle struct {
 	SMTPPassword string `json:"smtp_password"` // empty if there is none
 	// BucketKey is as in the secrets; empty if the backups do not go to a bucket.
 	BucketKey string `json:"bucket_key,omitempty"`
+	// Offered has the suggested exclude rules that the person has decided about, one on each
+	// line. It is for the same system only.
+	Offered string `json:"offered,omitempty"`
 }
 
 // Open returns these errors, or one that says that the file is damaged.

@@ -6,6 +6,7 @@ import { HistoryPage } from "./history.js";
 import { baseName, isPhotos, shortName, showPath } from "./paths.js";
 import { RestorePages } from "./restore.js";
 import { Setup } from "./setup.js";
+import { SuggestionsPage } from "./suggestions.js";
 import { fill, texts } from "./texts.js";
 
 const askEvery = 2000; // while the window can be seen
@@ -324,6 +325,18 @@ const folders = new FoldersPage({
   leave: leftWith,
 });
 
+const suggestions = new SuggestionsPage({
+  announce: (text) => { element("announce").textContent = text; },
+  leave: leftWith,
+});
+
+// suggest comes up with new exclude rules, if the person has begun nothing else. An update goes
+// first, and so does what keeps the backups from running.
+function suggest(overview) {
+  if (overview.setup !== "done" || !["running", "starting"].includes(overview.service) || overview.problems.some((p) => p.fix && p.fix !== "access")) return;
+  suggestions.look(() => !acting && !away() && !element("licences").open);
+}
+
 const history = new HistoryPage({ system: () => system });
 
 // selectTab marks the one that is shown. The arrows go between them, and Tab past them.
@@ -353,7 +366,7 @@ function showStatus() {
 }
 
 // away tells if another page stands in place of the state.
-const away = () => history.shown || setup.shown || folders.shown || past.shown;
+const away = () => suggestions.shown || history.shown || setup.shown || folders.shown || past.shown;
 
 let acting = false;
 
@@ -405,7 +418,10 @@ async function ask() {
     const overview = await bridge.call("overview", {}, { signal: stop.signal });
     const old = Math.abs(Date.now() - began) > oldAfter; // it was asked for before the computer slept
     // What is being started has a button that says so.
-    if (!old && !acting && !away()) showOverview(overview);
+    if (!old && !acting && !away()) {
+      showOverview(overview);
+      suggest(overview);
+    }
     if (old) return;
     shownAt = began;
     latest = overview;
