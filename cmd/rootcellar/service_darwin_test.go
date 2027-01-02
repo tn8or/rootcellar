@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tn8or/rootcellar/internal/command"
 	"github.com/tn8or/rootcellar/internal/datadir"
 	"github.com/tn8or/rootcellar/internal/service"
 )
@@ -81,7 +82,7 @@ func newInstallation(t *testing.T) *installation {
 	i.write(filepath.Join(i.docs, "note.txt"), "a note")
 
 	screen := &terminal{w: i.world}
-	p := newProgram()
+	p := command.New()
 	p.In, p.Out, p.Err = screen, screen, screen
 	if code := p.Main(t.Context(), []string{"setup", "--data-dir", string(i.data)}); code != 0 {
 		t.Fatalf("setup: exit code %d:\n%s", code, recoveryCode.ReplaceAllString(screen.String(), "***"))

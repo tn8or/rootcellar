@@ -23,6 +23,7 @@ import (
 	"filippo.io/age/armor"
 	"golang.org/x/crypto/ssh"
 
+	"github.com/tn8or/rootcellar/internal/command"
 	"github.com/tn8or/rootcellar/internal/datadir"
 	"github.com/tn8or/rootcellar/internal/restic"
 	"github.com/tn8or/rootcellar/internal/secrets"
@@ -729,7 +730,7 @@ func TestImportFromOtherSystem(t *testing.T) {
 func TestDataDirSecrets(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
-	p := newProgram()
+	p := command.New()
 	p.Restic = testRestic
 	store := p.Secrets
 	p.Secrets = func(dir string, inFolder bool) secrets.Store {

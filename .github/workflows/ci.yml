@@ -110,10 +110,10 @@ jobs:
         env:
           ROOTCELLAR_SERVICE_TEST: 1
         run: |
-          go build -trimpath -o "$RUNNER_TEMP/rootcellar.exe" ./cmd/rootcellar
-          ROOTCELLAR_APP=$(cygpath -w "$RUNNER_TEMP/rootcellar.exe") go test -count=1 -v -timeout 20m -run '^TestService' ./cmd/rootcellar
+          packaging/windows/build.sh "0.1.$GITHUB_RUN_NUMBER" "$RUNNER_TEMP/app"
+          ROOTCELLAR_APP=$(cygpath -w "$RUNNER_TEMP/app/rootcellar-windows-amd64.exe") go test -count=1 -v -timeout 20m -run '^TestService' ./cmd/rootcellar
 
-  # The window for Windows, and that it opens.
+  # The program for Windows, which is the window and the command, and that the window opens.
   desktop-app:
     runs-on: windows-latest
     defaults:
@@ -131,14 +131,14 @@ jobs:
         working-directory: desktop
       - name: Build
         run: packaging/windows/build.sh "0.1.$GITHUB_RUN_NUMBER" "$RUNNER_TEMP/app"
-      - name: Check that it knows its commit
+      - name: Check that the command starts and knows its commit
         run: |
-          go version -m "$RUNNER_TEMP/app/rootcellar-app-windows-amd64.exe" > "$RUNNER_TEMP/about.txt"
-          grep -F "vcs.revision=$(git rev-parse HEAD)" "$RUNNER_TEMP/about.txt"
-          grep -F vcs.modified=false "$RUNNER_TEMP/about.txt"
+          version=$("$RUNNER_TEMP/app/rootcellar-windows-amd64.exe" version)
+          echo "$version"
+          [[ $version == *"$(git rev-parse --short=12 HEAD)"* && $version != *dirty* ]]
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          path: ${{ runner.temp }}/app/rootcellar-app-windows-amd64.exe
+          path: ${{ runner.temp }}/app/rootcellar-windows-amd64.exe
           archive: false
           if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -148,18 +148,14 @@ jobs:
           if-no-files-found: error
       - name: Open the window
         working-directory: desktop
-        run: ROOTCELLAR_WINDOW=$(cygpath -w "$RUNNER_TEMP/app/rootcellar-app-windows-amd64.exe") go test -count=1 -v -tags production -run '^TestWindow' .
+        run: ROOTCELLAR_WINDOW=$(cygpath -w "$RUNNER_TEMP/app/rootcellar-windows-amd64.exe") go test -count=1 -v -tags production -run '^TestWindow' .
 
-  # Program files to download from every run. They are not signed.
+  # Program files to download from every run, for Mac and Linux. They are not signed.
   build:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: windows-latest
-            goos: windows
-            archs: amd64
-            ext: .exe
           - os: macos-latest
             goos: darwin
             archs: arm64 amd64
@@ -184,15 +180,14 @@ jobs:
           CGO_ENABLED: 0
           GOOS: ${{ matrix.goos }}
           ARCHS: ${{ matrix.archs }}
-          EXT: ${{ matrix.ext }}
         run: |
           mkdir "$RUNNER_TEMP/dist"
           for arch in $ARCHS; do
-            GOARCH=$arch go build -trimpath -o "$RUNNER_TEMP/dist/rootcellar-$GOOS-$arch$EXT" ./cmd/rootcellar
+            GOARCH=$arch go build -trimpath -o "$RUNNER_TEMP/dist/rootcellar-$GOOS-$arch" ./cmd/rootcellar
           done
       - name: Check that the program starts and knows its commit
         env:
-          FILE: rootcellar-${{ matrix.goos }}-${{ matrix.goos == 'darwin' && 'arm64' || 'amd64' }}${{ matrix.ext }}
+          FILE: rootcellar-${{ matrix.goos }}-${{ matrix.goos == 'darwin' && 'arm64' || 'amd64' }}
         run: |
           version=$("$RUNNER_TEMP/dist/$FILE" version)
           echo "$version"
@@ -200,11 +195,10 @@ jobs:
       # Without an archive, an artifact is one file and is named after it.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          path: ${{ runner.temp }}/dist/rootcellar-${{ matrix.goos }}-amd64${{ matrix.ext }}
+          path: ${{ runner.temp }}/dist/rootcellar-${{ matrix.goos }}-amd64
           archive: false
           if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        if: matrix.goos != 'windows'
         with:
           path: ${{ runner.temp }}/dist/rootcellar-${{ matrix.goos }}-arm64
           archive: false
@@ -335,7 +329,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           ls -l dist
-          files=(dist/rootcellar-app-windows-amd64.exe dist/rootcellar-windows-amd64.exe dist/THIRD-PARTY-NOTICES.txt dist/rootcellar-darwin-arm64 dist/rootcellar-darwin-amd64
+          files=(dist/rootcellar-windows-amd64.exe dist/THIRD-PARTY-NOTICES.txt dist/rootcellar-darwin-arm64 dist/rootcellar-darwin-amd64
             dist/rootcellar-linux-amd64 dist/rootcellar-linux-arm64 dist/rootcellar-linux-amd64.deb dist/rootcellar-linux-arm64.deb)
           cat > notes.md <<END
           The newest version from main, for testing. It is replaced on every change, and it is not yet for real data.
@@ -344,6 +338,10 @@ jobs:
           END
           if gh release view dev > /dev/null 2>&1; then
             gh release upload dev "${files[@]}" --clobber
+            # The window for Windows was a program of its own until ROOT-64.
+            if gh release view dev --json assets --jq '.assets[].name' | grep -qx rootcellar-app-windows-amd64.exe; then
+              gh release delete-asset dev rootcellar-app-windows-amd64.exe --yes
+            fi
             gh api -X PATCH "repos/$GH_REPO/git/refs/tags/dev" -f sha="$GITHUB_SHA" -F force=true > /dev/null
             gh release edit dev --notes-file notes.md
           else

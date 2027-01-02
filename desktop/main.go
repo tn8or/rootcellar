@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 // Command rootcellar-app is the window and the tray icon of Rootcellar. It makes no backups
-// itself: the command rootcellar does, in the background.
+// itself: the command rootcellar does, in the background. On Windows, both are this program.
 package main
 
 import (
@@ -20,13 +20,20 @@ import (
 // number is the version, as in 0.1.42. The build sets it.
 var number string
 
+// The arguments of the window itself.
+const (
+	hiddenFlag   = "--hidden" // see renew
+	selfTestFlag = "--self-test"
+)
+
 func main() {
+	runCommand()
 	forgetOrders()
 	slog.SetDefault(applog.New(os.Stderr))
 	var test *selfTest
-	hidden := len(os.Args) == 2 && os.Args[1] == "--hidden" // see renew
+	hidden := len(os.Args) == 2 && os.Args[1] == hiddenFlag
 	// Windows adds arguments of its own when a notification is clicked, so others are no error.
-	if len(os.Args) == 3 && os.Args[1] == "--self-test" {
+	if len(os.Args) == 3 && os.Args[1] == selfTestFlag {
 		var err error
 		if test, err = newSelfTest(os.Args[2]); err != nil {
 			fmt.Fprintln(os.Stderr, err)

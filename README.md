@@ -112,23 +112,14 @@ Rootcellar runs as a Windows service, so it makes backups from when the computer
 
 #### The window
 
-Download both of these, and keep them together in one folder, such as `Rootcellar` in your home folder. The window looks for the other program there, under the name it was downloaded with or as `rootcellar.exe`:
-
-- [rootcellar-app-windows-amd64.exe](https://github.com/tn8or/rootcellar/releases/download/dev/rootcellar-app-windows-amd64.exe) is the window. This is the one you open.
-- [rootcellar-windows-amd64.exe](https://github.com/tn8or/rootcellar/releases/download/dev/rootcellar-windows-amd64.exe) makes the backups.
-
-They are not signed yet, so if Windows warns about them, choose "More info" and "Run anyway".
+Download [rootcellar-windows-amd64.exe](https://github.com/tn8or/rootcellar/releases/download/dev/rootcellar-windows-amd64.exe) and open it. It is all of Rootcellar for Windows: the window when you double-click it, and the [command line](#the-command-line) in PowerShell. It is not signed yet, so if Windows warns about it, choose "More info" and "Run anyway".
 
 - **With a setup file** that somebody has [prepared for you](#prepare-a-computer-for-someone-else): choose "Use a setup file". The window asks for the password of the file, and Windows asks for an administrator once, to install the service.
 - **Without one:** the window cannot make the first setup yet. Use the command line below, and the window then shows your backups.
 
-Closing the window or quitting the app does not stop the backups. To update, quit the app from its icon in the notification area first, as the old one comes forward otherwise. Then replace both files, and open the new window: it says that an older version makes your backups, and "Update…" takes care of it. Or run this in a PowerShell window that you open with "Run as administrator", in the folder with the files:
+Closing the window or quitting the app does not stop the backups. Keep the file, as it is what opens the window. Before Windows 11 24H2, a black window shows for a moment when you open it.
 
-```powershell
-.\rootcellar-windows-amd64.exe install
-```
-
-If the browser adds a number to the name, as in `rootcellar-windows-amd64 (1).exe`, delete the old files first and download again.
+To update, download the new one and open it. If the old one is still open, it offers to quit that first. Then it says that an older version makes your backups, and "Update…" takes care of it. If you have `rootcellar-app-windows-amd64.exe` from before, when the window was a file of its own, delete it.
 
 The licences of what others made are under "Licences" at the bottom of the window, and in [THIRD-PARTY-NOTICES.txt](https://github.com/tn8or/rootcellar/releases/download/dev/THIRD-PARTY-NOTICES.txt).
 
@@ -144,7 +135,7 @@ notepad C:\ProgramData\Rootcellar\config.yaml
 .\rootcellar.exe setup      # when you have filled it in; downloads restic and makes your recovery code
 ```
 
-If you download [the program](https://github.com/tn8or/rootcellar/releases/download/dev/rootcellar-windows-amd64.exe) with a browser instead, rename it to `rootcellar.exe`. It is not signed, so if Windows warns about it, choose "More info" and "Run anyway".
+If you download [the program](https://github.com/tn8or/rootcellar/releases/download/dev/rootcellar-windows-amd64.exe) with a browser instead, rename it to `rootcellar.exe`.
 
 Then search for PowerShell in the Start menu, choose "Run as administrator", and go to the same folder. If somebody else is the administrator, write the whole path of the folder, such as `C:\Users\Anna\Downloads`:
 
