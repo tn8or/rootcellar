@@ -173,10 +173,14 @@ func (r *run) load(ctx context.Context) (err error) {
 	return r.save()
 }
 
-// removeBad removes the snapshots that lack files.
+// removeBad removes the snapshots that lack files. If a rule of the storage keeps them, it goes
+// on without that, as the next backup has all files, and they are removed when the rule is gone.
 func (r *run) removeBad(ctx context.Context) error {
 	for len(r.j.Bad) > 0 {
-		if err := r.repo.RemoveSnapshot(ctx, r.j.Bad[0]); err != nil {
+		if err := r.repo.RemoveSnapshot(ctx, r.j.Bad[0]); restic.KindOf(err) == restic.KeptByTarget {
+			log.Printf("photos: the snapshot %s is kept: %v", r.j.Bad[0], err)
+			return nil
+		} else if err != nil {
 			return err
 		}
 		r.j.Bad = r.j.Bad[1:]

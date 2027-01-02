@@ -51,13 +51,18 @@
       "when": "1 January 2027 at 12:04"
     }
   },
-  "begun": { "next": "place", "place": { "kind": "", "host": "", "user": "", "port": 0, "path": "" }, "where": "" },
+  "begun": { "next": "place", "place": { "kind": "", "host": "", "user": "", "port": 0, "path": "", "bucket": "", "keyId": "", "secret": "" }, "where": "" },
   "onServer": {
     "next": "approve",
-    "place": { "kind": "server", "host": "u12345.your-storagebox.de", "user": "u12345", "port": 23, "path": "backup" },
+    "place": { "kind": "server", "host": "u12345.your-storagebox.de", "user": "u12345", "port": 23, "path": "backup", "bucket": "", "keyId": "", "secret": "" },
     "where": "the server u12345.your-storagebox.de, with the account u12345"
   },
-  "onDisk": { "next": "check", "place": { "kind": "folder", "host": "", "user": "", "port": 0, "path": "/Volumes/Backup disk/Rootcellar" }, "where": "the folder /Volumes/Backup disk/Rootcellar" },
+  "inBucket": {
+    "next": "check",
+    "place": { "kind": "bucket", "host": "https://s3.example.com", "user": "", "port": 0, "path": "backup", "bucket": "laptop", "keyId": "INVENTEDKEYID", "secret": "" },
+    "where": "the bucket laptop at s3.example.com"
+  },
+  "onDisk": { "next": "check", "place": { "kind": "folder", "host": "", "user": "", "port": 0, "path": "/Volumes/Backup disk/Rootcellar", "bucket": "", "keyId": "", "secret": "" }, "where": "the folder /Volumes/Backup disk/Rootcellar" },
   "offered": { "host": "u12345.your-storagebox.de", "fingerprint": "SHA256:AnInventedFingerprintForTheTestsOfThisPage0000", "keyType": "ssh-ed25519", "storageBox": true },
   "key": {
     "line": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAnInventedKeyForTheTestsOfThisPageAndNothingElse0",

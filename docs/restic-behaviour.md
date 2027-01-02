@@ -88,6 +88,18 @@ The final message can quote a path, so only the reason at its end says what went
 - **Password files:** `key add --new-password-file` trims white space around the password.
 - **Snapshot age without the key:** each snapshot is one file in `snapshots/`, and its modification time is when the snapshot was saved.
 
+## Storage with buckets (S3)
+
+Tried on 2027-01-02 with restic 0.19.1 against [versitygw](https://github.com/versity/versitygw) and the small server in `internal/s3test`, which has the rules against deletion that Cloudflare describes. Not tried on Cloudflare R2 yet.
+
+- **It tries for 15 minutes** with each file when the key is wrong, the bucket is missing or nobody answers, and no option changes that. Only "Access Denied" ends it at once. So Rootcellar asks for a list of one object itself before each run (`internal/bucket`), and again after one that failed.
+- **No repository** gives exit code 10 at once, as elsewhere.
+- **The text and not the code:** restic shows the message of the storage, such as `The specified bucket does not exist.`, but not its code, such as `NoSuchBucket`. The storages have their own words for it.
+- **A connection that is lost during `check`** ends, after 15 minutes, with `Load(<data/...>, ...) failed: ...` and "The repository is damaged and must be repaired". It is not damaged.
+- **A rule against deletion** on files that restic wants to remove: it tries each for 15 minutes too. So Rootcellar reads what it writes, and stops it at the first refusal. restic then removes its lock, unless the rule covers that too. A cleanup that is stopped like this breaks nothing, and the next one goes on.
+- **A file that is sent twice:** when the answer to an upload is lost, restic sends the file again. With a rule, the storage refuses that, as the file is there. Rootcellar takes it for a lost connection, and the next backup goes on.
+- **What restic deletes in normal use** is in `locks/` all the time, and in `index/`, `data/` and `snapshots/` only in a cleanup. `index/` can be made again from `data/`.
+
 ## Real computers
 
 Tested from 2026-12-28 to 2026-12-30 with a Mac, a Windows computer and a sub-account of a Hetzner Storage Box, on port 23 with a relative path.

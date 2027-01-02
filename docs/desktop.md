@@ -80,7 +80,7 @@ The texts from Go are in English. So that the window can have them in another la
 | `forget-`, `prune-`, `check-` or `trial-`, followed by a name in `kindNames` or `overdue` | Problem with the upkeep |
 | `before-` followed by the code of a problem | Note: it was so before the backup that runs now |
 | `newer-version-runs`, `other-version-runs`, `older-in-window` | Note: another version runs |
-| `busy`, `job-unknown`, `started-offline`, `last-mail`, `no-mail`, `cleanup-paused`, `cloud-files` | Other notes |
+| `busy`, `job-unknown`, `started-offline`, `last-mail`, `no-mail`, `cleanup-paused`, `storage-keeps`, `cloud-files` | Other notes |
 
 The errors of what the person asks for have a code too. Those for the first start:
 
@@ -102,6 +102,7 @@ Those for a setup without a file, beside `cancelled`, `not-reachable`, `running`
 | `bad-mail` | The settings for mail cannot be used as they are typed, or the password is missing. Nothing was saved |
 | `mail-failed` | The test mail was not sent. The text has what the mail server said |
 | `no-place`, `not-approved` | A step before this one is missing |
+| `access-key`, `no-bucket` | The storage does not accept the access key, or has no such bucket. The same can be tried again, or the place changed |
 | `key-rejected` | The server does not know the key of this computer yet, so the page for that is next |
 | `wrong-password` | The Storage Box does not take the password. The page stays |
 | `has-backups` | There are backups that this computer has no key to. Nothing was made |
@@ -126,6 +127,7 @@ Those for deleting old backups, beside those for reading them below. Nothing was
 | `wrong-code` | What was typed is not the recovery code. The page stays, with the keyboard in the field |
 | `locked` | Something else uses the backups, such as a backup that runs. The same can be tried again |
 | `in-use` | The folder is backed up again, so its backups are kept |
+| `kept` | The storage has a rule against deletion |
 | `shared` | A backup has more than one folder, which only another program makes |
 
 Those for old backups and restoring files:
@@ -165,12 +167,13 @@ Those for old backups and restoring files:
 - **The order:** the place, the server's fingerprint, the key, the folders, mail for who wants it, and the recovery code last. The setup counts from the moment the code is confirmed, so there is no state with backups and no code.
 - **Another kind of place** is one more entry in `kinds` in `newsetup.js` and in `placeKinds` in `app_new.go`. Go tells the page what comes next (`next` in `cli.NewSetup`), so a kind without a server to approve needs no other change to the way through the pages.
 - **The place** is written to the configuration at once. If there was none, or only the example of `setup`, a new one is made, with the whole home folder and the suggested excludes. Otherwise only `target` is changed, and the rest stays as it was written. Nothing is made at the place before the recovery code is.
+- **A bucket** needs no step of its own after the place. Its access key is stored with the other secrets when the place is saved, and removed when another kind of place is chosen. The page gets the first part of the key back, but never the secret one, and empties that field when it is sent. If it is left empty, the stored one is kept.
 - **A disk or a network folder** is chosen in the dialog of the system. Go remembers it, and the page cannot name one. The backups get the folder `Rootcellar` in it, unless what was chosen has backups itself. Windows is asked at once if the service may use it, by the same rules as `install`, and not first at the end.
 - **The server** is asked for its key, and only the key that the person has seen can be approved. Before that, no password and no login is sent.
 - **The key on a Storage Box:** Hetzner has the command `install-ssh-key` for it, on port 23. Rootcellar logs in once with the password of the account and runs it. The password is not saved, and the page empties its field after use, or after 5 minutes where nobody sees the window. For other servers, and for who prefers it, the page shows the line to add.
 - **Backups that are there already:** the place is opened with the own key, or one that fits nothing. If there are backups that it does not open, the page says so, and the person can join them with their recovery code or choose another place. Nothing is ever made over them. After joining, the page about another computer comes, as with a file.
 - **Closed halfway:** the first page says that the setup is not finished, and its button goes on from what is there. A code that was shown but not confirmed is replaced by a new one. After the code was confirmed, it goes on as after an import. The file `setup-unfinished.own` lets the last page know that there is no setup file to delete.
-- **The code and the key** are copied by Go, from its own memory. The page can only say which of them. It can also open two pages at Hetzner in the browser, by name and not by address.
+- **The code and the key** are copied by Go, from its own memory. The page can only say which of them. It can also open two pages at Hetzner and one at Cloudflare in the browser, by name and not by address.
 - **Mail** is off until the person turns it on, so the step can be passed with Continue. See [Mail](#mail).
 
 ### An update
