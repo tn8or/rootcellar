@@ -157,6 +157,9 @@ func explain(_ error: Error) -> Failure {
   {
     return Failure(kind: "refused", text: text)
   }
+  if e.domain == PHPhotosErrorDomain && e.code == PHPhotosError.invalidResource.rawValue {
+    return Failure(kind: "failed", text: "Photos says that its own file is not valid (\(e.code))")
+  }
   if let inner = e.userInfo[NSUnderlyingErrorKey] as? Error {
     let why = explain(inner)
     return Failure(kind: why.kind, text: "\(text): \(why.text)")

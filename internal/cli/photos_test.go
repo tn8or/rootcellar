@@ -53,7 +53,7 @@ func TestPhotos(t *testing.T) {
 	}
 
 	now := time.Now()
-	report := photos.Report{Started: now, At: now, Ended: true, Total: 1000, Saved: 400, Bytes: 5e9, Failed: 2, Gone: 3, Space: photos.Space{Free: 19e9, Usable: 60e9}, KeepFree: 20e9, Waits: "space"}
+	report := photos.Report{Started: now, At: now, Ended: true, Total: 1000, Saved: 400, Bytes: 5e9, Failed: 2, WhyFailed: []string{"from 2024: no idea"}, Gone: 3, Space: photos.Space{Free: 19e9, Usable: 60e9}, KeepFree: 20e9, Waits: "space"}
 	b, err := json.Marshal(report)
 	if err := errors.Join(err, os.MkdirAll(m.dir.Photos(), 0o700), os.WriteFile(filepath.Join(m.dir.Photos(), "status.json"), b, 0o600)); err != nil {
 		t.Fatal(err)
@@ -64,7 +64,7 @@ func TestPhotos(t *testing.T) {
 	if err := st.Save(m.dir.State()); err != nil {
 		t.Fatal(err)
 	}
-	m.want(0, "status", nil, "400 of 1000 photos and videos (5.0 GB)", "Could not be fetched: 2.", "No longer in Photos: 3.", "19.0 GB, or 60.0 GB with", "over 20.0 GB is free")
+	m.want(0, "status", nil, "400 of 1000 photos and videos (5.0 GB)", "Could not be fetched: 2\n  - from 2024: no idea\n  - and 1 more\n", "No longer in Photos: 3.", "19.0 GB, or 60.0 GB with", "over 20.0 GB is free")
 	if strings.Contains(m.out.String(), "PROBLEM") {
 		t.Errorf("waiting is a problem:\n%s", &m.out)
 	}
