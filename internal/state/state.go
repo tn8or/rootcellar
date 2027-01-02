@@ -46,6 +46,10 @@ type State struct {
 	Running   time.Duration // how long the engine has run in total, without sleep
 	BackingUp string        `json:"-"` // the folder whose backup runs now
 
+	// Unplugged means that the computer ran on its battery at the last look, and that nothing is
+	// started by itself meanwhile. It is never set if backups are made on battery too.
+	Unplugged bool
+
 	Reported      []string // problems that were reported, but not yet as solved
 	TargetDown    bool     // it could not be reached or used since the last success
 	TargetFull    []string // the jobs that found it full and have not succeeded since
@@ -79,7 +83,9 @@ type FolderState struct {
 	Unreadable     int    // how many files the newest backup could not read; FailingFiles may hold fewer
 	NoSnapshot     string // why the newest backup was made without a shadow copy, if it should have had one
 	Shadowed       bool   // whether the newest backup read from a shadow copy
-	Asked          bool   // a person asked for a backup, and none has ended since
+	Asked          bool   // a person asked for a backup, and none has ended since, or there is more to back up at once
+	ByPerson       bool   // a person asked for a backup, and none has succeeded since, so it does not wait for mains power
+	NoPower        bool   // the newest backup was stopped before it had ended, as the computer ran on its battery
 	Failures       Failures
 }
 

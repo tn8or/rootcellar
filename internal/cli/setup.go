@@ -70,7 +70,8 @@ func newConfig(system, top, target, folders string) []byte {
 		"{{connections}}", config.ConnectionsSetting(0),
 		"{{history}}", config.HistorySetting(-1),
 		"{{photos}}", config.PhotosSetting(system),
-		"{{keep_awake}}", config.KeepAwakeSetting(true)).Replace(exampleText))
+		"{{keep_awake}}", config.KeepAwakeSetting(true),
+		"{{on_battery}}", config.OnBatterySetting(true)).Replace(exampleText))
 }
 
 func (c *call) setup() error {

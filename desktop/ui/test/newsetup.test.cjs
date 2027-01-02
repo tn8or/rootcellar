@@ -265,7 +265,7 @@ test("the folders", async (t) => {
   await steps.mail(page);
   await steps.code(page);
   const { change, version, use } = calls.find((c) => c.name === "saveFolders").args;
-  assert.deepEqual(change, { add: [{ path: folders.picked.path, every: "24h", exclude: [] }], remove: ["~"], every: {}, exclude: { add: [], remove: [] }, excludeIn: {}, cloudFiles: null, photos: null, mail: null });
+  assert.deepEqual(change, { add: [{ path: folders.picked.path, every: "24h", exclude: [] }], remove: ["~"], every: {}, exclude: { add: [], remove: [] }, excludeIn: {}, cloudFiles: null, onBattery: null, photos: null, mail: null });
   assert.deepEqual([version, use], ["1", true]);
 });
 

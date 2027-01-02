@@ -57,11 +57,12 @@ func New() cli.Program {
 			k.Failed = failed
 			return k.Set
 		},
-		Photos:   photos.Opener(),
-		Service:  service.New(),
-		Hosted:   service.Hosted(),
-		ToolsDir: service.ToolsDir(),
-		Approved: service.Approval(),
+		OnBattery: awake.OnBattery,
+		Photos:    photos.Opener(),
+		Service:   service.New(),
+		Hosted:    service.Hosted(),
+		ToolsDir:  service.ToolsDir(),
+		Approved:  service.Approval(),
 	}
 }
 

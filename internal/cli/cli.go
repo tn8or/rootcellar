@@ -49,6 +49,8 @@ type Program struct {
 	// KeepAwake returns engine.Engine.KeepAwake. It may be nil. failed is called if the
 	// system refuses.
 	KeepAwake func(failed func(error)) func(want bool)
+	// OnBattery is as in engine.Engine. It may be nil.
+	OnBattery func() bool
 	// Photos opens the Photos library of this computer. dir is a folder on the disk that it
 	// is fetched to. It is nil where there is no such library.
 	Photos  func(ctx context.Context, dir string) (photos.Source, error)

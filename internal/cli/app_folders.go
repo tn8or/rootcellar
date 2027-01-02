@@ -32,6 +32,7 @@ type FolderSettings struct {
 	Folders     []FolderSetting `json:"folders"`
 	Rules       []Rule          `json:"rules"`       // for all folders
 	Cloud       string          `json:"cloud"`       // "on" or "off"; "" where restic does not know files in the cloud
+	OnBattery   bool            `json:"onBattery"`   // whether backups are also made on battery
 	Photos      string          `json:"photos"`      // whether the Photos library is backed up, "on" or "off"; "" where there is none
 	PhotosSaved string          `json:"photosSaved"` // if it is on, how much of it is in the backup, or that this is not known
 	// How many gigabytes are fetched at a time, must be free for more, and must be so at least.
@@ -162,7 +163,7 @@ func (a *App) Folders(ctx context.Context) (_ FolderSettings, err error) {
 	if err != nil {
 		return FolderSettings{}, Explain(err)
 	}
-	out := FolderSettings{Version: versionOf(text), File: c.dir.Config(), Folders: []FolderSetting{}, Rules: rulesOf(home, written.Exclude), Mail: mailOf(cfg.Alert),
+	out := FolderSettings{Version: versionOf(text), File: c.dir.Config(), Folders: []FolderSetting{}, Rules: rulesOf(home, written.Exclude), Mail: mailOf(cfg.Alert), OnBattery: cfg.OnBattery,
 		KeepAllDays: cfg.Retention.KeepAllDays, KeepMonthly: cfg.Retention.KeepMonthly, OwnFiles: string(c.dir)}
 	if restic.KnowsCloudFiles {
 		out.Cloud = map[bool]string{true: "on", false: "off"}[cfg.CloudFiles]

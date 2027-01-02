@@ -125,6 +125,9 @@ func TestEdit(t *testing.T) {
 		"cloud, old words":   {"cloud_files: no\nfolders: [{path: /a}]\n", Change{CloudFiles: on(true)}, "cloud_files: true\nfolders: [{path: /a}]\n"},
 		"cloud, the same":    {"folders: [{path: /a}]\n", Change{CloudFiles: on(false)}, "folders: [{path: /a}]\n"},
 		"cloud, not there":   {"folders: [{path: /a}]\n", Change{CloudFiles: on(true)}, "folders: [{path: /a}]\n\n" + CloudFilesSetting(true)},
+		"battery":            {"on_battery: true # x\nfolders: [{path: /a}]\n", Change{OnBattery: on(false)}, "on_battery: false # x\nfolders: [{path: /a}]\n"},
+		"battery, the same":  {"folders: [{path: /a}]\n", Change{OnBattery: on(true)}, "folders: [{path: /a}]\n"},
+		"battery, not there": {"folders: [{path: /a}]\n", Change{OnBattery: on(false)}, "folders: [{path: /a}]\n\n" + OnBatterySetting(false)},
 		"cloud, with a mark": {"\ufefffolders: [{path: /a}]\ncloud_files: false\n", Change{CloudFiles: on(true)}, "\ufefffolders: [{path: /a}]\ncloud_files: true\n"},
 
 		"mail, not there": {"folders: [{path: /a}]\n", mail("me@example.com", "", "mail.example.com", 0, "me"),
@@ -391,6 +394,12 @@ func checkEdit(t *testing.T, text []byte, c Change) bool {
 		checkPhotos(t, text, got, a.Photos, b.Photos, *c.Photos)
 		a.Photos, b.Photos = nil, nil
 	}
+	if c.OnBattery != nil {
+		if b.onBattery() != *c.OnBattery {
+			t.Fatalf("on_battery is not as was meant:\n%s\n%s", text, got)
+		}
+		a.OnBattery, b.OnBattery = nil, nil
+	}
 	if m := c.Mail; m != nil {
 		if !m.Enabled {
 			m = &MailChange{}
@@ -403,8 +412,8 @@ func checkEdit(t *testing.T, text []byte, c Change) bool {
 	if !reflect.DeepEqual(a, b) {
 		t.Fatalf("other settings have changed:\n%s\n%s", text, got)
 	}
-	adds := len(c.Add)+len(c.Exclude.Add)+len(c.Every) > 0 || c.CloudFiles != nil || c.Photos != nil || c.Mail != nil
-	removes := len(c.Remove)+len(c.Exclude.Remove)+len(c.Every) > 0 || c.CloudFiles != nil || c.Photos != nil || c.Mail != nil
+	adds := len(c.Add)+len(c.Exclude.Add)+len(c.Every) > 0 || c.CloudFiles != nil || c.OnBattery != nil || c.Photos != nil || c.Mail != nil
+	removes := len(c.Remove)+len(c.Exclude.Remove)+len(c.Every) > 0 || c.CloudFiles != nil || c.OnBattery != nil || c.Photos != nil || c.Mail != nil
 	for _, r := range c.ExcludeIn {
 		adds, removes = adds || len(r.Add) > 0, removes || len(r.Remove) > 0
 	}
@@ -617,6 +626,7 @@ func FuzzEdit(f *testing.F) {
 			{Add: []NewFolder{{"/new", "1h", []string{"x"}}}},
 			{Remove: []string{path}},
 			{CloudFiles: on(true)},
+			{OnBattery: on(false)},
 			{Photos: &PhotosChange{true, 7, 8}},
 			{Photos: &PhotosChange{Enabled: false}},
 			{Mail: &MailChange{Enabled: true, To: "a@b.c", Host: new, Port: 25, User: rule}},

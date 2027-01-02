@@ -57,6 +57,7 @@ export class FoldersPage {
   #folders = []; // the draft: path, full, every, rules, and was, or null for a new one
   #rules = [];
   #cloud = "";
+  #battery = true;
   #photos = null; // on, portion and keepFree, the last two as in their fields
   #mail = null; // the MailPart on the page
   #editors = new Set(); // of the rules on the page
@@ -110,6 +111,7 @@ export class FoldersPage {
     this.#folders = settings.folders.map((f) => ({ ...f, was: f, removed: false, notes: [], within: null }));
     this.#rules = [...settings.rules];
     this.#cloud = settings.cloud;
+    this.#battery = settings.onBattery;
     this.#photos = { on: settings.photos === "on", portion: String(settings.photosPortion), keepFree: String(settings.photosKeepFree) };
     element("edit-text").textContent = words.text;
     element("edit-save").hidden = false;
@@ -131,6 +133,7 @@ export class FoldersPage {
       make("section", "", make("h2", "", words.always), make("p", "quiet", words.alwaysText), pathIn("p", "always copy", settings.ownFiles)),
     ];
     if (settings.cloud) body.push(this.#cloudSwitch());
+    body.push(this.#switch("battery", words.battery, words.batterySwitch, words.batteryText, this.#battery, (on) => { this.#battery = on; }));
     this.#mail = new MailPart({
       was: settings.mail,
       test: (args) => this.#work(texts.mail.testing, "testMail", args, null, {}),
@@ -312,15 +315,20 @@ export class FoldersPage {
   }
 
   #cloudSwitch() {
+    const text = fill(words.cloudText, { on: words.cloudOn[this.#system() === "windows" ? "windows" : "darwin"] });
+    return this.#switch("cloud", words.cloud, words.cloudSwitch, text, this.#cloud === "on", (on) => { this.#cloud = on ? "on" : "off"; });
+  }
+
+  // switch is a part of the page with one switch. set is called when the person uses it.
+  #switch(id, title, name, about, on, set) {
     const box = make("input");
-    Object.assign(box, { type: "checkbox", id: "cloud", checked: this.#cloud === "on" });
+    Object.assign(box, { type: "checkbox", id, checked: on });
     box.setAttribute("role", "switch");
-    box.setAttribute("aria-describedby", "cloud-text");
-    box.onchange = () => { this.#cloud = box.checked ? "on" : "off"; this.#changed(); };
-    const label = make("label", "switch", box, words.cloudSwitch);
-    const text = make("p", "quiet", fill(words.cloudText, { on: words.cloudOn[this.#system() === "windows" ? "windows" : "darwin"] }));
-    text.id = "cloud-text";
-    return make("section", "", make("h2", "", words.cloud), label, text);
+    box.setAttribute("aria-describedby", `${id}-text`);
+    box.onchange = () => { set(box.checked); this.#changed(); };
+    const text = make("p", "quiet", about);
+    text.id = `${id}-text`;
+    return make("section", "", make("h2", "", title), make("label", "switch", box, name), text);
   }
 
   // photosPart is about the Photos library. What it says is for the switch and the sizes as they
@@ -469,7 +477,7 @@ export class FoldersPage {
   // change is what the person has changed.
   #change() {
     const change = { add: [], remove: [], every: {}, exclude: difference(this.#was.rules, this.#rules), excludeIn: {},
-      cloudFiles: this.#cloud === this.#was.cloud ? null : this.#cloud === "on", photos: this.#photosChange(), mail: this.#mail.change() };
+      cloudFiles: this.#cloud === this.#was.cloud ? null : this.#cloud === "on", onBattery: this.#battery === this.#was.onBattery ? null : this.#battery, photos: this.#photosChange(), mail: this.#mail.change() };
     for (const f of this.#folders) {
       if (!f.was) change.add.push({ path: f.path, every: f.every, exclude: names(f.rules) });
       else if (f.removed) change.remove.push(f.path);
@@ -485,7 +493,7 @@ export class FoldersPage {
   #isChanged() {
     if (!this.#was) return false;
     const c = this.#change();
-    return c.add.length + c.remove.length + Object.keys(c.every).length + Object.keys(c.excludeIn).length > 0 || !isSame(c.exclude) || c.cloudFiles !== null || c.photos !== null || c.mail !== null ||
+    return c.add.length + c.remove.length + Object.keys(c.every).length + Object.keys(c.excludeIn).length > 0 || !isSame(c.exclude) || c.cloudFiles !== null || c.onBattery !== null || c.photos !== null || c.mail !== null ||
       Array.from(this.#editors).some((e) => e.used());
   }
 

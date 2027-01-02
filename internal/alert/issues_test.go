@@ -201,3 +201,26 @@ func TestAdviceAboutCloudFiles(t *testing.T) {
 		}
 	}
 }
+
+// A laptop that is never plugged in gets no backups if they wait for that, and the mail about
+// it says what helps.
+func TestOverdueWithoutPower(t *testing.T) {
+	b := newBench(t)
+	b.OnlyOnMains = true
+	b.backup(folderA, "", 0).backup(folderB, "", 0)
+	b.at(3 * day)
+	if issues := b.Issues(); len(issues) != 2 || !strings.HasPrefix(issues[0].Todo, "Plug in this computer") {
+		t.Errorf("%+v", issues)
+	}
+	text := ""
+	for _, n := range b.dueOverdue(b.now) {
+		text += n.text
+	}
+	b.State.Running += 2 * time.Hour // it must have had time to catch up
+	for _, n := range b.dueOverdue(b.now) {
+		text += n.text
+	}
+	if !strings.Contains(text, "What to do: Plug in this computer") {
+		t.Errorf("the mail: %q", text)
+	}
+}

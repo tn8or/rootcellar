@@ -161,6 +161,15 @@ func (a *Alerter) overdueTitle(keys []string) string {
 	return fmt.Sprintf("%d parts of the upkeep have not succeeded for too long", len(keys))
 }
 
+// plugIn is what comes before the advice about something overdue, as it may only have waited for
+// power.
+func (a *Alerter) plugIn() string {
+	if !a.OnlyOnMains {
+		return ""
+	}
+	return "Plug in this computer, as it is set to back up only then. "
+}
+
 // outdated tells whether the last failure of a job was solved by another one, which
 // for what the user must act on means that it says nothing any more.
 func (a *Alerter) outdated(j job) bool {
@@ -192,6 +201,7 @@ func (a *Alerter) overdueNotice(reason string, jobs []job, now time.Time) notice
 	}
 
 	why := noCause
+	why.todo = a.plugIn() + why.todo
 	if p, ok := a.State.Problems[reason]; ok && !isOverdue(reason) {
 		why = a.explain(reason, p.Kind)
 	} else if first := jobs[0]; folderOf(first.key) == "" && first.failures.Kind != "" && !a.outdated(first) {

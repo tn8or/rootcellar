@@ -49,6 +49,7 @@ func TestParseDesignExample(t *testing.T) {
 		Threads:     4,
 		Connections: 4,
 		KeepAwake:   true,
+		OnBattery:   true,
 		History:     100,
 		Retention:   Retention{KeepAllDays: 90, KeepMonthly: 12},
 		Folders: []Folder{
@@ -451,12 +452,30 @@ func TestKeepAwake(t *testing.T) {
 		t.Error("the fingerprint does not follow the meaning")
 	}
 	// From before there was such a setting.
-	if got := (&Config{KeepAwake: true, History: 100}).Fingerprint(); got != "58db691b1c775b077607656be5ab9a8d590f7dbeb41756d8d39c50d3c3b635ac" {
+	if got := (&Config{KeepAwake: true, OnBattery: true, History: 100}).Fingerprint(); got != "58db691b1c775b077607656be5ab9a8d590f7dbeb41756d8d39c50d3c3b635ac" {
 		t.Errorf("the default changes older fingerprints: %s", got)
 	}
 	for setting, want := range map[string]bool{"": true, "keep_awake: false\n": false} {
 		b, err := ForHomeFolder([]byte(text+setting), "windows")
 		if err != nil || mustParse(t, string(b), t.TempDir()).KeepAwake != want || !strings.Contains(string(b), "\nkeep_awake: ") {
+			t.Errorf("for the other system, %q: %s, %v", setting, b, err)
+		}
+	}
+}
+
+func TestOnBattery(t *testing.T) {
+	const text = "target: sftp://u@h/b\nfolders: [{path: ~/a}]\n"
+	home := t.TempDir()
+	without, off, on := mustParse(t, text, home), mustParse(t, text+"on_battery: false\n", home), mustParse(t, text+"on_battery: true\n", home)
+	if !without.OnBattery || off.OnBattery || !on.OnBattery {
+		t.Errorf("without %v, off %v, on %v", without.OnBattery, off.OnBattery, on.OnBattery)
+	}
+	if without.Fingerprint() != on.Fingerprint() || off.Fingerprint() == on.Fingerprint() {
+		t.Error("the fingerprint does not follow the meaning")
+	}
+	for setting, want := range map[string]bool{"": true, "on_battery: false\n": false} {
+		b, err := ForHomeFolder([]byte(text+setting), "windows")
+		if err != nil || mustParse(t, string(b), t.TempDir()).OnBattery != want || !strings.Contains(string(b), "\non_battery: ") {
 			t.Errorf("for the other system, %q: %s, %v", setting, b, err)
 		}
 	}

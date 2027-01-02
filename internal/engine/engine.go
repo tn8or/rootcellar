@@ -100,8 +100,8 @@ type Event struct {
 	Solved  bool // Kind and Text are not set
 }
 
-// Engine runs everything for one machine. All fields but AfterTick, KeepAwake, Access,
-// Done and Remember must be set. Only one of its methods may run at a time, but AfterTick
+// Engine runs everything for one machine. All fields but AfterTick, KeepAwake, OnBattery,
+// Access, Done and Remember must be set. Only one of its methods may run at a time, but AfterTick
 // and Done may call BackUpSoon, ForgetFolder and ResumeCleanup.
 type Engine struct {
 	Cfg       *config.Config
@@ -118,6 +118,10 @@ type Engine struct {
 	// KeepAwake, if set, is told whether the computer should stay awake: every minute
 	// while restic works, and for a while after a backup was cut off.
 	KeepAwake func(want bool)
+
+	// OnBattery, if set, tells whether the computer runs on its battery. Then Run starts
+	// nothing by itself, and stops what it has started. What a person has asked for is done.
+	OnBattery func() bool
 
 	// Access, if set, tells whether macOS keeps this program out of a folder that is to be
 	// backed up, and which. It is asked when Run starts and before each backup.
@@ -255,6 +259,7 @@ func (e *Engine) Tick(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	p.byItself = true
 	p.run(ctx)
 	return p.saveErr
 }
@@ -288,7 +293,7 @@ func (e *Engine) BackUpSoon(path string) {
 		e.State.Folders = map[string]state.FolderState{}
 	}
 	s := e.State.Folders[path]
-	s.Asked = true
+	s.Asked, s.ByPerson = true, true
 	e.State.Folders[path] = s
 	if err := e.State.Save(e.StatePath); err != nil {
 		log.Printf("the state was not saved: %v", err) // the next save may work
@@ -301,7 +306,7 @@ func (e *Engine) ForgetFolder(path string) {
 	old := e.State.Folders[path]
 	delete(e.State.Folders, path)
 	if slices.ContainsFunc(e.Cfg.Folders, func(f config.Folder) bool { return f.Path == path }) {
-		now := state.FolderState{LastAttempt: old.LastAttempt, NoSuccessSince: e.now(), Asked: old.Asked, Failures: old.Failures}
+		now := state.FolderState{LastAttempt: old.LastAttempt, NoSuccessSince: e.now(), Asked: old.Asked, ByPerson: old.ByPerson, NoPower: old.NoPower, Failures: old.Failures}
 		if e.State.BackingUp == path { // a later time would say that it has ended
 			now.NoSuccessSince = old.NoSuccessSince
 		}
@@ -363,6 +368,7 @@ func (e *Engine) newPass() (*pass, error) {
 	}
 	e.reported = map[string]bool{}
 	p := &pass{Engine: e}
+	p.lookAtPower()
 	p.countRunning()
 	p.countFrom(p.now())
 	p.holdPrune(p.now())
@@ -378,14 +384,35 @@ func (e *Engine) newPass() (*pass, error) {
 // pass is one Tick, or something else that is done at once.
 type pass struct {
 	*Engine
-	saveErr error // the first one
+	byItself bool  // nobody asks for it now, as in a Tick
+	saveErr  error // the first one
 }
+
+// errNoPower is why work ended that only runs on mains power.
+var errNoPower = errors.New("the computer runs on its battery")
+
+// longestOnBattery is how many looks in a row, a minute apart, must find the computer on its
+// battery before work is stopped. A cable can be moved in less time.
+const longestOnBattery = 2
+
+// mustWait tells whether work has to wait for mains power. folder is the one that is backed up,
+// or "" for upkeep.
+func (p *pass) mustWait(folder string) bool {
+	return p.byItself && p.State.Unplugged && !p.State.Folders[folder].ByPerson
+}
+
+func (e *Engine) lookAtPower() { e.State.Unplugged = e.OnBattery != nil && e.OnBattery() }
 
 func (p *pass) run(ctx context.Context) {
 	for _, f := range p.Due(p.now()) {
-		if !p.backup(ctx, f) {
+		if !p.mustWait(f.Path) && !p.backup(ctx, f) {
 			return
 		}
+	}
+	p.lookAtPower() // the backups may have taken hours
+	if p.mustWait("") {
+		p.save()
+		return
 	}
 	for _, m := range p.maintenance() {
 		if !p.maintain(ctx, m) {
@@ -472,16 +499,34 @@ func (e *Engine) countHeld(now time.Time) {
 // running time and calls AfterTick every minute, so that a backup that takes days
 // holds nothing up. run must not use the Engine or its State, which stay with the
 // goroutine that called Tick.
-func (p *pass) wait(ctx context.Context, run func() error) error {
+//
+// It stops run when that has to wait for mains power, as mustWait tells for folder, and then
+// returns errNoPower.
+func (p *pass) wait(ctx context.Context, folder string, run func(context.Context) error) error {
 	done := make(chan error, 1)
 	target := p.Cfg.Target
 	p.keepAwake(true)
-	go func() { done <- BlameTarget(target, run()) }()
+	inner, stop := context.WithCancelCause(ctx)
+	defer stop(nil)
+	go func() { done <- BlameTarget(target, run(inner)) }()
+	onBattery := 0
 	for {
 		select {
 		case err := <-done:
+			if stopped(inner, err) && ctx.Err() == nil {
+				return errNoPower
+			}
 			return err
 		case <-time.After(tickEvery):
+		}
+		p.lookAtPower()
+		if p.mustWait(folder) {
+			onBattery++
+		} else {
+			onBattery = 0
+		}
+		if onBattery == longestOnBattery {
+			stop(errNoPower)
 		}
 		p.keepAwake(true)
 		p.countRunning()
@@ -555,7 +600,7 @@ func (p *pass) backup(ctx context.Context, f config.Folder) bool {
 	job := FolderProblem + f.Path
 	started := p.now()
 	s := p.State.Folders[f.Path]
-	s.LastAttempt = started
+	s.LastAttempt, s.NoPower = started, false
 	p.State.Folders[f.Path] = s
 	p.State.BackingUp = f.Path
 	notIndexed := p.State.NotIndexed
@@ -567,7 +612,7 @@ func (p *pass) backup(ctx context.Context, f config.Folder) bool {
 	p.countRunning()
 	running := p.State.Running
 	repo, excludes := p.Repo, p.Cfg.ExcludesFor(f)
-	err := p.wait(ctx, func() (err error) {
+	err := p.wait(ctx, f.Path, func(ctx context.Context) (err error) {
 		if notIndexed {
 			err = repo.Reindex(ctx)
 			switch kind := restic.KindOf(err); {
@@ -590,6 +635,13 @@ func (p *pass) backup(ctx context.Context, f config.Folder) bool {
 	if stopped(ctx, err) {
 		return false
 	}
+	if errors.Is(err, errNoPower) { // which is no failure, so it goes on as soon as there is power
+		s = p.State.Folders[f.Path]
+		s.NoPower = true
+		p.State.Folders[f.Path] = s
+		p.save()
+		return true
+	}
 	s = p.State.Folders[f.Path]
 	s.LastAttempt = p.now()
 	s.Asked = p.again[f.Path] || result.More // after a failure, it is tried again anyway
@@ -609,6 +661,7 @@ func (p *pass) backup(ctx context.Context, f config.Folder) bool {
 		s.Unreadable = len(result.Unreadable)
 		s.NoSnapshot, s.Shadowed = result.NoSnapshot, result.Shadowed
 		s.Failures = state.Failures{}
+		s.ByPerson = s.ByPerson && s.Asked
 		p.succeeded(job)
 		if p.State.PruneWaitFrom.IsZero() && p.State.LastPrune.IsZero() {
 			p.State.PruneWaitFrom = s.LastAttempt // this is the first success
@@ -777,8 +830,8 @@ func (p *pass) maintain(ctx context.Context, m maintenance) bool {
 func (p *pass) perform(ctx context.Context, m maintenance) error {
 	m.State.LastAttempt = p.now()
 	p.save()
-	err := p.wait(ctx, func() error { return m.run(ctx) })
-	if stopped(ctx, err) {
+	err := p.wait(ctx, "", m.run)
+	if stopped(ctx, err) || errors.Is(err, errNoPower) {
 		return err
 	}
 	// The owner of the storage has chosen that nothing is deleted, so this is as it should be.
