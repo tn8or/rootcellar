@@ -83,7 +83,7 @@ func (a launchAgent) app() (string, error) {
 	if err != nil || !bytes.Contains(info, []byte("<string>"+bundleID+"</string>")) {
 		return "", errors.New(`only the Mac app can run in the background, and this program is not in it. Download
 
-  https://github.com/tn8or/rootcellar/releases/download/dev/Rootcellar-mac.zip
+  https://github.com/tn8or/rootcellar/releases/latest/download/Rootcellar-mac.zip
 
 Unpack it, and use the program in it, as in
 
