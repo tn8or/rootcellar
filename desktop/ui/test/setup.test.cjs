@@ -4,7 +4,7 @@
 const assert = require("node:assert/strict");
 const path = require("node:path");
 const { test } = require("node:test");
-const { noneTooWide, open, seen, tooPale } = require("./helper.cjs");
+const { endIsClear, noneTooWide, open, seen, tooPale } = require("./helper.cjs");
 const { about, restore, setup, states } = require("./server.cjs");
 
 const password = "abcd-efgh-2345-6723";
@@ -594,6 +594,7 @@ test("each page can be read and fits, also with large text", async (t) => {
       assert.deepEqual(await tooPale(page), [], `${name}, ${colorScheme}`);
       await page.evaluate(() => document.documentElement.style.setProperty("--size", "26px"));
       await noneTooWide(page);
+      await endIsClear(page);
     }
   }
 });

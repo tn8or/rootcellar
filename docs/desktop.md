@@ -218,7 +218,7 @@ Each way to quit asks `quit.Gate`: the icon, the menu, the Dock, and the system 
 
 ## Deleting old backups
 
-The backups of a folder that is no longer backed up never get too old, so only a person can delete them. `internal/cli/app_delete.go` does the work, and the pages are in `restore.js`, as they look the same. Nothing else deletes backups when a person asks for it.
+The backups that are no longer configured never get too old, so only a person can delete them. `internal/cli/app_delete.go` does the work, and the pages are in `restore.js`, as they look the same. Nothing else deletes backups when a person asks for it.
 
 - **Not by accident:** the way there is under "Advanced" at the end of the page for folders. A folder that is still backed up is shown, but cannot be chosen. All backups of one folder go at once, and no other ones.
 - **The recovery code** is asked for each time. Go opens the repository with it, and looks that it is the key of a recovery code and not the daily one, before anything is deleted. It is not kept.

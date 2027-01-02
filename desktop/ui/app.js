@@ -26,6 +26,13 @@ addEventListener("contextmenu", (event) => {
   if (!field && getSelection().isCollapsed) event.preventDefault();
 });
 
+// What a person opens comes in sight, and not only its first line at the end of the window. The
+// click comes before it opens.
+addEventListener("click", (event) => {
+  const opened = event.target.closest?.("summary")?.parentElement;
+  if (opened && !opened.open) requestAnimationFrame(() => opened.scrollIntoView({ block: "nearest" }));
+});
+
 let system = navigator.userAgent.includes("Macintosh") ? "darwin" : navigator.userAgent.includes("Windows") ? "windows" : "other";
 const own = (choices) => choices[system] ?? choices.other;
 

@@ -4,7 +4,7 @@
 const assert = require("node:assert/strict");
 const path = require("node:path");
 const { test } = require("node:test");
-const { noneTooWide, open, tooPale } = require("./helper.cjs");
+const { endIsClear, noneTooWide, open, tooPale } = require("./helper.cjs");
 const { about, folders, states, within } = require("./server.cjs");
 
 const good = (more = {}) => ({
@@ -414,6 +414,24 @@ const pages = {
   "8-odd": [{ folders: folders.odd }, async (page) => { await openAll(page); }],
 };
 
+test("what is opened at the end comes in sight, above the buttons", async (t) => {
+  for (const key of ["click", "Enter"]) {
+    const { page } = await start(t, {}); // as large as the window of the app
+    const advanced = page.locator("#advanced summary");
+    // Just in sight, as it is when a person has scrolled there.
+    await advanced.evaluate((e) => {
+      const fade = document.querySelector("#edit-foot").getBoundingClientRect().top - 20;
+      document.querySelector("main").scrollTop += e.getBoundingClientRect().bottom - fade;
+    });
+    if (key === "click") await advanced.click();
+    else { await advanced.evaluate((e) => e.focus({ preventScroll: true })); await page.keyboard.press(key); }
+    await page.waitForFunction(() => {
+      const at = document.querySelector("#delete-old").getBoundingClientRect();
+      return at.height > 0 && at.bottom <= document.querySelector("#edit-foot").getBoundingClientRect().top - 15;
+    }, null, { timeout: 3000 });
+  }
+});
+
 test("fits and can be read, with odd names and large text", async (t) => {
   for (const colorScheme of ["light", "dark"]) {
     for (const [name, [answers, go]] of Object.entries(pages)) {
@@ -424,6 +442,7 @@ test("fits and can be read, with odd names and large text", async (t) => {
         await page.setViewportSize({ width, height: 600 });
         await page.evaluate((size) => { document.documentElement.style.fontSize = size; }, size);
         await noneTooWide(page);
+        await endIsClear(page);
       }
       assert.equal(await page.locator("#edit img, #edit b").count(), 0);
     }

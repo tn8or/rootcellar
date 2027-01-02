@@ -235,7 +235,17 @@ main {
 #edit-body,
 #past-body {
   margin-top: 1.5rem;
+  padding-bottom: 1.6rem; /* more than the fade above the buttons, which covers what is there */
   overflow-wrap: anywhere;
+}
+
+/* What is scrolled into sight stops above the buttons and the fade. */
+:is(#setup-body, #edit-body, #past-body) :is(details, summary, button, input, select) {
+  scroll-margin-bottom: 6.2rem;
+}
+
+#advanced > p {
+  margin: 0.4rem 0 0.7rem;
 }
 
 #setup-body > p + p,

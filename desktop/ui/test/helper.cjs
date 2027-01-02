@@ -55,6 +55,21 @@ async function noneTooWide(page) {
   assert.deepEqual(wide, []);
 }
 
+// endIsClear checks that the last of a page can be scrolled out from under the fade above its
+// buttons, which stay at the bottom of the window.
+async function endIsClear(page) {
+  const gap = await page.evaluate(() => {
+    const foot = Array.from(document.querySelectorAll("#setup-foot, #edit-foot, #past-foot")).find((e) => e.getClientRects().length);
+    if (!foot) return null;
+    const main = document.querySelector("main");
+    main.scrollTop = main.scrollHeight;
+    const body = foot.parentElement.querySelector("[id$=-body]");
+    const end = body.getBoundingClientRect().bottom - parseFloat(getComputedStyle(body).paddingBottom);
+    return foot.getBoundingClientRect().top - parseFloat(getComputedStyle(foot, "::before").height) - end;
+  });
+  assert.ok(gap === null || gap >= 0, `the fade covers ${-gap} px of the end`);
+}
+
 // tooPale lists the texts that are hard to read on what is behind them.
 const tooPale = (page) => page.evaluate(() => {
   const canvas = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
@@ -83,4 +98,4 @@ const seen = (page, state) => page.evaluate((state) => {
   document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
 }, state);
 
-module.exports = { noneTooWide, open, seen, tooPale };
+module.exports = { endIsClear, noneTooWide, open, seen, tooPale };

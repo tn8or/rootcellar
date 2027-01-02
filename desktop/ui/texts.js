@@ -293,7 +293,7 @@ export const texts = {
     },
 
     advanced: "Advanced",
-    advancedText: "Backups of a folder that is no longer backed up stay until you delete them. You need the recovery code for that.",
+    advancedText: "Backups that are no longer configured stay until you delete them. You need the recovery code for that.",
     deleteOld: "Delete old backups…",
     saveFirst: "You have changes here that are not saved.",
     saveFirstDo: "Save them or press Cancel first, and open this page again.",
