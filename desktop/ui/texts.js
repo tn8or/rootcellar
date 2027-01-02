@@ -430,7 +430,7 @@ export const texts = {
     cloudText: "If this is off, files that are only in the cloud are not backed up. OneDrive, iCloud and Dropbox can show such files. {on}",
     // The same as cloudWarning in internal/cli/cloud.go.
     cloudOn: {
-      darwin: "If it is on, all of them are fetched to this computer and backed up. That can take long. They stay on the disk, and there must be room for all of them, as Rootcellar does not free the space again yet.",
+      darwin: "If it is on, all of them are fetched and backed up, a portion at a time, and the space is freed again. That can take long. Nothing is fetched that would leave less than 10 GB free on this computer, or what the configuration says as cloud_keep_free.",
       windows: "If it is on, Rootcellar tries to back them up, but it cannot fetch them while it runs in the background, and lists them as files that could not be read. Let OneDrive or Dropbox always keep them on this computer instead.",
     },
 

@@ -244,7 +244,7 @@ jobs:
       - name: Open the window
         working-directory: desktop
         run: ROOTCELLAR_WINDOW=$RUNNER_TEMP/app/Rootcellar.app/Contents/MacOS/rootcellar-app go test -count=1 -v -tags production -run '^TestWindow' .
-      - name: Ask the program for photos about the space, which needs no access
+      - name: Ask the program for photos what needs no access
         run: |
           photos=$RUNNER_TEMP/app/Rootcellar.app/Contents/MacOS/rootcellar-photos
           lipo "$photos" -verify_arch arm64 x86_64
@@ -252,6 +252,15 @@ jobs:
           answer=$(echo '{"id":7,"do":"space","to":"/"}' | { cat; sleep 5; } | "$photos")
           echo "$answer"
           jq -e '.id == 7 and .result.free > 0' <<< "$answer"
+          # No file here is in a cloud. So reading one works, and freeing its space does not.
+          ask() { answer=$(echo "$1" | { cat; sleep 5; } | "$photos"); echo "$answer"; jq -e "$2" <<< "$answer"; }
+          file=$RUNNER_TEMP/a-file
+          echo text > "$file"
+          ask "{\"id\":8,\"do\":\"download\",\"to\":\"$file\",\"size\":5,\"floor\":1}" '.id == 8 and .result == true'
+          ask "{\"id\":9,\"do\":\"download\",\"to\":\"$RUNNER_TEMP\"}" '.id == 9 and .result == true'
+          ask "{\"id\":10,\"do\":\"download\",\"to\":\"$file-none\"}" '.id == 10 and .error != null'
+          ask "{\"id\":11,\"do\":\"evict\",\"to\":\"$file\"}" '.id == 11 and .error != null'
+          [[ $(cat "$file") == text ]]
       - name: Make the zip file
         run: ditto -c -k --keepParent "$RUNNER_TEMP/app/Rootcellar.app" "$RUNNER_TEMP/Rootcellar.app.zip"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

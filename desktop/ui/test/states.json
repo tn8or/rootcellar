@@ -39,7 +39,7 @@
   ],
   "problems": [],
   "leftOut": [
-   "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, turn on \"Back them up too\" on the page \"Backup settings…\". They stay on the disk, and there must be room for all of them, as Rootcellar does not free the space again yet.",
+   "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, turn on \"Back them up too\" on the page \"Backup settings…\". They are fetched in portions, and the space is freed again when they are backed up. Nothing is fetched that would leave less than 10 GB free on this computer.",
    "In all folders, what matches these rules: *.tmp, node_modules, .DS_Store",
    "In /Users/anna, the folder /Users/anna/Library/Application Support/Rootcellar, which holds the keys of Rootcellar."
   ],
@@ -84,7 +84,7 @@
   ],
   "problems": [],
   "leftOut": [
-   "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, turn on \"Back them up too\" on the page \"Backup settings…\". They stay on the disk, and there must be room for all of them, as Rootcellar does not free the space again yet.",
+   "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, turn on \"Back them up too\" on the page \"Backup settings…\". They are fetched in portions, and the space is freed again when they are backed up. Nothing is fetched that would leave less than 10 GB free on this computer.",
    "In all folders, what matches these rules: *.tmp, node_modules, .DS_Store",
    "In /Users/anna, the folder /Users/anna/Library/Application Support/Rootcellar, which holds the keys of Rootcellar."
   ],
@@ -124,7 +124,7 @@
   ],
   "problems": [],
   "leftOut": [
-   "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, turn on \"Back them up too\" on the page \"Backup settings…\". They stay on the disk, and there must be room for all of them, as Rootcellar does not free the space again yet.",
+   "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, turn on \"Back them up too\" on the page \"Backup settings…\". They are fetched in portions, and the space is freed again when they are backed up. Nothing is fetched that would leave less than 10 GB free on this computer.",
    "In all folders, what matches these rules: *.tmp, node_modules, .DS_Store",
    "In /Users/anna, the folder /Users/anna/Library/Application Support/Rootcellar, which holds the keys of Rootcellar."
   ],
@@ -192,7 +192,7 @@
    }
   ],
   "leftOut": [
-   "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, turn on \"Back them up too\" on the page \"Backup settings…\". They stay on the disk, and there must be room for all of them, as Rootcellar does not free the space again yet.",
+   "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, turn on \"Back them up too\" on the page \"Backup settings…\". They are fetched in portions, and the space is freed again when they are backed up. Nothing is fetched that would leave less than 10 GB free on this computer.",
    "In all folders, what matches these rules: *.tmp, node_modules, .DS_Store",
    "In /Users/anna, the folder /Users/anna/Library/Application Support/Rootcellar, which holds the keys of Rootcellar."
   ],
@@ -245,7 +245,7 @@
    }
   ],
   "leftOut": [
-   "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, turn on \"Back them up too\" on the page \"Backup settings…\". They stay on the disk, and there must be room for all of them, as Rootcellar does not free the space again yet.",
+   "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, turn on \"Back them up too\" on the page \"Backup settings…\". They are fetched in portions, and the space is freed again when they are backed up. Nothing is fetched that would leave less than 10 GB free on this computer.",
    "In all folders, what matches these rules: *.tmp, node_modules, .DS_Store",
    "In /Users/anna, the folder /Users/anna/Library/Application Support/Rootcellar, which holds the keys of Rootcellar."
   ],
@@ -298,7 +298,7 @@
    }
   ],
   "leftOut": [
-   "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, turn on \"Back them up too\" on the page \"Backup settings…\". They stay on the disk, and there must be room for all of them, as Rootcellar does not free the space again yet.",
+   "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, turn on \"Back them up too\" on the page \"Backup settings…\". They are fetched in portions, and the space is freed again when they are backed up. Nothing is fetched that would leave less than 10 GB free on this computer.",
    "In all folders, what matches these rules: *.tmp, node_modules, .DS_Store",
    "In /Users/anna, the folder /Users/anna/Library/Application Support/Rootcellar, which holds the keys of Rootcellar."
   ],
@@ -351,7 +351,7 @@
    }
   ],
   "leftOut": [
-   "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, turn on \"Back them up too\" on the page \"Backup settings…\". They stay on the disk, and there must be room for all of them, as Rootcellar does not free the space again yet.",
+   "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, turn on \"Back them up too\" on the page \"Backup settings…\". They are fetched in portions, and the space is freed again when they are backed up. Nothing is fetched that would leave less than 10 GB free on this computer.",
    "In all folders, what matches these rules: *.tmp, node_modules, .DS_Store",
    "In /Users/anna, the folder /Users/anna/Library/Application Support/Rootcellar, which holds the keys of Rootcellar."
   ],
@@ -404,7 +404,7 @@
    }
   ],
   "leftOut": [
-   "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, turn on \"Back them up too\" on the page \"Backup settings…\". They stay on the disk, and there must be room for all of them, as Rootcellar does not free the space again yet.",
+   "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, turn on \"Back them up too\" on the page \"Backup settings…\". They are fetched in portions, and the space is freed again when they are backed up. Nothing is fetched that would leave less than 10 GB free on this computer.",
    "In all folders, what matches these rules: *.tmp, node_modules, .DS_Store",
    "In /Users/anna, the folder /Users/anna/Library/Application Support/Rootcellar, which holds the keys of Rootcellar."
   ],
@@ -457,7 +457,7 @@
    }
   ],
   "leftOut": [
-   "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, turn on \"Back them up too\" on the page \"Backup settings…\". They stay on the disk, and there must be room for all of them, as Rootcellar does not free the space again yet.",
+   "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, turn on \"Back them up too\" on the page \"Backup settings…\". They are fetched in portions, and the space is freed again when they are backed up. Nothing is fetched that would leave less than 10 GB free on this computer.",
    "In all folders, what matches these rules: *.tmp, node_modules, .DS_Store",
    "In /Users/anna, the folder /Users/anna/Library/Application Support/Rootcellar, which holds the keys of Rootcellar."
   ],
@@ -505,7 +505,7 @@
    }
   ],
   "leftOut": [
-   "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, turn on \"Back them up too\" on the page \"Backup settings…\". They stay on the disk, and there must be room for all of them, as Rootcellar does not free the space again yet.",
+   "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, turn on \"Back them up too\" on the page \"Backup settings…\". They are fetched in portions, and the space is freed again when they are backed up. Nothing is fetched that would leave less than 10 GB free on this computer.",
    "In all folders, what matches these rules: *.tmp, node_modules, .DS_Store",
    "In /Users/anna, the folder /Users/anna/Library/Application Support/Rootcellar, which holds the keys of Rootcellar."
   ],
@@ -543,7 +543,7 @@
    }
   ],
   "leftOut": [
-   "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, turn on \"Back them up too\" on the page \"Backup settings…\". They stay on the disk, and there must be room for all of them, as Rootcellar does not free the space again yet.",
+   "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, turn on \"Back them up too\" on the page \"Backup settings…\". They are fetched in portions, and the space is freed again when they are backed up. Nothing is fetched that would leave less than 10 GB free on this computer.",
    "In all folders, what matches these rules: *.tmp, node_modules, .DS_Store",
    "In /Users/anna, the folder /Users/anna/Library/Application Support/Rootcellar, which holds the keys of Rootcellar."
   ],
@@ -581,7 +581,7 @@
    }
   ],
   "leftOut": [
-   "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, turn on \"Back them up too\" on the page \"Backup settings…\". They stay on the disk, and there must be room for all of them, as Rootcellar does not free the space again yet.",
+   "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, turn on \"Back them up too\" on the page \"Backup settings…\". They are fetched in portions, and the space is freed again when they are backed up. Nothing is fetched that would leave less than 10 GB free on this computer.",
    "In all folders, what matches these rules: *.tmp, node_modules, .DS_Store",
    "In /Users/anna, the folder /Users/anna/Library/Application Support/Rootcellar, which holds the keys of Rootcellar."
   ],
@@ -619,7 +619,7 @@
    }
   ],
   "leftOut": [
-   "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, turn on \"Back them up too\" on the page \"Backup settings…\". They stay on the disk, and there must be room for all of them, as Rootcellar does not free the space again yet.",
+   "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, turn on \"Back them up too\" on the page \"Backup settings…\". They are fetched in portions, and the space is freed again when they are backed up. Nothing is fetched that would leave less than 10 GB free on this computer.",
    "In all folders, what matches these rules: *.tmp, node_modules, .DS_Store",
    "In /Users/anna, the folder /Users/anna/Library/Application Support/Rootcellar, which holds the keys of Rootcellar."
   ],
@@ -646,7 +646,7 @@
   ],
   "problems": [],
   "leftOut": [
-   "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, turn on \"Back them up too\" on the page \"Backup settings…\". They stay on the disk, and there must be room for all of them, as Rootcellar does not free the space again yet.",
+   "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, turn on \"Back them up too\" on the page \"Backup settings…\". They are fetched in portions, and the space is freed again when they are backed up. Nothing is fetched that would leave less than 10 GB free on this computer.",
    "In all folders, what matches these rules: *.tmp, node_modules, .DS_Store",
    "In /Users/anna, the folder /Users/anna/Library/Application Support/Rootcellar, which holds the keys of Rootcellar."
   ],
@@ -673,7 +673,7 @@
   ],
   "problems": [],
   "leftOut": [
-   "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, turn on \"Back them up too\" on the page \"Backup settings…\". They stay on the disk, and there must be room for all of them, as Rootcellar does not free the space again yet.",
+   "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, turn on \"Back them up too\" on the page \"Backup settings…\". They are fetched in portions, and the space is freed again when they are backed up. Nothing is fetched that would leave less than 10 GB free on this computer.",
    "In all folders, what matches these rules: *.tmp, node_modules, .DS_Store",
    "In /Users/anna, the folder /Users/anna/Library/Application Support/Rootcellar, which holds the keys of Rootcellar."
   ],
@@ -705,7 +705,7 @@
   ],
   "problems": [],
   "leftOut": [
-   "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, turn on \"Back them up too\" on the page \"Backup settings…\". They stay on the disk, and there must be room for all of them, as Rootcellar does not free the space again yet.",
+   "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, turn on \"Back them up too\" on the page \"Backup settings…\". They are fetched in portions, and the space is freed again when they are backed up. Nothing is fetched that would leave less than 10 GB free on this computer.",
    "In all folders, what matches these rules: *.tmp, node_modules, .DS_Store",
    "In /Users/anna, the folder /Users/anna/Library/Application Support/Rootcellar, which holds the keys of Rootcellar."
   ],
@@ -977,7 +977,7 @@
       }
     ],
     "leftOut": [
-      "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, turn on \"Back them up too\" on the page \"Backup settings…\". They stay on the disk, and there must be room for all of them, as Rootcellar does not free the space again yet.",
+      "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, turn on \"Back them up too\" on the page \"Backup settings…\". They are fetched in portions, and the space is freed again when they are backed up. Nothing is fetched that would leave less than 10 GB free on this computer.",
       "In all folders, what matches these rules: *.tmp, node_modules, .DS_Store",
       "In /Users/anna, the folder /Users/anna/Library/Application Support/Rootcellar, which holds the keys of Rootcellar.",
       "Of the Photos library, 2 that could not be fetched from Photos."
@@ -1017,7 +1017,7 @@
       }
     ],
     "leftOut": [
-      "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, turn on \"Back them up too\" on the page \"Backup settings…\". They stay on the disk, and there must be room for all of them, as Rootcellar does not free the space again yet.",
+      "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, turn on \"Back them up too\" on the page \"Backup settings…\". They are fetched in portions, and the space is freed again when they are backed up. Nothing is fetched that would leave less than 10 GB free on this computer.",
       "In all folders, what matches these rules: *.tmp, node_modules, .DS_Store",
       "In /Users/anna, the folder /Users/anna/Library/Application Support/Rootcellar, which holds the keys of Rootcellar."
     ],
@@ -1087,7 +1087,7 @@
       }
     ],
     "leftOut": [
-      "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, turn on \"Back them up too\" on the page \"Backup settings…\". They stay on the disk, and there must be room for all of them, as Rootcellar does not free the space again yet.",
+      "Files that are only in the cloud, as OneDrive, iCloud and Dropbox can keep them, are not in the backups. To include them all, turn on \"Back them up too\" on the page \"Backup settings…\". They are fetched in portions, and the space is freed again when they are backed up. Nothing is fetched that would leave less than 10 GB free on this computer.",
       "In all folders, what matches these rules: *.tmp, node_modules, .DS_Store",
       "In /Users/anna, the folder /Users/anna/Library/Application Support/Rootcellar, which holds the keys of Rootcellar."
     ],

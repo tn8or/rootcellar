@@ -38,7 +38,10 @@ type Config struct {
 	// CloudFiles is whether files that are only in the cloud are fetched and backed up.
 	// It is left out when false, so that it does not change older fingerprints.
 	CloudFiles bool `json:",omitempty"`
-	Threads    int  `json:",omitempty"` // how much this computer does at a time
+	// CloudKeepFree is how many bytes must stay free on this computer when they are fetched in
+	// portions. It is zero if CloudFiles is not set.
+	CloudKeepFree int64 `json:",omitempty"`
+	Threads       int   `json:",omitempty"` // how much this computer does at a time
 	// Connections is the most connections to a server at a time.
 	Connections int `json:",omitempty"`
 	// KeepAwake is whether the computer is kept from going to sleep by itself while a
@@ -142,6 +145,9 @@ const (
 	leastKeepFree   = 5 * gigabyte  // macOS gets into trouble with less
 )
 
+// DefaultCloudKeepFree is CloudKeepFree unless the configuration says something else.
+const DefaultCloudKeepFree = defaultKeepFree
+
 // PhotosSizes are sizes for the backup of the Photos library, in whole gigabytes.
 type PhotosSizes struct{ Portion, KeepFree, LeastKeepFree int }
 
@@ -170,6 +176,7 @@ type file struct {
 	Target      string   `yaml:"target"`
 	Exclude     []string `yaml:"exclude,omitempty"`
 	CloudFiles  bool     `yaml:"cloud_files,omitempty"`
+	CloudFree   string   `yaml:"cloud_keep_free,omitempty"`
 	Threads     *int     `yaml:"threads,omitempty"`
 	Connections *int     `yaml:"connections,omitempty"`
 	KeepAwake   *bool    `yaml:"keep_awake,omitempty"`
@@ -285,6 +292,15 @@ func Parse(b []byte, home string) (*Config, error) {
 			return nil, errors.New("history: must not be negative")
 		}
 		c.History = *n
+	}
+
+	// Also where it is not used, so that a mistake is found at once.
+	keepFree, err := parseSize(f.CloudFree, defaultKeepFree, leastKeepFree)
+	if err != nil {
+		return nil, fmt.Errorf("cloud_keep_free: %w", err)
+	}
+	if c.CloudFiles {
+		c.CloudKeepFree = keepFree
 	}
 
 	if c.Photos, err = parsePhotos(f.Photos); err != nil {

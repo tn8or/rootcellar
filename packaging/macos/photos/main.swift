@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 
 // rootcellar-photos reads the Photos library for Rootcellar, as only Apple's own languages
-// can. It never changes anything in it.
+// can. It never changes anything in it. For the same reason, it also fetches files that are
+// only in the cloud, and frees their space again.
 //
 // It gets one request in JSON on each line, and answers each with one line, in any order:
 //
@@ -23,6 +24,7 @@ struct Request: Decodable {
   var type: String?
   var name: String?
   var to: String?
+  var size: Int64?
   var floor: Int64?
 }
 
@@ -259,6 +261,105 @@ final class Fetch {
   }
 }
 
+/// SF_DATALESS, which Swift does not have.
+let dataless: UInt32 = 0x4000_0000
+
+func onlyInCloud(_ path: String) throws -> Bool {
+  var s = stat()
+  guard lstat(path, &s) == 0 else { throw explain(posix(errno)) }
+  return s.st_flags & dataless != 0
+}
+
+func posix(_ code: Int32) -> NSError { NSError(domain: NSPOSIXErrorDomain, code: Int(code)) }
+
+/// Has a file, or the list of a folder, fetched from the cloud. Reading it does that, and
+/// cannot be stopped, so it has a thread of its own, which ends with this program.
+final class Download {
+  let request: Request
+  let path: String
+  let queue = DispatchQueue(label: "download")
+  let deadline: Date
+  var timer: DispatchSourceTimer?
+  var done = false
+
+  init(_ r: Request) {
+    request = r
+    path = r.to ?? ""
+    // macOS does not tell how far it is. This is for a line with 200 kB a second.
+    deadline = Date() + 600 + TimeInterval(r.size ?? 0) / 200_000
+  }
+
+  func start() {
+    queue.async { [self] in
+      let timer = DispatchSource.makeTimerSource(queue: queue)
+      timer.schedule(deadline: .now() + 1, repeating: 1)
+      timer.setEventHandler { self.look() }
+      timer.resume()
+      self.timer = timer
+    }
+    Thread.detachNewThread { [self] in
+      let failure = read()
+      queue.async { self.finish(failure) }
+    }
+  }
+
+  func read() -> Failure? {
+    var s = stat()
+    guard lstat(path, &s) == 0 else { return explain(posix(errno)) }
+    if s.st_mode & S_IFMT == S_IFDIR {
+      guard let folder = opendir(path) else { return explain(posix(errno)) }
+      defer { closedir(folder) }
+      errno = 0
+      while readdir(folder) != nil {}
+      return errno == 0 ? nil : explain(posix(errno))
+    }
+    let file = open(path, O_RDONLY | O_NOFOLLOW)
+    guard file >= 0 else { return explain(posix(errno)) }
+    defer { close(file) }
+    var byte: UInt8 = 0
+    guard Darwin.read(file, &byte, 1) >= 0 else { return explain(posix(errno)) }
+    do {
+      if try onlyInCloud(path) {
+        return Failure(kind: "failed", text: "macOS did not fetch it")
+      }
+    } catch {
+      return explain(error)
+    }
+    return nil
+  }
+
+  func look() {
+    if free(path) < request.floor ?? 0 {
+      finish(Failure(kind: "space", text: ""))
+    } else if Date() > deadline {
+      finish(Failure(kind: "failed", text: "it took too long"))
+    }
+  }
+
+  func finish(_ failure: Failure?) {
+    guard !done else { return }
+    done = true
+    timer?.cancel()
+    timer = nil
+    if let failure { fail(request, failure) } else { succeed(request, true) }
+  }
+}
+
+/// Frees the space of a file that is also in the cloud. The service refuses it for a file
+/// that it has not sent there yet.
+func evict(_ path: String) throws {
+  if try onlyInCloud(path) { return }
+  try FileManager.default.evictUbiquitousItem(at: URL(fileURLWithPath: path))
+}
+
+/// Programs that launchd starts, and what they start, may not have files fetched unless they
+/// ask. Only this program does, so nothing else has one fetched by accident.
+func mayFetch() -> Bool {
+  setiopolicy_np(
+    IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_PROCESS,
+    IOPOL_MATERIALIZE_DATALESS_FILES_ON) == 0
+}
+
 func answer(_ r: Request) throws {
   switch r.do {
   case "authorize":
@@ -289,6 +390,12 @@ func answer(_ r: Request) throws {
     let now = free(path)
     guard now >= 0 else { throw explain(NSError(domain: NSPOSIXErrorDomain, code: Int(errno))) }
     succeed(r, ["free": now, "usable": usable(path)])
+  case "download":
+    guard mayFetch() else { throw explain(posix(errno)) }
+    Download(r).start()
+  case "evict":
+    try evict(r.to ?? "")
+    succeed(r, true)
   default: throw Failure(kind: "failed", text: "unknown request \(r.do)")
   }
 }

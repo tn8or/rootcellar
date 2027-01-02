@@ -119,6 +119,12 @@ If you also back up your whole home folder or `~/Pictures`, add `~/Pictures/*.ph
 
 Photos keeps a copy of what is fetched, and macOS removes it only when it finds space short. On the Mac where we tried it, nothing was removed at 20 GB free. With a limit of 10 GB, a library of 341 GB went through a disk with 119 GB free. So expect the disk to fill up to about the limit in `keep_free`. If macOS removes too little, Rootcellar waits for more space and goes on by itself. You can set `keep_free` as low as 5GB, but a higher limit than 10GB may keep it waiting.
 
+#### Files that are only in the cloud
+
+iCloud, OneDrive and Dropbox can show files that are not on your Mac. They are not in the backups, and `status` says so. To back them up too, choose "Back them up too" in the app, under "Backup settings…", or set `cloud_files: true` in the configuration. Rootcellar then fetches a portion at a time, backs it up, and frees the space again. The first time can take long, and other folders are backed up in between. `status` shows how much is missing.
+
+Nothing is fetched that would leave less than 10 GB free. To change that, add `cloud_keep_free: 20GB` to the configuration, with 5GB as the least. The apps of the services must run, as they do the fetching and may refuse to free the space otherwise.
+
 ### Windows
 
 Rootcellar runs as a Windows service, so it makes backups from when the computer starts, also when nobody is logged in, and of files that other programs have open.

@@ -73,7 +73,7 @@ type Folder struct {
 	Progress   *Progress `json:"progress"`   // of the backup that runs, or nil
 	Problem    string    `json:"problem"`    // the title of the first one, or ""
 	Unread     int       `json:"unread"`     // how many files could not be read
-	Photos     []string  `json:"photos"`     // how far the Photos library is, in lines; empty for a folder
+	Photos     []string  `json:"photos"`     // how far the Photos library or what is only in the cloud is, in lines
 }
 
 // Progress is how far a backup is. What is not known is "".
@@ -438,6 +438,9 @@ func (l *look) backups(s *session, setup *loadedSetup, b background) {
 		if l.c.isPhotos(f.Path) {
 			folder.Photos, working = l.c.photosFacts(runs)
 			l.noSpace = !runs && l.c.photosWaitForSpace()
+		}
+		if facts, uploading, ok := s.cloudFacts(f.Path, runs); ok {
+			folder.Photos, working = facts, uploading
 		}
 		if runs {
 			folder.Progress = l.progress(f.Path, st, working)

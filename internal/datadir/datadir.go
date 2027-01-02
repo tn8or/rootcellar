@@ -60,6 +60,7 @@ func (d Dir) Traffic() string { return d.path("traffic.json") }
 
 // Photos is for what is fetched from the Photos library of a Mac.
 func (d Dir) Photos() string  { return d.path("photos") }
+func (d Dir) Cloud() string   { return d.path("cloud") }
 func (d Dir) Secrets() string { return d.path("secrets") }
 func (d Dir) SSH() string     { return d.path("ssh") }
 func (d Dir) Restic() string  { return d.path("restic") }

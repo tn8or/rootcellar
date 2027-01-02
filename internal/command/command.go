@@ -59,6 +59,7 @@ func New() cli.Program {
 		},
 		OnBattery: awake.OnBattery,
 		Photos:    photos.Opener(),
+		Cloud:     photos.CloudOpener(),
 		Service:   service.New(),
 		Hosted:    service.Hosted(),
 		ToolsDir:  service.ToolsDir(),

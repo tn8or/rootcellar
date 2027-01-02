@@ -76,6 +76,7 @@ type request struct {
 	Type  string   `json:"type,omitempty"`
 	Name  string   `json:"name,omitempty"`
 	To    string   `json:"to,omitempty"` // a file, or a folder to tell the space of
+	Size  int64    `json:"size,omitempty"`
 	Floor int64    `json:"floor,omitempty"`
 }
 

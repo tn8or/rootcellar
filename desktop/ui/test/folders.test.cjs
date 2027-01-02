@@ -139,7 +139,7 @@ test("saves only what was changed", async (t) => {
 });
 
 test("the switch for files in the cloud says what it would surprise a person with", async (t) => {
-  for (const [settings, part] of [[{}, "must be room for all of them, as Rootcellar does not free the space again yet"], [windows, "cannot fetch them while it runs in the background"]]) {
+  for (const [settings, part] of [[{}, "a portion at a time, and the space is freed again"], [windows, "cannot fetch them while it runs in the background"]]) {
     const { page } = await start(t, { ...settings, folders: { ...folders.settings, cloud: "on" } });
     const text = await page.textContent("#cloud-text");
     assert.ok(text.includes(part) && !text.includes("{"), text);

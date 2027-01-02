@@ -1592,3 +1592,15 @@ func TestFileThatWasNotFetched(t *testing.T) {
 		t.Errorf("%+v, %v", res, err)
 	}
 }
+
+// What is fetched in portions is not to be fetched by restic, nor left out.
+func TestInPortions(t *testing.T) {
+	log := filepath.Join(t.TempDir(), "log")
+	t.Setenv("ROOTCELLAR_FAKE_LOG", log)
+	r := &Repo{R: fakeRunner(t, "log-args"), Machine: "m", CloudFiles: true, InPortions: true}
+	r.Backup(t.Context(), t.TempDir(), nil)
+	args, err := os.ReadFile(log)
+	if err != nil || !strings.Contains(string(args), " --ignore-ctime ") || strings.Contains(string(args), "cloud") {
+		t.Errorf("%s, %v", args, err)
+	}
+}
