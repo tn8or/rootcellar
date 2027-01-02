@@ -83,16 +83,21 @@ func messageBox(title, text string, kind uint32) (pressed int32) {
 }
 
 // openFolder shows a folder in the Explorer. The verb opens nothing but folders.
-func openFolder(path string) error {
-	verb, err := windows.UTF16PtrFromString("explore")
+func openFolder(path string) error { return shellExecute("explore", path) }
+
+// openWebsite shows the website in the browser of the person.
+func openWebsite() error { return shellExecute("open", website) }
+
+func shellExecute(verb, what string) error {
+	v, err := windows.UTF16PtrFromString(verb)
 	if err != nil {
 		return err
 	}
-	name, err := windows.UTF16PtrFromString(path)
+	w, err := windows.UTF16PtrFromString(what)
 	if err != nil {
 		return err
 	}
-	return windows.ShellExecute(0, verb, name, nil, nil, windows.SW_SHOWNORMAL)
+	return windows.ShellExecute(0, v, w, nil, nil, windows.SW_SHOWNORMAL)
 }
 
 // letOtherInstanceComeForward is for when one runs already: Windows lets only the program

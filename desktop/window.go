@@ -71,6 +71,9 @@ type shell struct {
 	getback    getback.Pages
 }
 
+// website is what the link at the bottom opens. The page cannot name another address.
+const website = "https://rootcellar.dk"
+
 // newShell makes the app. With hidden, the window is not shown before the person asks for it.
 func newShell(test *selfTest, hidden bool) *shell {
 	s := &shell{test: test, hidden: hidden, started: make(chan struct{}), dock: dock.New(), notes: newNotifier(), engine: newEngine()}
@@ -78,6 +81,7 @@ func newShell(test *selfTest, hidden bool) *shell {
 	funcs := map[string]bridge.Func{
 		"about":     bridge.Call(s.about),
 		"licences":  bridge.Call(func(context.Context, struct{}) (string, error) { return notices.Text, nil }),
+		"website":   bridge.Call(func(context.Context, struct{}) (any, error) { return nil, openWebsite() }),
 		"ready":     bridge.Call(s.ready),
 		"overview":  bridge.Call(s.overview),
 		"history":   bridge.Call(s.history),

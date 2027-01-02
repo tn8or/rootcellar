@@ -130,6 +130,16 @@ test("the licences of what others made can be read", async (t) => {
   assert.equal(await page.evaluate(() => document.activeElement.id), "licences-open");
 });
 
+test("the link to the website is opened by Go, and the window stays where it is", async (t) => {
+  const { page, count } = await open(t, { overview: states.ok, website: null });
+  const own = page.url();
+  await page.getByRole("link", { name: "rootcellar.dk" }).click();
+  await page.waitForTimeout(100);
+  assert.equal(count("website"), 1);
+  assert.equal(page.url(), own);
+  await noneTooWide(page);
+});
+
 test("a backup that still counts has no percent", async (t) => {
   const { page } = await open(t, { overview: states.counting });
   assert.equal(await page.getByRole("progressbar").getAttribute("value"), null);
@@ -207,7 +217,7 @@ test("with the keyboard only", async (t) => {
     reached.push(at);
   }
   // Chromium stops at a list that scrolls too, which these do not.
-  assert.deepEqual(reached, ["Status", "Details", "Back up all now", "Restore files…", "Backup settings…", "Back up Documents now", "Back up Pictures now", "Show the files", "Excluded from backup", "Licences"]);
+  assert.deepEqual(reached, ["Status", "Details", "Back up all now", "Restore files…", "Backup settings…", "Back up Documents now", "Back up Pictures now", "Show the files", "Excluded from backup", "Licences", "rootcellar.dk"]);
   await page.locator("#lead summary").focus();
   await page.keyboard.press("Enter");
   assert.ok(await page.locator("#lead pre").isVisible());

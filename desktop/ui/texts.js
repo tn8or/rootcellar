@@ -8,6 +8,7 @@ export const texts = {
   version: "Version {version}",
   versionUnknown: "Version unknown",
   licences: "Licences",
+  website: "rootcellar.dk",
   close: "Close",
   main: "How your backups are",
 
