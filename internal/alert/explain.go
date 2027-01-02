@@ -101,7 +101,7 @@ var explanations = map[restic.Kind]explanation{
 		after:    settleFor,
 		title:    "macOS does not let Rootcellar read all files",
 		happened: `Rootcellar does not have Full Disk Access. Without it, macOS keeps some files from Rootcellar, such as those of Mail, Messages and Safari, so they are not backed up. Other folders, such as Documents and Desktop, may be kept from it too. Everything that Rootcellar can read is still backed up. "rootcellar status --files" lists what could not be read.`,
-		todo:     "Open System Settings, Privacy & Security, Full Disk Access, and turn on Rootcellar." + StartAgain + " If you can do without the files of Mail, Messages and Safari, you can instead add ~/Library/Mail, ~/Library/Messages and ~/Library/Safari to exclude in the configuration, and restart in the same way. That also ends this message.",
+		todo:     "Open System Settings, Privacy & Security, Full Disk Access, and turn on Rootcellar. If it is not in the list, click + and choose it. If macOS offers to give access to some folders only, choose full access." + StartAgain + " If you can do without the files of Mail, Messages and Safari, you can instead add ~/Library/Mail, ~/Library/Messages and ~/Library/Safari to exclude in the configuration, and restart in the same way. That also ends this message.",
 	},
 	restic.CannotStart: {
 		atOnce:   true,

@@ -114,7 +114,7 @@ func TestIssueAboutAccess(t *testing.T) {
 	b.fail(engine.AccessProblem, restic.NoFullAccess)
 	issues := b.wantIssues("|macOS does not let Rootcellar read all files")
 	for _, text := range []string{
-		`Open System Settings, Privacy & Security, Full Disk Access, and turn on Rootcellar. Then run "rootcellar restart".`,
+		`Open System Settings, Privacy & Security, Full Disk Access, and turn on Rootcellar. If it is not in the list, click + and choose it. If macOS offers to give access to some folders only, choose full access. Then run "rootcellar restart".`,
 		"~/Library/Mail, ~/Library/Messages and ~/Library/Safari to exclude in the configuration", "also ends this message",
 	} {
 		if !strings.Contains(issues[0].Todo, text) {

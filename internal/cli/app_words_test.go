@@ -326,6 +326,7 @@ func TestTodoInTheWindow(t *testing.T) {
 
 // The window has a switch for the files in the cloud, and says what status does about them.
 func TestCloudFilesInTheWindow(t *testing.T) {
+	setOnMac(t, false) // the advice is about the service on Windows
 	m := newMachine(t)
 	m.job.status = service.Status{Installed: true, Running: true}
 	m.setFolder(state.FolderState{FailingFiles: map[string]time.Time{filepath.Join(m.folder, "online"): time.Now()}, Unreadable: 1500})
