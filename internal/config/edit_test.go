@@ -172,6 +172,39 @@ func TestEdit(t *testing.T) {
 	}
 }
 
+// The target may be written in any way too, or not at all.
+func TestEditTarget(t *testing.T) {
+	const to = "sftp://me@example.com/it's #1"
+	for name, tc := range map[string]struct{ before, target, after string }{
+		"in one line":         {"{target: /x, folders: [{path: /a}]}\n", to, "{target: 'sftp://me@example.com/it''s #1', folders: [{path: /a}]}\n"},
+		"not there":           {"folders: [{path: /a}]\n", to, "folders: [{path: /a}]\n\ntarget: 'sftp://me@example.com/it''s #1'\n"},
+		"not there, one line": {"{folders: [{path: /a}]}", "/y", "{folders: [{path: /a}], target: /y}"},
+		"empty":               {"target: # where\nfolders: [{path: /a}]\n", "/y", "target: /y # where\nfolders: [{path: /a}]\n"},
+		"single quotes":       {"target: 'it''s' # where\nfolders: [{path: /a}]\n", to, "target: 'sftp://me@example.com/it''s #1' # where\nfolders: [{path: /a}]\n"},
+		"double quotes":       {"target: \"/x\"\nfolders: [{path: /a}]\n", `C:\b "c"`, "target: \"C:\\\\b \\\"c\\\"\"\nfolders: [{path: /a}]\n"},
+		"Windows line ends":   {"folders: [{path: /a}]\r\ntarget: /x\r\n", "/y", "folders: [{path: /a}]\r\ntarget: /y\r\n"},
+		"the same":            {"target:   \"/x\"\nfolders: [{path: /a}]\n", "/x", "target:   \"/x\"\nfolders: [{path: /a}]\n"},
+		"with an anchor":      {"target: &x /x\nfolders: [{path: *x}]\n", "/y", ""},
+		"lines of its own":    {"target: |-\n  /x\nfolders: [{path: /a}]\n", "/y", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, err := Edit([]byte(tc.before), Change{Target: &tc.target})
+			if byHand := (*ByHandError)(nil); tc.after == "" {
+				if got != nil || !errors.As(err, &byHand) {
+					t.Fatalf("not refused: %v\n%s", err, got)
+				}
+				return
+			}
+			if err != nil || string(got) != tc.after {
+				t.Fatalf("%v, got\n%s\nwant\n%s", err, got, tc.after)
+			}
+			if f, err := decode(got); err != nil || f.Target != tc.target {
+				t.Errorf("%v, the target is %q", err, f.Target)
+			}
+		})
+	}
+}
+
 func TestEditTellsWhere(t *testing.T) {
 	text := target + "exclude: [a]\nfolders:\n  - path: &p /a\n    exclude: &x [b]\n  - path: /b\n    exclude: *x\n"
 	_, err := Edit([]byte(text), Change{ExcludeIn: map[string]Rules{"/b": {Add: []string{"c"}}}})
