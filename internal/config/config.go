@@ -417,6 +417,9 @@ func (c *Config) Fingerprint() string {
 	if same.Connections == defaultConnections {
 		same.Connections = 0
 	}
+	if same.CloudKeepFree == DefaultCloudKeepFree {
+		same.CloudKeepFree = 0
+	}
 	switch same.History {
 	case defaultHistory:
 		same.History = 0
