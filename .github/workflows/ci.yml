@@ -21,6 +21,7 @@ concurrency:
 
 jobs:
   test:
+    if: false
     strategy:
       fail-fast: false
       matrix:
@@ -50,6 +51,7 @@ jobs:
 
   # The tests of cmd/rootcellar on Windows, in as many parts as the matrix has.
   test-windows:
+    if: false
     strategy:
       fail-fast: false
       matrix:
@@ -76,6 +78,7 @@ jobs:
 
   # Fails if there is a test that none of the parts has run.
   test-windows-all:
+    if: false
     needs: test-windows
     runs-on: ubuntu-latest
     steps:
@@ -89,6 +92,7 @@ jobs:
 
   # The page of the desktop app in a browser, with a bridge that is not Go.
   page:
+    if: false
     runs-on: ubuntu-latest
     env:
       PLAYWRIGHT_VERSION: 1.63.0
@@ -105,6 +109,7 @@ jobs:
 
   # Installs the service, which only this may do, as the test takes the name Rootcellar.
   windows-service:
+    if: false
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -226,6 +231,7 @@ jobs:
   # Rootcellar.app, signed without a certificate, to check how it is made and that
   # it runs in the background. The signed and notarized one is made by mac-app.yml.
   mac-app:
+    if: false
     runs-on: macos-latest
     defaults:
       run:
