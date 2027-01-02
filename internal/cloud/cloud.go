@@ -62,8 +62,9 @@ type Fetcher struct {
 	Now  func() time.Time
 }
 
+var portion int64 = 10e9 // bytes to fetch between two backups; less in tests
+
 const (
-	portion      = 10e9 // bytes to fetch between two backups
 	portionFiles = 5000
 	fetchers     = 4 // files that are fetched at the same time
 	mostFails    = 8 // in a row, before it counts as having no connection

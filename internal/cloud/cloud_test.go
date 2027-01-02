@@ -18,10 +18,13 @@ import (
 	"github.com/tn8or/rootcellar/internal/restic"
 )
 
-const gb = 1_000_000_000
+// The files of the tests are real, and not sparse on Windows, so a gigabyte is small here.
+const gb = 1000
 
-// world is a disk with a folder that a cloud service keeps in step, and a repository. The
-// files are real, but sparse, and only the test knows which of them are in the cloud.
+func init() { portion = 10 * gb }
+
+// world is a disk with a folder that a cloud service keeps in step, and a repository. Only
+// the test knows which of the files are in the cloud.
 type world struct {
 	t      *testing.T
 	folder string
