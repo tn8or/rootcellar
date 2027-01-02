@@ -109,7 +109,7 @@ func refusedPages() int { return 0 }
 // renew has nothing to do here: Windows does not let a program be replaced while it runs.
 func (s *shell) renew() {}
 
-// restartInto has nothing to do here: "rootcellar install" does not copy the app.
+// restartInto has nothing to do here: the person goes on in the one that is open.
 func (s *shell) restartInto(string) bool { return false }
 
 // notChosen tells if that is why the dialog gave no file. Wails does not show its error for

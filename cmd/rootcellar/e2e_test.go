@@ -26,6 +26,7 @@ import (
 
 	"github.com/tn8or/rootcellar/internal/alert"
 	"github.com/tn8or/rootcellar/internal/cli"
+	"github.com/tn8or/rootcellar/internal/command"
 	"github.com/tn8or/rootcellar/internal/config"
 	"github.com/tn8or/rootcellar/internal/datadir"
 	"github.com/tn8or/rootcellar/internal/photos"
@@ -92,7 +93,7 @@ func TestMain(m *testing.M) {
 	os.Setenv(realEnv, os.Getenv("RESTIC_BIN"))
 	restic.CanSnapshot = func() bool { return false }
 	if len(os.Args) > 1 && os.Args[1] == sshconf.LinkCommand {
-		os.Exit(start(newProgram(), os.Args[1:]))
+		os.Exit(command.Start(command.New(), os.Args[1:]))
 	}
 	if len(os.Args) > 1 && acts[os.Args[1]] != nil {
 		os.Exit(acts[os.Args[1]](os.Args[2:]))
@@ -107,10 +108,10 @@ func TestMain(m *testing.M) {
 		os.Exit(cmd.ProcessState.ExitCode())
 	}
 	if dir := os.Getenv(programEnv); dir != "" {
-		p := newProgram()
+		p := command.New()
 		p.Secrets = func(string, bool) secrets.Store { return files(dir) }
 		p.Restic = testRestic
-		os.Exit(start(p, os.Args[1:]))
+		os.Exit(command.Start(p, os.Args[1:]))
 	}
 	os.Exit(m.Run())
 }

@@ -41,8 +41,9 @@ func newEngine() *cli.App {
 			return k.Set
 		},
 		// It opens no library here, but a setup that has one is refused without this.
-		Photos:  photos.Opener(),
-		Service: service.New(),
+		Photos:     photos.Opener(),
+		Service:    service.New(),
+		WithWindow: withCommand,
 	}, "")
 }
 

@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -59,6 +60,9 @@ type Program struct {
 	// Approved returns the only data folder that the background job may use, and is nil if
 	// it may use any. It is set together with ToolsDir.
 	Approved func() (datadir.Approval, error)
+
+	// WithWindow is set if this program is both the command and the window, as on Windows.
+	WithWindow bool
 
 	tool  string                               // the program rootcellar, if this is not it
 	after func(time.Duration) <-chan time.Time // time.After if nil; tests do not wait
@@ -232,6 +236,15 @@ func (p Program) main(ctx context.Context, args []string) error {
 		}
 	}
 	return usageError(fmt.Sprintf("%q is not a command", name))
+}
+
+// Asked tells whether args ask for a command that exists, or for help.
+func Asked(args []string) bool {
+	flags := new(call).flagSet()
+	if err := parse(flags, args); err != nil {
+		return errors.Is(err, flag.ErrHelp)
+	}
+	return slices.ContainsFunc(commands, func(c command) bool { return c.name == flags.Arg(0) })
 }
 
 func (c *call) start(cmd command, args []string) error {

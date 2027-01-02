@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -27,7 +26,7 @@ import (
 type App struct {
 	program Program
 	dataDir string
-	tool    string // the program rootcellar beside this one, or ""
+	tool    string // the program rootcellar: beside this one, or this one. Or ""
 	now     func() time.Time
 	opened  *transfer.Bundle // from OpenSetup, until UseSetup has put it in place
 
@@ -75,15 +74,17 @@ func Explain(err error) *AppError {
 func NewApp(p Program, dataDir string) *App {
 	a := &App{program: p, dataDir: dataDir, now: time.Now, hasAccess: readsAll, versionOf: service.BuildVersion}
 	if own, err := os.Executable(); err == nil {
-		a.tool = toolBeside(own)
+		a.tool = own
+		if !p.WithWindow {
+			a.tool = toolBeside(own)
+		}
 		a.program.tool = a.tool
 	}
 	return a
 }
 
-// toolBeside returns the program rootcellar that belongs to the app own, or "". On the page with
-// the downloads, each has its system in its name. The one that is named like the app is first, as
-// one from before may be there too.
+// toolBeside returns the program rootcellar that belongs to the app own, or "". The one that is
+// named like the app is first.
 func toolBeside(own string) string {
 	dir, name := filepath.Split(own)
 	exe := ""
@@ -93,7 +94,6 @@ func toolBeside(own string) string {
 	for _, name := range []string{
 		strings.Replace(name, "rootcellar-app", "rootcellar", 1),
 		"rootcellar" + exe,
-		"rootcellar-" + runtime.GOOS + "-" + runtime.GOARCH + exe,
 	} {
 		tool := filepath.Join(dir, name)
 		if info, err := os.Stat(tool); err == nil && info.Mode().IsRegular() && tool != filepath.Clean(own) {

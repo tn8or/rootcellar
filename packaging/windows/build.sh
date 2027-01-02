@@ -1,5 +1,6 @@
 #!/bin/bash
-# Makes rootcellar-app-windows-amd64.exe, with its icon and version, and puts the licences beside it, from the source in this repository.
+# Makes rootcellar-windows-amd64.exe, which is both the window and the command, with its icon and
+# version, and puts the licences beside it, from the source in this repository.
 # Runs on any system with Go.
 #
 #   packaging/windows/build.sh <version> <output folder>
@@ -19,7 +20,8 @@ cd "$(dirname "$0")/../../desktop"
 resources=rsrc_windows_amd64.syso
 trap 'rm -f "$resources"' EXIT
 GOOS='' GOARCH='' go run ./internal/syso "$version" ../assets/icon/rootcellar.ico "$resources"
-# windowsgui: no console window. production: no developer tools, and no server for them.
+# production: no developer tools, and no server for them. It is a program for the console, as shells
+# only wait for those, and its manifest says that it needs none.
 GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -tags production \
-  -ldflags "-H windowsgui -s -w -X main.number=$version" -o "$out/rootcellar-app-windows-amd64.exe" .
+  -ldflags "-s -w -X main.number=$version" -o "$out/rootcellar-windows-amd64.exe" .
 cp internal/notices/THIRD-PARTY-NOTICES.txt "$out/"

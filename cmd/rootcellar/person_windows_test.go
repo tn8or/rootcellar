@@ -17,6 +17,7 @@ import (
 
 	"golang.org/x/sys/windows"
 
+	"github.com/tn8or/rootcellar/internal/command"
 	"github.com/tn8or/rootcellar/internal/datadir"
 )
 
@@ -254,7 +255,7 @@ var personActs = map[string]func(args []string) error{
 			return err
 		}
 		screen := &terminal{w: &world{}}
-		p := newProgram()
+		p := command.New()
 		p.In, p.Out, p.Err = screen, screen, screen
 		code := p.Main(context.Background(), []string{"setup"})
 		fmt.Println(recoveryCode.ReplaceAllString(screen.String(), "***"))

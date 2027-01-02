@@ -23,11 +23,10 @@ func TestToolBeside(t *testing.T) {
 	}{
 		{"rootcellar-app" + exe, []string{short}, short},
 		{"rootcellar-app" + exe, []string{short, downloaded}, short},
-		{"rootcellar-app" + exe, []string{downloaded}, downloaded},
 		{"rootcellar-app" + system + exe, []string{downloaded}, downloaded},
 		{"rootcellar-app" + system + exe, []string{short}, short},
-		{"rootcellar-app" + system + exe, []string{short, downloaded}, downloaded}, // short may be an old one
-		{"Backups" + exe, []string{downloaded}, downloaded},
+		{"rootcellar-app" + system + exe, []string{short, downloaded}, downloaded}, // short may be another one
+		{"Backups" + exe, []string{short}, short},
 		{"rootcellar" + exe, nil, ""}, // never the app itself
 		{"rootcellar-app" + exe, []string{"rootcellar-other" + exe}, ""},
 	} {
@@ -51,5 +50,18 @@ func TestToolBeside(t *testing.T) {
 	}
 	if got := toolBeside(filepath.Join(dir, "rootcellar-app"+exe)); got != "" {
 		t.Errorf("a folder is taken for the program: %q", got)
+	}
+}
+
+func TestToolIsTheProgramWithTheWindow(t *testing.T) {
+	own, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := NewApp(Program{WithWindow: true}, "").tool; got != own {
+		t.Errorf("%q, want %q", got, own)
+	}
+	if got := NewApp(Program{}, "").tool; got == own {
+		t.Error("the window alone is taken for the command")
 	}
 }

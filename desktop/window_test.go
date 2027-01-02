@@ -85,7 +85,7 @@ func TestWindowSelfTestKeepsFiles(t *testing.T) {
 // The second one shows the window of the first, and ends.
 func TestWindowOnlyOne(t *testing.T) {
 	app := program(t)
-	first := exec.Command(app)
+	first := fromDesktop(exec.Command(app))
 	if err := first.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -103,26 +103,32 @@ func TestWindowOnlyOne(t *testing.T) {
 	stillOpen()
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
-	if out, err := exec.CommandContext(ctx, app).CombinedOutput(); err != nil {
+	if out, err := fromDesktop(exec.CommandContext(ctx, app)).CombinedOutput(); err != nil {
 		t.Errorf("the second one: %v\n%s", err, out)
 	}
 	stillOpen()
 }
 
-func TestWindowHasNoConsole(t *testing.T) {
+// A program for the console is one that shells wait for. The manifest says that Windows opens no
+// console for it.
+func TestWindowIsForTheConsoleToo(t *testing.T) {
 	app := program(t)
 	if runtime.GOOS != "windows" {
-		t.Skip("only Windows opens one")
+		t.Skip("only on Windows are both one program")
 	}
 	f, err := pe.Open(app)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer f.Close()
-	if h := f.OptionalHeader.(*pe.OptionalHeader64); h.Subsystem != pe.IMAGE_SUBSYSTEM_WINDOWS_GUI {
+	if h := f.OptionalHeader.(*pe.OptionalHeader64); h.Subsystem != pe.IMAGE_SUBSYSTEM_WINDOWS_CUI {
 		t.Errorf("the subsystem is %d", h.Subsystem)
 	}
-	if f.Section(".rsrc") == nil {
-		t.Error("it has no icon and version")
+	resources := f.Section(".rsrc")
+	if resources == nil {
+		t.Fatal("it has no icon and version")
+	}
+	if b, err := resources.Data(); err != nil || !strings.Contains(string(b), ">detached</consoleAllocationPolicy>") {
+		t.Errorf("the manifest does not say that it needs no console: %v", err)
 	}
 }

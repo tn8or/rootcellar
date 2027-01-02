@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/tn8or/rootcellar/internal/cli"
+	"github.com/tn8or/rootcellar/internal/command"
 	"github.com/tn8or/rootcellar/internal/datadir"
 	"github.com/tn8or/rootcellar/internal/service"
 )
@@ -59,7 +60,7 @@ func useFile(dataDir, file, back, password string) (run appRun) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	run.Program, _ = os.Executable()
-	a := cli.NewApp(newProgram(), dataDir)
+	a := cli.NewApp(command.New(), dataDir)
 	var err error
 	for _, step := range []struct {
 		name string
