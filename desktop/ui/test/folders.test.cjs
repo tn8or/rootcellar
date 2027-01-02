@@ -18,7 +18,7 @@ const has = async (page, text) => page.getByText(text).first().waitFor();
 const focused = (page) => page.evaluate(() => document.activeElement.ariaLabel || document.activeElement.textContent);
 const heard = (page) => page.evaluate(() => document.querySelector("#announce").textContent);
 const row = (page, n) => page.locator("#edit-folders > li").nth(n);
-const nothing = { add: [], remove: [], every: {}, exclude: { add: [], remove: [] }, excludeIn: {}, cloudFiles: null, onBattery: null, photos: null, mail: null };
+const nothing = { add: [], remove: [], every: {}, exclude: { add: [], remove: [] }, excludeIn: {}, cloudFiles: null, onBattery: null, photos: null, retention: null, mail: null };
 
 async function start(t, answers, options) {
   const opened = await open(t, good(answers), options);
@@ -155,6 +155,72 @@ test("backups on battery can be turned off", async (t) => {
   await button(page, "Save").click();
   await has(page, "Your changes are saved");
   assert.deepEqual(saved().change, { ...nothing, onBattery: false });
+});
+
+const keep = (page, name) => page.getByLabel({ days: "Keep every backup for", months: "After that, keep one a month for" }[name]);
+const openAdvanced = (page) => page.locator("#advanced summary").click();
+
+test("backups can be kept longer", async (t) => {
+  const { page, saved } = await start(t);
+  await openAdvanced(page);
+  assert.equal(await keep(page, "days").inputValue(), "30");
+  assert.equal(await keep(page, "months").inputValue(), "12");
+  await keep(page, "days").fill("60");
+  assert.ok(await page.locator("#keep-less").isHidden());
+  await button(page, "Save").click();
+  await has(page, "Your changes are saved");
+  assert.deepEqual(saved().change, { ...nothing, retention: { keepAllDays: 60, keepMonthly: 12 } });
+});
+
+test("keeping backups for a shorter time warns, and asks before it is saved", async (t) => {
+  for (const [name, value, want, text] of [
+    ["days", "7", { keepAllDays: 7, keepMonthly: 12 }, /All from the 7 days .* at least 12 months\./],
+    ["months", "0", { keepAllDays: 30, keepMonthly: 0 }, /All from the 30 days before the newest one are kept\. /],
+  ]) {
+    const { page, saved } = await start(t);
+    await openAdvanced(page);
+    await keep(page, name).fill("");
+    assert.ok(await page.locator("#keep-less").isHidden(), "an empty field is no choice");
+    await keep(page, name).fill(value);
+    assert.match(await page.locator("#keep-less").innerText(), /cannot be undone/);
+    assert.match(await heard(page), /cannot be undone/);
+    await button(page, "Save").click();
+    const dialog = page.getByRole("dialog");
+    await dialog.waitFor();
+    assert.match(await page.textContent("#ask-text"), text);
+    assert.equal(await focused(page), "Cancel");
+    await page.keyboard.press("Enter");
+    await dialog.waitFor({ state: "hidden" });
+    assert.equal(saved(), undefined);
+    assert.equal(await keep(page, name).inputValue(), value);
+    await button(page, "Save").click();
+    await button(page, "Save and delete older backups").click();
+    await has(page, "Your changes are saved");
+    assert.deepEqual(saved().change, { ...nothing, retention: want });
+  }
+});
+
+test("how long backups are kept must be a number", async (t) => {
+  const { page, saved } = await start(t);
+  await openAdvanced(page);
+  for (const [name, value] of [["days", "0"], ["days", ""], ["days", "1.5"], ["months", "-1"]]) {
+    const was = await keep(page, name).inputValue();
+    await keep(page, name).fill(value);
+    await page.locator("#advanced summary").click(); // closed, so that it must be opened to see the field
+    await button(page, "Save").click();
+    await has(page, "in whole numbers");
+    assert.equal(await page.evaluate(() => document.activeElement.id), `keep-${name}`);
+    await keep(page, name).fill(was);
+  }
+  assert.equal(saved(), undefined);
+});
+
+test("a folder that is removed tells how long its backups are kept, as it is on the page", async (t) => {
+  const { page } = await start(t);
+  await button(page, "Remove Pictures").click();
+  await openAdvanced(page);
+  await keep(page, "days").fill("45");
+  assert.match(await row(page, 1).locator(".kept-for").textContent(), /the 45 days .* 12 months/);
 });
 
 test("a change that is taken back is none", async (t) => {
@@ -473,6 +539,8 @@ const pages = {
   "3-rules": [{}, async (page) => { await openAll(page); await page.getByRole("heading", { name: "Excluded everywhere" }).evaluate((e) => e.scrollIntoView()); }],
   "4-end": [windows, async (page) => { await page.locator("#cloud").scrollIntoViewIfNeeded(); }],
   "11-battery": [{}, async (page) => { await page.getByRole("switch", { name: "Back up on battery" }).uncheck(); await page.locator("#battery-text").scrollIntoViewIfNeeded(); }],
+  "12-keep": [{}, async (page) => { await openAdvanced(page); await keep(page, "days").fill("14"); await page.locator("#delete-old").scrollIntoViewIfNeeded(); }],
+  "13-keep-ask": [{}, async (page) => { await openAdvanced(page); await keep(page, "days").fill("14"); await button(page, "Save").click(); await page.getByRole("dialog").waitFor(); }],
   "5-busy": [{ overview: states.working }, async (page) => { await button(page, "Remove *.tmp").click(); await button(page, "Save").click(); await page.getByRole("dialog").waitFor(); }],
   "6-refused": [{ saveFolders: fail("changed", "The settings were changed somewhere else after this page was opened. Nothing was saved.", "Open the page again to see them as they are now, and make your change once more.") },
     async (page) => { await button(page, "Remove *.tmp").click(); await button(page, "Save").click(); await page.locator("#edit-answer").waitFor(); }],

@@ -59,6 +59,7 @@ export class FoldersPage {
   #cloud = "";
   #battery = true;
   #photos = null; // on, portion and keepFree, the last two as in their fields
+  #keep = null; // days and months, as in their fields
   #mail = null; // the MailPart on the page
   #editors = new Set(); // of the rules on the page
   #told = false; // what Go knows of changes that are not saved
@@ -113,6 +114,7 @@ export class FoldersPage {
     this.#cloud = settings.cloud;
     this.#battery = settings.onBattery;
     this.#photos = { on: settings.photos === "on", portion: String(settings.photosPortion), keepFree: String(settings.photosKeepFree) };
+    this.#keep = { days: String(settings.keepAllDays), months: String(settings.keepMonthly) };
     element("edit-text").textContent = words.text;
     element("edit-save").hidden = false;
     element("edit-back").textContent = words.cancel;
@@ -144,7 +146,8 @@ export class FoldersPage {
     body.push(make("section", "", make("h2", "", texts.mail.title), make("p", "quiet", texts.mail.text), ...this.#mail.body));
     const old = button(words.deleteOld, words.deleteOld, () => this.#goDelete());
     old.id = "delete-old";
-    const advanced = make("details", "", make("summary", "", words.advanced), make("p", "quiet", words.advancedText), old);
+    const advanced = make("details", "", make("summary", "", words.advanced), ...this.#keepPart(),
+      make("h3", "", words.oldTitle), make("p", "quiet", words.advancedText), old);
     advanced.id = "advanced";
     body.push(make("section", "", advanced));
     element("edit-body").replaceChildren(...body);
@@ -223,8 +226,7 @@ export class FoldersPage {
         row.querySelector(".remove").focus();
         this.#changed();
       }, "keep");
-      const { keepAllDays: days, keepMonthly: months } = this.#was;
-      const details = make("details", "", make("summary", "", texts.details), make("p", "", fill(months > 0 ? words.removedDetails : words.removedDetailsDays, { days, months })));
+      const details = make("details", "", make("summary", "", texts.details), make("p", "kept-for", this.#keptFor()));
       details.firstChild.ariaLabel = `${texts.details}. ${name}`;
       row.replaceChildren(head, keep, make("div", "note", make("p", "", make("span", "within", this.#stillIn(folder)), words.removedKept), details));
       return;
@@ -388,6 +390,60 @@ export class FoldersPage {
     return ["portion", "keepFree"].map((name) => element(`photos-${name}`)).find((field) => field.value === "" || !field.checkValidity()) ?? null;
   }
 
+  // keepPart is how long backups are kept, in all folders.
+  #keepPart() {
+    const note = make("p", "note", words.keepLess);
+    note.id = "keep-less";
+    const update = () => {
+      note.hidden = !this.#keepsLess();
+      for (const text of element("edit-body").querySelectorAll(".kept-for")) text.textContent = this.#keptFor();
+    };
+    const size = (name, label, least, unit) => {
+      const field = make("input");
+      Object.assign(field, { type: "number", id: `keep-${name}`, min: least, step: 1, value: this.#keep[name] });
+      field.setAttribute("aria-describedby", "keep-text");
+      field.oninput = () => {
+        const told = !note.hidden;
+        this.#keep[name] = field.value;
+        update();
+        if (!note.hidden && !told) this.#announce(words.keepLess);
+        this.#changed();
+      };
+      return make("label", "size", make("span", "", label), field, unit);
+    };
+    const text = make("p", "quiet", words.keepText);
+    text.id = "keep-text";
+    update();
+    return [make("h3", "", words.keepTitle), text,
+      make("div", "sizes", size("days", words.keepDays, 1, words.days), size("months", words.keepMonths, 0, words.months), note)];
+  }
+
+  // wrongKeep is the field with what cannot be how long backups are kept, or null.
+  #wrongKeep() {
+    return ["days", "months"].map((name) => element(`keep-${name}`)).find((field) => field.value === "" || !field.checkValidity()) ?? null;
+  }
+
+  // keepChange is what to change about how long backups are kept, or null.
+  #keepChange() {
+    const { days, months } = this.#keep;
+    const same = days !== "" && months !== "" && Number(days) === this.#was.keepAllDays && Number(months) === this.#was.keepMonthly;
+    return same ? null : { keepAllDays: Number(days), keepMonthly: Number(months) };
+  }
+
+  // keepsLess tells whether backups may be deleted that are kept now. An empty field is not a
+  // choice yet.
+  #keepsLess() {
+    const { days, months } = this.#keep;
+    return days !== "" && Number(days) < this.#was.keepAllDays || months !== "" && Number(months) < this.#was.keepMonthly;
+  }
+
+  // keptFor tells how long backups are kept, as it is on the page.
+  #keptFor() {
+    const days = this.#keep.days || this.#was.keepAllDays;
+    const months = this.#keep.months || this.#was.keepMonthly;
+    return fill(Number(months) > 0 ? words.removedDetails : words.removedDetailsDays, { days, months });
+  }
+
   // rulesEditor is a list of rules that can be changed. rules returns them, set changes them,
   // and folders are those that they are for. where says that to a screen reader. row and name are
   // the folder that it is in, if any.
@@ -477,7 +533,7 @@ export class FoldersPage {
   // change is what the person has changed.
   #change() {
     const change = { add: [], remove: [], every: {}, exclude: difference(this.#was.rules, this.#rules), excludeIn: {},
-      cloudFiles: this.#cloud === this.#was.cloud ? null : this.#cloud === "on", onBattery: this.#battery === this.#was.onBattery ? null : this.#battery, photos: this.#photosChange(), mail: this.#mail.change() };
+      cloudFiles: this.#cloud === this.#was.cloud ? null : this.#cloud === "on", onBattery: this.#battery === this.#was.onBattery ? null : this.#battery, photos: this.#photosChange(), retention: this.#keepChange(), mail: this.#mail.change() };
     for (const f of this.#folders) {
       if (!f.was) change.add.push({ path: f.path, every: f.every, exclude: names(f.rules) });
       else if (f.removed) change.remove.push(f.path);
@@ -493,7 +549,7 @@ export class FoldersPage {
   #isChanged() {
     if (!this.#was) return false;
     const c = this.#change();
-    return c.add.length + c.remove.length + Object.keys(c.every).length + Object.keys(c.excludeIn).length > 0 || !isSame(c.exclude) || c.cloudFiles !== null || c.onBattery !== null || c.photos !== null || c.mail !== null ||
+    return c.add.length + c.remove.length + Object.keys(c.every).length + Object.keys(c.excludeIn).length > 0 || !isSame(c.exclude) || c.cloudFiles !== null || c.onBattery !== null || c.photos !== null || c.retention !== null || c.mail !== null ||
       Array.from(this.#editors).some((e) => e.used());
   }
 
@@ -518,7 +574,15 @@ export class FoldersPage {
       wrong.focus();
       return;
     }
+    const wrongKeep = this.#wrongKeep();
+    if (wrongKeep) {
+      element("advanced").open = true;
+      this.#say(words.keepWrong);
+      wrongKeep.focus();
+      return;
+    }
     if (!this.#mail.check()) return;
+    if (this.#keepsLess() && await this.#ask(words.keepAskTitle, fill(words.keepAskText, { kept: this.#keptFor() }), [words.cancel, words.keepAskDo]) !== 1) return;
     // Without an answer, it is not known if this stops a backup.
     const overview = await this.#work(words.saving, "overview", {});
     if (!overview) return;

@@ -28,6 +28,7 @@ type Change struct {
 	OnBattery  *bool             `json:"onBattery"`  // nil to leave it
 	Photos     *PhotosChange     `json:"photos"`     // nil to leave it
 	Mail       *MailChange       `json:"mail"`       // nil to leave it
+	Retention  *RetentionChange  `json:"retention"`  // nil to leave it
 	// Target is nil to leave it. The page for folders cannot change it.
 	Target *string `json:"-"`
 }
@@ -38,6 +39,12 @@ type PhotosChange struct {
 	Enabled  bool `json:"enabled"`
 	Portion  int  `json:"portion"`
 	KeepFree int  `json:"keepFree"`
+}
+
+// RetentionChange is how long backups are kept, in all folders, as in Retention.
+type RetentionChange struct {
+	KeepAllDays int `json:"keepAllDays"`
+	KeepMonthly int `json:"keepMonthly"`
 }
 
 // MailChange is who gets mail about problems, and how it is sent. What is empty is taken out of
@@ -154,6 +161,11 @@ func Edit(text []byte, change Change) ([]byte, error) {
 	}
 	if change.Photos != nil {
 		if err := e.setPhotos(*change.Photos); err != nil {
+			return nil, err
+		}
+	}
+	if change.Retention != nil {
+		if err := e.setRetention(*change.Retention); err != nil {
 			return nil, err
 		}
 	}
@@ -554,20 +566,45 @@ func (e *editor) setMail(c MailChange) error {
 		if s.was == s.now {
 			continue
 		}
-		if err := e.setAlert(s.name, s.now, s.means); err != nil {
+		if err := e.setUnder("alert", "", s.name, s.now, s.means); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// setAlert changes one setting under alert, or removes it if the value is "".
-func (e *editor) setAlert(name, value string, means func(*meaning)) error {
-	in, ok := find(e.root, "alert", e.limit)
+// setRetention changes what is different, and no more, so that what was left out is still the
+// default. Parse refuses days that cannot be used.
+func (e *editor) setRetention(c RetentionChange) error {
+	const about = "# Keep every backup for this long, and one a month for so many months after that.\n"
+	if c.KeepMonthly < 0 { // which quote would not write as a number
+		return errors.New("retention.keep_monthly: must not be negative")
+	}
+	was := e.means.rest.Retention
+	if is, err := parseDuration(was.KeepAll, defaultKeepAll); err != nil || is%day != 0 || int(is/day) != c.KeepAllDays {
+		days := fmt.Sprintf("%dd", c.KeepAllDays)
+		if err := e.setUnder("retention", about, "keep_all", days, func(m *meaning) { m.rest.Retention.KeepAll = days }); err != nil {
+			return err
+		}
+	}
+	months := defaultKeepMonthly
+	if was.KeepMonthly != nil {
+		months = *was.KeepMonthly
+	}
+	if months == c.KeepMonthly {
+		return nil
+	}
+	return e.setUnder("retention", about, "keep_monthly", strconv.Itoa(c.KeepMonthly), func(m *meaning) { m.rest.Retention.KeepMonthly = &c.KeepMonthly })
+}
+
+// setUnder changes one setting under section, which is alert or retention, or removes it if the
+// value is "". about is the comment for a section that is not there yet.
+func (e *editor) setUnder(section, about, name, value string, means func(*meaning)) error {
+	in, ok := find(e.root, section, e.limit)
 	text := name + ": " + quote(value)
 	switch {
 	case !ok:
-		return e.addSetting("alert: {"+text+"}", "alert:\n  "+text+"\n", means)
+		return e.addSetting(section+": {"+text+"}", about+section+":\n  "+text+"\n", means)
 	case isNothing(in.value):
 		at := e.offset(in.value)
 		return e.step(in.key.Line, at, at, " {"+text+"}", means)

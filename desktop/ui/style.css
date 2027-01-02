@@ -253,6 +253,18 @@ main {
   margin: 0.4rem 0 0.7rem;
 }
 
+#advanced > h3 {
+  margin-top: 1rem;
+}
+
+#advanced > .sizes {
+  margin-bottom: 1.5rem;
+}
+
+.sizes > .note {
+  margin-top: 0;
+}
+
 #setup-body > p + p,
 #setup-body > .card + .note,
 #setup-body > .note + .card {
