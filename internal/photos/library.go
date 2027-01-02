@@ -336,13 +336,17 @@ func size(bytes int64) string { return fmt.Sprintf("%.1f GB", float64(bytes)/1e9
 func (r *run) unreadable() {
 	for _, a := range r.listed {
 		if s := r.j.Assets[a.ID]; s.Problem != "" {
-			name := "a photo or video"
-			if !a.Created.IsZero() {
-				name += " from " + a.Created.Local().Format("2006-01-02 15.04.05")
-			}
-			r.result.Unreadable = append(r.result.Unreadable, restic.FileError{Path: filepath.Join(r.folder(), name), Message: s.Problem})
+			r.result.Unreadable = append(r.result.Unreadable, restic.FileError{Path: filepath.Join(r.folder(), "a photo or video "+a.from()), Message: s.Problem})
 		}
 	}
+}
+
+// from tells a person which asset it is, as well as its time can.
+func (a Asset) from() string {
+	if a.Created.IsZero() {
+		return "without a date"
+	}
+	return "from " + a.Created.Local().Format("2006-01-02 15.04.05")
 }
 
 // dropGone removes what has been gone from Photos for long. The older snapshots keep it as
@@ -695,10 +699,14 @@ func (r *run) writeIndex(ctx context.Context) error {
 func (r *run) count() {
 	files := r.j.filesOf()
 	r.report.Total, r.report.Saved, r.report.Failed, r.report.Gone, r.report.Bytes = len(r.listed), 0, 0, 0, 0
+	r.report.WhyFailed = nil
 	for _, a := range r.listed {
 		s := r.j.Assets[a.ID]
 		if s.Problem != "" {
 			r.report.Failed++
+			if len(r.report.WhyFailed) < reasonsTold {
+				r.report.WhyFailed = append(r.report.WhyFailed, a.from()+": "+s.Problem)
+			}
 		}
 		names := files[a.ID]
 		if !s.Modified.IsZero() && len(names) > 0 && !slices.ContainsFunc(names, func(name string) bool { return !r.j.Files[name].Saved }) {

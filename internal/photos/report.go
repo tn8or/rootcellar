@@ -22,7 +22,9 @@ type Report struct {
 	Saved  int   // of them in the newest snapshot, with all their files
 	Bytes  int64 // of the files in it
 	Failed int   // that could not be fetched, for a reason of their own
-	Gone   int   // in the backup, but no longer in the library
+	// WhyFailed is about the first few of those, such as "from 2024-05-01 12.00.00: a reason".
+	WhyFailed []string
+	Gone      int // in the backup, but no longer in the library
 
 	Fetched  int64 // bytes, in this run
 	Space    Space // when it was last looked at; zero if it was not
@@ -32,6 +34,9 @@ type Report struct {
 
 // Uploading is Report.Doing while restic works. Only then is its own progress about now.
 const Uploading = "Backing up this portion of what was fetched"
+
+// reasonsTold is how many reasons are in Report.WhyFailed.
+const reasonsTold = 10
 
 const tellEvery = 2 * time.Second
 

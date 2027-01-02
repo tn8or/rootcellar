@@ -468,6 +468,9 @@ func TestTrouble(t *testing.T) {
 	if r := b.backup(restic.Unknown); len(r.Unreadable) != 1 || r.Unreadable[0].Message != "no idea" {
 		t.Errorf("%+v", r)
 	}
+	if r, _ := ReadReport(b.lib.Dir); r.Failed != 1 || len(r.WhyFailed) != 1 || !strings.HasPrefix(r.WhyFailed[0], "from 2024-05-02 ") || !strings.HasSuffix(r.WhyFailed[0], ": no idea") {
+		t.Errorf("report %+v", r)
+	}
 	b.wantSaved(one)
 	delete(b.broken, two.ID)
 	b.backup(restic.Unknown)

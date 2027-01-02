@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tn8or/rootcellar/internal/alert"
 	"github.com/tn8or/rootcellar/internal/config"
 	"github.com/tn8or/rootcellar/internal/engine"
 	"github.com/tn8or/rootcellar/internal/photos"
@@ -177,7 +178,9 @@ func (c *call) sayPhotos(runs bool, now time.Time) (uploading bool) {
 		c.say("  %s", photosSaved(r))
 	}
 	if r.Failed > 0 {
-		c.say("  Could not be fetched: %d. \"rootcellar status --files\" lists them", r.Failed)
+		for _, line := range photosFailed(r) {
+			c.say("  %s", line)
+		}
 	}
 	if r.Gone > 0 {
 		c.say("  %s", photosGone(r))
@@ -200,6 +203,18 @@ func (c *call) sayPhotos(runs bool, now time.Time) (uploading bool) {
 func uploads(r photos.Report) bool { return !r.Ended && r.Doing == photos.Uploading }
 
 // What both status and the window tell about the photos.
+
+// photosFailed says which photos could not be fetched, and why.
+func photosFailed(r photos.Report) []string {
+	lines := []string{fmt.Sprintf("Could not be fetched: %d", r.Failed)}
+	for _, why := range r.WhyFailed {
+		lines = append(lines, "- "+alert.Clean(why))
+	}
+	if more := r.Failed - len(r.WhyFailed); more > 0 && len(r.WhyFailed) > 0 {
+		lines = append(lines, fmt.Sprintf("- and %d more", more))
+	}
+	return lines
+}
 func photosSaved(r photos.Report) string {
 	return fmt.Sprintf("In the backup: %d of %d photos and videos (%s)", r.Saved, r.Total, size(r.Bytes))
 }
@@ -237,7 +252,7 @@ func (c *call) photosFacts(runs bool) (facts []string, uploading bool) {
 		facts = append(facts, photosSaved(r))
 	}
 	if r.Failed > 0 {
-		facts = append(facts, fmt.Sprintf("Could not be fetched: %d", r.Failed))
+		facts = append(facts, photosFailed(r)...)
 	}
 	if r.Gone > 0 {
 		facts = append(facts, photosGone(r))
