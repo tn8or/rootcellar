@@ -208,11 +208,20 @@ func lastBackupText(st state.FolderState, now time.Time) string {
 	return "  Last backup: done " + done + "\n  " + began
 }
 
+// lastDone returns when the last backup of a folder was done, or when it began if that is
+// not known, as after the clock was set back.
+func lastDone(st state.FolderState) time.Time {
+	if st.LastSuccess.IsZero() || st.NoSuccessSince.Before(st.LastSuccess) {
+		return st.LastSuccess
+	}
+	return st.NoSuccessSince
+}
+
 // lastBackup returns when the last backup of a folder was done, or "never", and when it
 // began and how long it took. Without that, done is when it began.
 func lastBackup(st state.FolderState, now time.Time) (done, began string) {
-	start, end := st.LastSuccess, st.NoSuccessSince
-	if start.IsZero() || end.Before(start) { // or the clock was set back
+	start, end := st.LastSuccess, lastDone(st)
+	if start.IsZero() || st.NoSuccessSince.Before(start) {
 		return lastTime(start, now), ""
 	}
 	took := "less than a minute"

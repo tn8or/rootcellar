@@ -64,6 +64,7 @@
      "done": "Done: 25.0 GB of 100.0 GB, and 1200 of 5000 files (25%)",
      "left": "about 3 hours",
      "speed": "10.0 MB/s, 43 files/s",
+     "network": "9.8 MB/s over 5 connections",
      "running": "1 hour",
      "note": ""
     },
@@ -113,6 +114,7 @@
      "done": "Done: 1.0 GB and 120 files. Still counting: 40.0 GB and 5000 files found so far",
      "left": "",
      "speed": "10.0 MB/s, 43 files/s",
+     "network": "9.8 MB/s over 5 connections",
      "running": "1 hour",
      "note": "No backup has been completed yet, this session will try to resume previous transfers if possible"
     },

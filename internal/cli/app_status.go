@@ -80,7 +80,8 @@ type Progress struct {
 	Done    string `json:"done"`
 	Left    string `json:"left"` // time
 	Speed   string `json:"speed"`
-	Running string `json:"running"` // for how long
+	Network string `json:"network"` // what goes to the server, or ""
+	Running string `json:"running"` // for how long, or "" in the first minute
 	Note    string `json:"note"`
 }
 
@@ -130,13 +131,14 @@ type look struct {
 	out Overview
 
 	// What decide needs to know.
-	nothingRuns  bool   // no backups are made by itself
-	notKnown     bool   // something that matters could not be found out
-	busy         []Note // what goes on, most important first
-	oldest       time.Time
-	first        string // a folder that has no backup yet
-	noSpace      bool   // the photos wait for space, so not all are in the backup
-	serviceTitle Note   // what is wrong with how Rootcellar runs
+	nothingRuns  bool      // no backups are made by itself
+	notKnown     bool      // something that matters could not be found out
+	busy         []Note    // what goes on, most important first
+	oldest       time.Time // when the last backup was done, of the folder where that is longest ago
+	first        string    // a folder that has no backup yet
+	server       bool      // the target is a server, so the traffic to it is known
+	noSpace      bool      // the photos wait for space, so not all are in the backup
+	serviceTitle Note      // what is wrong with how Rootcellar runs
 }
 
 // decide sets Level and Headline. Several things can be true at once, and this is their
@@ -424,6 +426,7 @@ func (l *look) backups(s *session, setup *loadedSetup, b background) {
 	issues := s.issues(b)
 	runsNow, waiting := s.turns(b, l.now)
 	future := ""
+	l.server = s.cfg.Target.IsServer()
 	for _, f := range s.cfg.Folders {
 		st := s.state.Folders[f.Path]
 		done, began := lastBackup(st, l.now)
@@ -456,8 +459,8 @@ func (l *look) backups(s *session, setup *loadedSetup, b background) {
 			l.first = cmp.Or(l.first, f.Path)
 		} else if st.LastSuccess.After(l.now.Add(clockLeeway)) {
 			future = cmp.Or(future, f.Path)
-		} else if l.oldest.IsZero() || st.LastSuccess.Before(l.oldest) {
-			l.oldest = st.LastSuccess
+		} else if at := lastDone(st); l.oldest.IsZero() || at.Before(l.oldest) {
+			l.oldest = at
 		}
 		o.Folders = append(o.Folders, folder)
 	}
@@ -542,11 +545,17 @@ func unread(st state.FolderState) int { return max(len(st.FailingFiles), st.Unre
 // progress is without numbers if restic does not work now, as they are then old.
 func (l *look) progress(path string, st state.FolderState, working bool) *Progress {
 	p := &Progress{Percent: -1, Note: resumes(st)}
-	if ran := l.now.Sub(st.LastAttempt); ran >= 0 {
+	if ran := l.now.Sub(st.LastAttempt); ran >= time.Minute {
 		p.Running = duration(ran)
 	}
 	if r, ok := progress.Read(l.c.dir.Progress(), path, st.LastAttempt, l.now); ok && working {
 		p.Done, p.Speed, p.Left, p.Percent = progressParts(r)
+	}
+	if t, ok := progress.ReadTraffic(l.c.dir.Traffic(), st.LastAttempt, l.now); ok && working && l.server {
+		p.Network = count(t.Connections, "connection")
+		if t.SpeedKnown {
+			p.Network = size(t.Speed) + "/s over " + p.Network
+		}
 	}
 	return p
 }

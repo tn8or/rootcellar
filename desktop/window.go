@@ -50,6 +50,7 @@ type shell struct {
 
 	moving sync.Mutex // while the window is shown or hidden
 	first  sync.Once  // the first time that it is shown
+	fitted sync.Once  // to the screen
 
 	quitting sync.Mutex // locked for good when the person has asked
 
@@ -191,10 +192,42 @@ func newShell(test *selfTest, hidden bool) *shell {
 	return s
 }
 
+// The size that the window has at first, in points, with its title bar. Two folders and a
+// backup that runs can be seen in it without scrolling.
+const windowWidth, windowHeight = 920, 800
+
+// windowAir is how much of the screen stays free beside the window, and above and below it.
+const windowAir = 40
+
+// fitting returns the size for the window on a screen with this room, without the taskbar,
+// the Dock and the menu bar. A screen of 1080 pixels has only 672 points for a window on
+// Windows if it shows everything at 150 %.
+func fitting(room application.Rect) (width, height int) {
+	if room.IsEmpty() { // not known
+		return windowWidth, windowHeight
+	}
+	return min(windowWidth, room.Width-windowAir), min(windowHeight, room.Height-windowAir)
+}
+
+// fit makes the window smaller before it is first shown, if the screen is too small for it.
+func (s *shell) fit() {
+	screen, err := s.window.GetScreen()
+	if err != nil || screen == nil {
+		screen = s.app.Screen.GetPrimary()
+	}
+	if screen == nil {
+		return
+	}
+	if width, height := fitting(screen.WorkArea); width < windowWidth || height < windowHeight {
+		s.window.SetSize(width, height)
+		s.window.Center()
+	}
+}
+
 func windowOptions() application.WebviewWindowOptions {
 	options := application.WebviewWindowOptions{
 		Name: "main", Title: "Rootcellar", URL: "/",
-		Width: 860, Height: 600, MinWidth: 560, MinHeight: 420,
+		Width: windowWidth, Height: windowHeight, MinWidth: 560, MinHeight: 420,
 		Hidden:                     true, // until the page is ready, so that it does not flash
 		DefaultContextMenuDisabled: true,
 		Permissions:                map[application.PermissionType]application.Permission{},
@@ -257,6 +290,7 @@ func (s *shell) open() {
 	defer s.moving.Unlock()
 	s.dock.ShowAppIcon()
 	s.paint()
+	s.fitted.Do(s.fit)
 	s.window.Show()
 	s.window.UnMinimise()
 	s.window.Focus()

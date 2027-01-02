@@ -10,6 +10,10 @@ let browser;
 before(async () => { browser = await chromium.launch(); });
 after(() => browser.close());
 
+// windowSize is what the page has of the window at first on Windows, where the title bar takes
+// more than on a Mac. See windowWidth in window.go. Most tests use less, as on a small screen.
+const windowSize = { width: 904, height: 761 };
+
 // open shows the page. answers has what the bridge says, by name: a value, or a function of
 // the arguments.
 async function open(t, answers, options = {}) {
@@ -98,4 +102,4 @@ const seen = (page, state) => page.evaluate((state) => {
   document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
 }, state);
 
-module.exports = { endIsClear, noneTooWide, open, seen, tooPale };
+module.exports = { windowSize, endIsClear, noneTooWide, open, seen, tooPale };
