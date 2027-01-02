@@ -26,8 +26,8 @@ const head = `Rootcellar is under the Mozilla Public License 2.0, which is at ht
 Its source is at https://github.com/tn8or/rootcellar.
 
 It has parts that others made. These are they, with their licences, for the window and
-the command on all systems. Not all parts are in each program. Of some files, their
-makers are named, and no licence was found with them.
+the command on all systems. Not all parts are in each program. Some files only
+name their makers. The licence of those is under the name of the project they are from.
 
 restic, which makes the backups, is not in here. Rootcellar gets it from its makers:
 https://github.com/restic/restic, under the BSD 2-Clause License.
@@ -44,9 +44,15 @@ var madeFrom = map[string]string{
 	"github.com/wailsapp/wails/v3/internal/assetserver/bundledassets": "internal/runtime/desktop/@wailsio/runtime/src",
 }
 
-// named are those whom a file names without the text of a licence, and that were looked at. Wails
-// has the files from them, and does not say more. See "Licences" in docs/desktop.md.
-var named = []string{"the w32 authors", "the winc authors", "tad vizbaras", "ato araki", "the chromium authors"}
+// named are those whom a file in Wails names without the text of their licence. It is in the
+// folder licences, as it was in the project that the file is from.
+var named = map[string]struct{ from, licence string }{
+	"the w32 authors":      {"github.com/AllenDang/w32", "w32.txt"},
+	"the winc authors":     {"github.com/tadvi/winc", "winc.txt"},
+	"tad vizbaras":         {"github.com/tadvi/winc", "winc.txt"}, // the only one of the Winc authors
+	"ato araki":            {"github.com/atotto/clipboard", "clipboard.txt"},
+	"the chromium authors": {}, // the file is only inspired by Chromium, and links to its licence
+}
 
 // kinds are the licences that may be in Rootcellar, by words that each has after plain.
 var kinds = []struct{ name, words string }{
@@ -208,10 +214,21 @@ func (n *notices) source(mod module, file, licences string) {
 			case slices.Contains(known, who):
 			case kindOf(comment) != "":
 				n.add(unmarked(comment), name)
-			case slices.Contains(named, who):
-				n.add(unmarked(comment), name)
 			default:
-				n.t.Errorf("%s names %q, and there is no licence of them: look it up, and add it to named", name, who)
+				origin, ok := named[who]
+				if !ok {
+					n.t.Errorf("%s names %q, and there is no licence of them: look it up, put it in licences, and add it to named", name, who)
+					continue
+				}
+				n.add(unmarked(comment), name)
+				if origin.licence == "" {
+					continue
+				}
+				text := read(n.t, filepath.Join("licences", origin.licence))
+				if kindOf(text) == "" {
+					n.t.Errorf("licences/%s is not a licence that is known here", origin.licence)
+				}
+				n.add(text, origin.from)
 			}
 		}
 	}
