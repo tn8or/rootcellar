@@ -331,7 +331,7 @@ A second start shows the window of the first and ends. Wails sends the arguments
 
 ## Licences
 
-Rootcellar is under MPL-2.0. These are in the finished programs. Those with a licence here may be distributed with it. For `w32`, that is still to be looked up. `go list -deps` with the right `GOOS` gives the list.
+Rootcellar is under MPL-2.0. These are in the finished programs. All may be distributed with it. `go list -deps` with the right `GOOS` gives the list.
 
 | Module | Licence | In |
 | --- | --- | --- |
@@ -339,7 +339,7 @@ Rootcellar is under MPL-2.0. These are in the finished programs. Those with a li
 | `wailsapp/wails/v3` | MIT | Both |
 | Its `webviewloader` | ISC | Windows |
 | Its `go-common-file-dialog` | MIT | Windows |
-| Its `w32`, from the projects W32, Winc and clipboard | Names their authors, without a licence text in Wails. To be looked up before the first release that is not for testing | Windows |
+| Its `w32`, from the projects W32, Winc and clipboard | BSD with 3 clauses, and MIT for Winc. Wails only names the authors, so the texts are from the projects themselves | Windows |
 | Its `ringqueue`, and parts of `nanoid`, `is-callable` and htmx in the JavaScript of Wails, which our page does not use | MIT, and BSD with 2 clauses | Both |
 | `go.yaml.in/yaml/v3` | MIT and Apache-2.0 | Both, as in `rootcellar` |
 | `filippo.io/age`, `filippo.io/hpke` | BSD, 3 clauses | Both, as in `rootcellar` |
@@ -351,6 +351,6 @@ Rootcellar is under MPL-2.0. These are in the finished programs. Those with a li
 
 **Notices:** nearly all of them ask that their text goes with the program. `desktop/internal/notices/THIRD-PARTY-NOTICES.txt` has them, for the window and the command on all systems.
 
-- **The test makes the file:** `go test ./internal/notices` in `desktop` asks Go which packages are linked in, and collects the licence files of each, with those inside Wails, and the notices in the source files that name somebody else. It fails if the file is out of date, if a package has no licence or one of a kind that is not known there, and if a source file names somebody whose licence is not there. After a change, `go test ./internal/notices -update` writes the file again. Look at what is new, and add it to the table.
+- **The test makes the file:** `go test ./internal/notices` in `desktop` asks Go which packages are linked in, and collects the licence files of each, with those inside Wails, and the notices in the source files that name somebody else. It fails if the file is out of date, if a package has no licence or one of a kind that is not known there, and if a source file names somebody whose licence is not there. Licences that Wails has left out are in the folder `licences`. After a change, `go test ./internal/notices -update` writes the file again. Look at what is new, and add it to the table.
 - **Where it is:** in the program itself, where "Licences" at the bottom of the window shows it, in `Contents/Resources` on a Mac, and as a file of its own on the release, as the programs for Windows are single files.
 - **restic** is not in it, as Rootcellar does not come with it: the first setup gets it from its makers.

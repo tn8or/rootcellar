@@ -13,7 +13,7 @@ if [[ $# -ne 3 ]]; then
   exit 2
 fi
 version=$1 arch=$2
-if [[ ! $version =~ ^[0-9]+(\.[0-9]+){0,2}$ ]]; then
+if [[ ! $version =~ ^[0-9]+(\.[0-9]+){0,3}$ ]]; then
   echo "$0: the version must be numbers, as in 0.1.42" >&2
   exit 2
 fi

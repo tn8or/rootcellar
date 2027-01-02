@@ -6,6 +6,13 @@ name: Mac app
 on:
   push:
     branches: [main]
+  # From release.yml, for the version in the file VERSION. The secrets of an environment
+  # also need "secrets: inherit" there.
+  workflow_call:
+    inputs:
+      release:
+        type: boolean
+        required: true
 
 permissions:
   contents: read
@@ -13,7 +20,7 @@ permissions:
 # One at a time and never stopped halfway, so that an older build cannot replace a
 # newer one.
 concurrency:
-  group: mac-app-${{ github.ref }}
+  group: mac-app-${{ github.ref }}${{ inputs.release && '-release' || '' }}
   cancel-in-progress: false
 
 # This repository is public, and so are its logs. Nothing here may print a secret,
@@ -29,6 +36,10 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0 # the version is from the tags
+      - name: Find the version
+        run: .github/version.sh ${{ inputs.release && 'release' || 'dev' }}
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: go.mod
@@ -70,8 +81,8 @@ jobs:
       # the same program. It then keeps its permissions when it is updated.
       - name: Build and sign
         run: |
-          packaging/macos/build.sh "0.1.$GITHUB_RUN_NUMBER" "$IDENTITY" "$RUNNER_TEMP/app"
-          packaging/macos/build.sh 0.1.0 "$IDENTITY" "$RUNNER_TEMP/other"
+          packaging/macos/build.sh "$NUMBER" "$IDENTITY" "$RUNNER_TEMP/app"
+          packaging/macos/build.sh 0.0.1 "$IDENTITY" "$RUNNER_TEMP/other"
 
       - name: Delete the keychain
         if: always()
@@ -117,7 +128,7 @@ jobs:
           lipo "$program-app" -verify_arch arm64 x86_64
           version=$("$program" version)
           echo "$version"
-          [[ $version == *"$(git rev-parse --short=12 HEAD)"* && $version != *dirty* ]] || fail "The program does not know its commit"
+          .github/version.sh check "$version"
 
       # With the hardened runtime and the real signature, before Apple is asked.
       - name: Open the window
@@ -184,6 +195,12 @@ jobs:
               ;;
           esac
 
+      - name: Stop a release that Apple has not accepted
+        if: inputs.release && steps.notarize.outputs.accepted != 'true'
+        run: |
+          echo "::error::Nothing is released, as Apple has not answered yet. Run the failed jobs again later"
+          exit 1
+
       - name: Make the zip file
         run: ditto -c -k --keepParent "$RUNNER_TEMP/app/Rootcellar.app" "$RUNNER_TEMP/Rootcellar-mac.zip"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -213,7 +230,7 @@ jobs:
   # Adds the app to the pre-release "dev", which CI keeps at the newest main.
   publish:
     needs: app
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && !inputs.release
     runs-on: ubuntu-latest
     permissions:
       contents: write
