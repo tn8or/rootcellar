@@ -333,8 +333,12 @@ func (a *Alerter) filesTodo(folder string) string {
 		return "See if Photos can open them. Rootcellar tries again at each backup of the photos."
 	}
 	if a.MacJob { // no shadow copies, and an open file can be read
-		return "Check that you can open the files yourself. Some of them belong to macOS, which keeps them closed to every program, " +
+		todo := "Check that you can open the files yourself. Some of them belong to macOS, which keeps them closed to every program, " +
 			"also with Full Disk Access. Exclude those in the configuration, and others that you do not need in the backup."
+		if a.CloudFiles {
+			todo = "If the files are only in the cloud, check that this Mac is online, signed in to iCloud, OneDrive or Dropbox, and has room for them. " + todo
+		}
+		return todo
 	}
 	todo := "Check that Rootcellar is allowed to read the files."
 	if !a.readsOpenFiles(folder) {

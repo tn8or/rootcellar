@@ -77,6 +77,12 @@ func TestHistory(t *testing.T) {
 	if d, err = a.HistoryOf(t.Context(), h.Runs[0].ID, m.folder); err != nil || !strings.Contains(d.Error, "odd") {
 		t.Errorf("%+v, %v", d, err)
 	}
+	// A version before this one remembered the words of macOS.
+	add(ended.Add(5*time.Minute), restic.BackupResult{FilesNew: 1, Unreadable: []restic.FileError{{Path: locked, Message: "open " + locked + ": resource deadlock avoided"}}}, nil)
+	d, err = a.HistoryOf(t.Context(), m.history(a).Runs[0].ID, m.folder)
+	if want := (RunDetails{Unread: []RunUnread{{"only in the cloud, and not fetched to this computer", []string{locked}}}}); err != nil || !reflect.DeepEqual(d, want) {
+		t.Errorf("%+v, %v", d, err)
+	}
 	gone := (*AppError)(nil)
 	if _, err := a.HistoryOf(t.Context(), 99, m.folder); !errors.As(err, &gone) || gone.Code != "not-there" {
 		t.Errorf("one that is gone: %v", err)

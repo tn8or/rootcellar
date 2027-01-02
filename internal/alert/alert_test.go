@@ -876,9 +876,14 @@ func TestAdviceAboutTheMacJob(t *testing.T) {
 
 // On a Mac, no program has to be closed, and nothing about Windows helps.
 func TestAdviceAboutFilesOnAMac(t *testing.T) {
-	a := &Alerter{MacJob: true, CloudFiles: true, ReadsOpenFiles: true}
-	todo := a.filesTodo("/Users/anna")
-	if !strings.Contains(todo, "belong to macOS") || strings.Contains(todo, "Windows") || strings.Contains(todo, "Close the programs") {
-		t.Errorf("%q", todo)
+	for _, cloud := range []bool{false, true} {
+		a := &Alerter{MacJob: true, CloudFiles: cloud, ReadsOpenFiles: true}
+		todo := a.filesTodo("/Users/anna")
+		if !strings.Contains(todo, "belong to macOS") || strings.Contains(todo, "Windows") || strings.Contains(todo, "Close the programs") {
+			t.Errorf("%q", todo)
+		}
+		if strings.Contains(todo, "only in the cloud") != cloud {
+			t.Errorf("cloud files %v: %q", cloud, todo)
+		}
 	}
 }

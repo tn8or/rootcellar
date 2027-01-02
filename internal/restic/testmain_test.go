@@ -190,6 +190,11 @@ func fake(mode string) int {
 		fmt.Println(`{"message_type":"status","percent_done":0,"total_files":3,"total_bytes":100}`)
 		fmt.Println(`{"message_type":"status","seconds_elapsed":2,"seconds_remaining":7,"percent_done":0.4,"total_files":5,"files_done":2,"total_bytes":200,"bytes_done":80,"current_files":["/x/a"]}`)
 		fmt.Printf(`{"message_type":"summary","total_files_processed":1,"snapshot_id":%q}`+"\n", fakeSnapshot)
+	case "cloud-file":
+		// What macOS answers when restic may not have a file fetched.
+		fmt.Fprintln(os.Stderr, `{"message_type":"error","error":{"message":"open /x/a: resource deadlock avoided"},"during":"archival","item":"/x/a"}`)
+		fmt.Printf(`{"message_type":"summary","total_files_processed":1,"snapshot_id":%q}`+"\n", fakeSnapshot)
+		return 3
 	case "snapshot":
 		// Prints what ROOTCELLAR_FAKE_LOG names about shadow copies, as restic does on Windows.
 		return fakeSnapshotError(os.Getenv("ROOTCELLAR_FAKE_LOG"))

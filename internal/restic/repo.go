@@ -200,12 +200,17 @@ func (r *Repo) BackupWith(ctx context.Context, folder string, excludes []string,
 	if err := r.needMachine(); err != nil {
 		return BackupResult{}, err
 	}
+	undo, err := fetchCloudFiles(r.CloudFiles)
+	if err != nil {
+		log.Print(err) // the files that it is about are then listed as unreadable
+	}
+	defer undo()
 	entries, unread := readFolder(folder)
 	if unread != nil {
 		return BackupResult{}, unread
 	}
 	given := folder
-	folder, err := Resolve(folder)
+	folder, err = Resolve(folder)
 	if err != nil {
 		return BackupResult{}, notReported(SourceUnreadable, "%v", err)
 	}
@@ -242,7 +247,7 @@ func (r *Repo) BackupWith(ctx context.Context, folder string, excludes []string,
 				reason, about := aboutSnapshot(m.Error.Message)
 				switch {
 				case !about:
-					res.Unreadable = append(res.Unreadable, FileError{m.Item, m.Error.Message})
+					res.Unreadable = append(res.Unreadable, FileError{m.Item, PlainReason(m.Error.Message)})
 				case reason == "":
 					log.Printf("the shadow copy of the disk may be left: %s", m.Error.Message)
 				case res.NoSnapshot == "":
@@ -337,9 +342,19 @@ func readFolder(folder string) ([]os.DirEntry, *Error) {
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, notReported(SourceMissing, "%v", err)
 	} else if err != nil {
-		return nil, notReported(SourceUnreadable, "%v", err)
+		return nil, notReported(SourceUnreadable, "%s", PlainReason(err.Error()))
 	}
 	return entries, nil
+}
+
+// PlainReason returns why a file cannot be read, in words for a person. macOS says
+// "resource deadlock avoided" about a file that is only in the cloud when a program may not
+// have it fetched.
+func PlainReason(message string) string {
+	if before, ok := strings.CutSuffix(message, "resource deadlock avoided"); ok {
+		return before + "only in the cloud, and not fetched to this computer"
+	}
+	return message
 }
 
 // whyEmpty says why nothing in folder was saved, or returns nil if the folder
