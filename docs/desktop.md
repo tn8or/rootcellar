@@ -149,7 +149,12 @@ Those for old backups and restoring files:
 
 When an older version makes the backups, "Update…" opens a page of its own. It asks Go if a backup runs when the person presses the button, and then asks them first, as that backup is stopped for a moment. The install is the one above, so a newer one that is installed is not replaced without a question, and Windows asks for an administrator. After it, the job runs the new version, and a backup that was only asked for is asked for again. The pages for the first start do not follow. On a Mac, the app that was installed opens if it is not this one.
 
-An app that is open already takes the second start, so the old app must be quit before the new one is opened.
+Only one app can be open, and the one that is open already takes the second start. If that is another version, the new one asks before it has a window, and offers to quit the other one (`otherversion.go`). It works with versions that are already out, as it only uses what they have:
+
+- **Mac:** it finds the other app by its bundle ID, and asks it to quit as the Dock does. That app still asks the person if files are being restored or changes are not saved.
+- **Windows:** it finds the hidden window of Wails, and sends it what Windows sends when the person logs out. That app does not ask, so the question says what is lost. `WM_CLOSE` is not used: it would destroy that window also while the app waits for something to be done.
+
+If the person keeps the other one, or it has not ended after two minutes, it comes forward.
 
 ### Installing on a Mac
 

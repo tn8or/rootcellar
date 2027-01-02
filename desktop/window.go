@@ -123,7 +123,7 @@ func newShell(test *selfTest, hidden bool) *shell {
 		},
 		Mac: application.MacOptions{ActivationPolicy: application.ActivationPolicyAccessory},
 		Windows: application.WindowsOptions{
-			WndClass:                      "Rootcellar",
+			WndClass:                      "Rootcellar", // see findOtherApp
 			DisableQuitOnLastWindowClosed: true,
 			WebviewUserDataPath:           s.webFolder(),
 			// WebView2 finds no other computer, whatever the page or Edge itself asks for. A
@@ -132,6 +132,9 @@ func newShell(test *selfTest, hidden bool) *shell {
 		},
 	}
 	if test == nil {
+		if !hidden { // as nobody has asked for that one
+			makeWay(number, findOtherApp(), askBeforeStart)
+		}
 		options.SingleInstance = &application.SingleInstanceOptions{
 			UniqueID:               "dk.rootcellar.app",
 			OnSecondInstanceLaunch: func(application.SecondInstanceData) { go s.openWhenStarted() },
