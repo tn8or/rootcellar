@@ -45,7 +45,7 @@ func TestWindowQuitsOtherVersion(t *testing.T) {
 
 	start := func(path string) chan error {
 		t.Helper()
-		cmd := exec.Command(path)
+		cmd := fromDesktop(exec.Command(path))
 		if err := cmd.Start(); err != nil {
 			t.Fatal(err)
 		}
