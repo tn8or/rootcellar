@@ -67,8 +67,11 @@ func Check(ctx context.Context, t config.Target, k Keys) error {
 	var said struct{ Code, Message string }
 	xml.Unmarshal(body, &said) // what is no XML has no code
 	why := fmt.Sprintf("%s (%s, HTTP %d)", strings.TrimSpace(cmp.Or(said.Message, "no reason given")), said.Code, answer.StatusCode)
+	if said.Code == "InvalidArgument" && strings.Contains(said.Message, "access key") {
+		said.Code = "InvalidAccessKeyId" // R2, when the ID has another length than its own
+	}
 	switch said.Code {
-	case "NoSuchBucket":
+	case "NoSuchBucket", "InvalidBucketName":
 		return failed(restic.NoBucket, "the storage %s has no bucket %s: %s", t.Host, t.Bucket, why)
 	case "RequestTimeTooSkewed":
 		return failed(restic.CannotStart, "the clock of this computer is wrong, so the storage %s refuses it. Set the clock: %s", t.Host, why)
