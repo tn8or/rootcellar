@@ -5,7 +5,7 @@
 const assert = require("node:assert/strict");
 const path = require("node:path");
 const { test } = require("node:test");
-const { noneTooWide, open, seen, tooPale } = require("./helper.cjs");
+const { windowSize, noneTooWide, open, seen, tooPale } = require("./helper.cjs");
 const { about, states } = require("./server.cjs");
 
 const levels = { ok: "All is well", working: "Working", attention: "Needs attention", stopped: "Stopped", unknown: "Unknown" };
@@ -92,11 +92,22 @@ test("the progress of a backup", async (t) => {
   const bar = page.getByRole("progressbar", { name: "Backup of Documents" });
   assert.equal(await bar.getAttribute("value"), "25");
   const text = await page.innerText("#folders");
-  for (const part of ["Time left: about 3 hours", "Backing up for 1 hour", "Reading 10.0 MB/s"]) assert.ok(text.includes(part), part);
+  for (const part of ["Time left: about 3 hours", "Backing up for 1 hour", "Reading 10.0 MB/s", "Network: 9.8 MB/s over 5 connections"]) assert.ok(text.includes(part), part);
   assert.equal(await page.getByRole("button", { name: "Back up Documents now" }).count(), 0);
   // Only one backup runs at a time.
   const next = (await page.locator("#folders li").nth(1).innerText()).replace(/\s+/g, " ");
   for (const part of ["goes on with what is left", "Waiting for its turn. Running now: Documents"]) assert.ok(next.includes(part), next);
+});
+
+test("two folders, a backup that runs and what was saved can be seen without scrolling", async (t) => {
+  const { page } = await open(t, { overview: states.working }, { viewport: windowSize });
+  // As much as the longest notice on this page takes.
+  await page.evaluate(() => document.querySelector("#folders").before(Object.assign(document.createElement("p"), { style: "height: 42px; margin: 0 0 24px" })));
+  const { all, seen } = await page.evaluate(() => {
+    const main = document.querySelector("main");
+    return { all: main.scrollHeight, seen: main.clientHeight };
+  });
+  assert.ok(all <= seen, `${all} px in a window with ${seen} px`);
 });
 
 test("the Photos library has a name and how many are backed up, and no path", async (t) => {
@@ -405,7 +416,7 @@ test("each problem that the window can solve has its button", async (t) => {
 test("pictures", { skip: !process.env.PICTURES }, async (t) => {
   for (const colorScheme of ["light", "dark"]) {
     for (const name of Object.keys(states)) {
-      const { page } = await open(t, { overview: states[name], about: { ...about, system: name === "stopped" ? "windows" : "darwin" } }, { colorScheme });
+      const { page } = await open(t, { overview: states[name], about: { ...about, system: name === "stopped" ? "windows" : "darwin" } }, { colorScheme, viewport: windowSize });
       await page.screenshot({ path: path.join(process.env.PICTURES, `${name}-${colorScheme}.png`) });
     }
   }

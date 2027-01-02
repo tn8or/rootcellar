@@ -123,7 +123,7 @@ func TestOverviewLevel(t *testing.T) {
 		causes                int
 		note                  string // a part of one
 	}{
-		"well": {job: on, holder: hosted, level: "ok", service: "running", headline: "Last backup 12 minutes ago"},
+		"well": {job: on, holder: hosted, level: "ok", service: "running", headline: "Last backup 11 minutes ago"},
 		"well, and only the lock says that it runs": {holder: hosted, failing: true, level: "ok", service: "running"},
 
 		"stopped":           {job: off, level: "stopped", service: "stopped", headline: "Backups are stopped", causes: 1},
@@ -459,6 +459,24 @@ func TestTheLockIsReadBeforeTheState(t *testing.T) {
 	m.want(0, "status", nil, "(5 hours ago)")
 }
 
+// A large backup can take hours, so when it began is not when it was done.
+func TestHeadlineHasTheAgeOfTheFolder(t *testing.T) {
+	m := newMachine(t)
+	parent := filepath.Dir(m.folder)
+	m.configure("target: sftp://u12345@example.com/backup\nfolders: [{path: '" + m.folder + "'}, {path: '" + parent + "'}]\n")
+	ago := func(d time.Duration) time.Time { return time.Now().Add(-d - 10*time.Second) }
+	m.save(func(st *state.State) {
+		st.Folders[m.folder] = state.FolderState{LastSuccess: ago(9 * time.Hour), LastAttempt: ago(9 * time.Hour), NoSuccessSince: ago(3 * time.Hour)}
+		st.Folders[parent] = state.FolderState{LastSuccess: ago(6 * time.Hour), LastAttempt: ago(6 * time.Hour), NoSuccessSince: ago(5 * time.Hour)}
+	})
+	m.job.status = service.Status{Installed: true, Running: true}
+	m.job.takeLock("run"+datadir.Hosted, true)
+	o := m.overview(m.app())
+	if want := "All folders are backed up, the oldest backup 5 hours ago"; o.Headline != want || !strings.Contains(o.Folders[1].LastBackup, "(5 hours ago)") {
+		t.Errorf("%q with %q, want %q", o.Headline, o.Folders[1].LastBackup, want)
+	}
+}
+
 func TestOverviewTellsWhatStatusTells(t *testing.T) {
 	m := newMachine(t)
 	m.configure("target: sftp://u12345@example.com/backup\nexclude: ['*.tmp']\n" +
@@ -479,6 +497,10 @@ func TestOverviewTellsWhatStatusTells(t *testing.T) {
 	})
 	w := progress.Writer{Path: m.dir.Progress(), Now: time.Now}
 	w.Update(m.folder, restic.Progress{BytesDone: 25e9, TotalBytes: 100e9, FilesDone: 12, TotalFiles: 50, SecondsLeft: 9})
+	traffic, err := json.Marshal(progress.Traffic{At: time.Now(), Connections: 5, Speed: 9.8e6, SpeedKnown: true})
+	if err := errors.Join(err, os.WriteFile(m.dir.Traffic(), traffic, 0o600)); err != nil {
+		t.Fatal(err)
+	}
 	m.job.status = service.Status{Installed: true, Running: true}
 	m.job.takeLock("run"+datadir.Hosted, true)
 	o := m.overview(m.app())
@@ -493,6 +515,9 @@ func TestOverviewTellsWhatStatusTells(t *testing.T) {
 	p := o.Folders[0].Progress
 	if p == nil || p.Percent != 25 || p.Running != "1 hour" || p.Note == "" || !strings.Contains(status, "  "+p.Done+"\n") || !strings.Contains(status, "  "+p.Note+"\n") {
 		t.Errorf("progress: %+v", p)
+	}
+	if p != nil && (p.Network != "9.8 MB/s over 5 connections" || !strings.Contains(status, "  Throughput: 9.8 MB/s\n  Connections: 5\n")) {
+		t.Errorf("network: %q", p.Network)
 	}
 	if f := o.Folders[1]; f.Progress != nil || f.Unread != 1 || f.Next == "" || !strings.Contains(f.Problem, "cannot be read") {
 		t.Errorf("the other folder: %+v", f)

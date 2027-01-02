@@ -34,7 +34,7 @@ test("each backup has its day, time, folder and how it went", async (t) => {
     "07:58 Pictures The folder \"Pictures\" is missing Took 3 minutes Details",
     "09:10 Pictures Took less than a minute",
   ]);
-  assert.equal(await page.textContent("#history-keep"), "The newest 100 backups of each folder are shown. The setting “history” in the configuration says how many.");
+  assert.equal(await page.textContent("#history-keep"), "The latest 100 backups of each folder are shown. The number is configurable via the “history” setting in the configuration.");
 });
 
 test("the details are fetched when they are opened", async (t) => {

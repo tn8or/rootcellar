@@ -121,7 +121,7 @@ function updateFolder(row, folder) {
   const told = [now.running ? fill(texts.runningFor, { time: now.running }) : texts.running];
   if (now.left) told.push(fill(texts.left, { time: now.left }));
   if (now.speed) told.push(fill(texts.speed, { speed: now.speed }));
-  say(part(box, "done"), [now.done, told.join(" · ")].filter(Boolean).join("\n"));
+  say(part(box, "done"), [now.done, told.join(" · "), now.network && fill(texts.network, { network: now.network })].filter(Boolean).join("\n"));
   say(part(box, "note"), now.note);
 }
 

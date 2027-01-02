@@ -40,6 +40,7 @@ export const texts = {
   runningFor: "Backing up for {time}",
   left: "Time left: {time}",
   speed: "Reading {speed}",
+  network: "Network: {network}",
 
   statusTab: "Status",
   historyTab: "History",
@@ -51,9 +52,9 @@ export const texts = {
     all: "All folders",
     looking: "Looking for your backups…",
     none: "No backup has been made yet.",
-    keep: { one: "Only the newest backup of each folder is shown.", more: "The newest {count} backups of each folder are shown." },
-    keepHow: "The setting “history” in the configuration says how many.",
-    off: "The history is turned off, so only the newest backup of each folder is shown. The setting “history” in the configuration turns it on.",
+    keep: { one: "Only the latest backup of each folder is shown.", more: "The latest {count} backups of each folder are shown." },
+    keepHow: "The number is configurable via the “history” setting in the configuration.",
+    off: "The history is turned off, so only the latest backup of each folder is shown. The “history” setting in the configuration turns it on.",
     older: "Show older backups",
     files: "{new} new and {changed} changed files",
     added: "{size} added",
@@ -530,7 +531,7 @@ export const texts = {
 
     runTitle: "Restoring your files",
     phases: {
-      looking: "Finding out how much there is…",
+      looking: "Calculating size…",
       fetching: "Fetching your files…",
       checking: "Checking the files…",
     },

@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 // program returns the app that was built, in ROOTCELLAR_WINDOW.
@@ -130,5 +132,21 @@ func TestWindowIsForTheConsoleToo(t *testing.T) {
 	}
 	if b, err := resources.Data(); err != nil || !strings.Contains(string(b), ">detached</consoleAllocationPolicy>") {
 		t.Errorf("the manifest does not say that it needs no console: %v", err)
+	}
+}
+
+func TestWindowFitsOnTheScreen(t *testing.T) {
+	for name, c := range map[string]struct{ room, want [2]int }{
+		"not known":                {[2]int{}, [2]int{920, 800}},
+		"a large screen":           {[2]int{3440, 1392}, [2]int{920, 800}},
+		"1080 pixels":              {[2]int{1920, 1032}, [2]int{920, 800}},
+		"1080 pixels at 125 %":     {[2]int{1536, 816}, [2]int{920, 776}},
+		"1080 pixels at 150 %":     {[2]int{1280, 672}, [2]int{920, 632}},
+		"a narrow, upright tablet": {[2]int{800, 1232}, [2]int{760, 800}},
+	} {
+		w, h := fitting(application.Rect{Width: c.room[0], Height: c.room[1]})
+		if [2]int{w, h} != c.want {
+			t.Errorf("%s: %d x %d, want %v", name, w, h, c.want)
+		}
 	}
 }
