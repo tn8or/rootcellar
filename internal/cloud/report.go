@@ -32,6 +32,7 @@ type Report struct {
 const (
 	Uploading = "Backing up"
 	Fetching  = "Fetching files that are only in the cloud"
+	Pausing   = "Waiting a few minutes, as the files cannot be fetched from the cloud right now"
 )
 
 const tellEvery = 2 * time.Second

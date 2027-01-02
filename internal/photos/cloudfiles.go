@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"runtime"
+	"strings"
 
 	"github.com/tn8or/rootcellar/internal/cloud"
 )
@@ -61,6 +62,8 @@ func about(err error) error {
 		return fmt.Errorf("%w: %v", cloud.ErrStopped, err)
 	case errors.Is(err, ErrNoSpace):
 		return cloud.ErrNoSpace
+	case errors.Is(err, ErrNoCloud): // which speaks of iCloud
+		return fmt.Errorf("%w: %s", cloud.ErrBusy, strings.TrimPrefix(err.Error(), ErrNoCloud.Error()+": "))
 	}
 	return err
 }

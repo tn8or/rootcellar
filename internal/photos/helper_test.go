@@ -46,10 +46,13 @@ func fakeHelper() {
 			late = fmt.Sprintf(`{"id":%d,"result":{"free":1,"usable":2}}`, r.ID)
 			continue
 		case "download":
-			if r.To != "/a" || r.Size != 7 || r.Floor != 5 {
+			if r.To != "/a" || r.Size != 7 || r.Floor != 5 && r.Floor != 6 {
 				os.Exit(1)
 			}
 			answer = `"error":{"kind":"space","text":""}`
+			if r.Floor == 6 {
+				answer = `"error":{"kind":"cloud","text":"Operation timed out"}`
+			}
 		case "evict":
 			answer = `"error":{"kind":"failed","text":"not now"}`
 		case "fetch":
@@ -106,6 +109,9 @@ func TestHelperForCloudFiles(t *testing.T) {
 	}
 	c := CloudFiles(s)
 	if err := c.Download(t.Context(), "/a", 7, 5); !errors.Is(err, cloud.ErrNoSpace) {
+		t.Error(err)
+	}
+	if err := c.Download(t.Context(), "/a", 7, 6); !errors.Is(err, cloud.ErrBusy) || strings.Contains(err.Error(), "iCloud") || !strings.HasSuffix(err.Error(), ": Operation timed out") {
 		t.Error(err)
 	}
 	if err := c.Evict(t.Context(), "/a"); err == nil || err.Error() != "not now" {

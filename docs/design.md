@@ -107,9 +107,10 @@ With `cloud_files: true` and Rootcellar.app on a Mac, they get into the backups 
 - **A file whose space was freed stays in every new snapshot.** restic takes it over from the backup before, as its size and time are the same. For that it is told to ignore the change time (`--ignore-ctime`), as macOS changes that one each time. The price: a change that keeps both the size and the time of a file is not seen in folders that are backed up like this. Programs hardly ever do that.
 - **Only what Rootcellar fetched is sent away again,** and only when the newest backup has it and it was not changed since. The list is in `cloud/fetched.json` in the data folder, and is written before the files are fetched, so it survives a crash. If the service refuses, as when its app does not run or the file is still being sent, it is tried again after the next backup.
 - **Free space:** nothing is fetched that would leave less than `cloud_keep_free` free, 10 GB if not set. A file that is too large for that is skipped, smaller ones are not, and `status` tells how much waits.
+- **A service that fails keeps no other away:** each account in `~/Library/CloudStorage` is on its own, and iCloud is one too. If one does not answer, as when it slows down after many files, it is left alone for 1, 2, 4 and then 8 minutes, and tried with one file in between. What there is gets backed up in the meantime. After that, it is not tried again in this backup, and the others go on. A file that fails for a reason of its own is tried three times.
 - **Files that could not be fetched** count as files that could not be read, with the reason. So they are in the history, and there is a mail if it lasts.
 - **Other folders get their turn** after an hour, as for the photos.
-- **How:** `rootcellar-photos` also reads the files, which makes macOS fetch them, and frees the space with `evictUbiquitousItem`. Only that program may have files fetched, so no other part does it by accident.
+- **How:** `rootcellar-photos` also has macOS fetch the files with file coordination, and frees the space with `evictUbiquitousItem`. Only that program may have files fetched, so no other part does it by accident.
 
 ## The Photos library
 
