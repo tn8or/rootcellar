@@ -375,6 +375,26 @@ func TestAppAccess(t *testing.T) {
 	want(true, Access{Known: true, Granted: true}, again...)
 	want(true, Access{Known: true, Granted: true})
 
+	// It waits for the first backup, until a person says no.
+	m.save(func(s *state.State) { s.Folders = nil })
+	m.job.refused = 2
+	m.job.Stop(t.Context())
+	m.job.Start(t.Context())
+	want(true, Access{Known: true, Waits: true}, again...)
+	if err := a.GoOnWithoutAccess(); err != nil || !m.dir.TakeRequests(nil, nil).WithoutAccess {
+		t.Errorf("%v, or nothing was asked for", err)
+	}
+	m.dir.RequestWithoutAccess()
+	want(false, Access{Known: true})
+
+	// Who no longer waits for the answer leaves a job that runs.
+	m.job.silent = true
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if got, err := a.Access(ctx, true); err != nil || got.Known || !m.job.status.Running {
+		t.Errorf("%+v, %v, running %v", got, err, m.job.status.Running)
+	}
+
 	if err := a.OpenAccessSettings(); err != nil || m.settings != 1 {
 		t.Errorf("%v, opened %d times", err, m.settings)
 	}
@@ -406,6 +426,29 @@ func TestOverviewOffersToInstall(t *testing.T) {
 	m.job.fails = map[string]error{"check": errors.New("not the app")}
 	if p := m.overview(m.app()).Problems[0]; p.Fix != "" || !strings.Contains(p.Do, "install") {
 		t.Errorf("without the app: %+v", p)
+	}
+}
+
+// Nothing is backed up yet, and both the window and status say so and how to go on.
+func TestTellsThatItWaitsForAccess(t *testing.T) {
+	m := newMachine(t)
+	m.job.status = service.Status{Installed: true, Running: true}
+	m.save(func(s *state.State) {
+		s.Folders, s.NoFullAccess = nil, true
+		s.Problems = map[string]state.Problem{engine.AccessProblem: {Kind: restic.WaitsForAccess.String(), Since: time.Now().Add(-time.Hour)}}
+	})
+	m.job.takeLock("run"+datadir.Hosted, true)
+	o := m.overview(m.app())
+	if p := o.Problems; len(p) != 1 || p[0].Code != "waits-for-access" || p[0].Fix != "access" || !o.Folders[0].NoAccess || o.Folders[0].Next != "" {
+		t.Errorf("%+v", o)
+	}
+	m.want(0, "status", nil, "Waiting for Full Disk Access", "backup")
+	if err := m.dir.RequestWithoutAccess(); err != nil {
+		t.Fatal(err)
+	}
+	o = m.overview(m.app())
+	if p := o.Problems; len(p) != 1 || p[0].Code != "no-full-access" || o.Folders[0].NoAccess {
+		t.Errorf("after a person said to go on: %+v", o)
 	}
 }
 

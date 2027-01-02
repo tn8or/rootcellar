@@ -346,12 +346,20 @@ func (c *call) fullAccess(version string, now datadir.HeldError) error {
 	if !now.NoFullAccess {
 		return nil
 	}
-	c.say(`
+	waits := c.awaitsAccess()
+	if waits {
+		c.say(`
+macOS keeps some files from Rootcellar, such as those of Mail, Messages and Safari, and
+maybe other folders, such as Documents and Desktop. The first backup waits until you have
+given Rootcellar access, or say that it is to go on without.`)
+	} else {
+		c.say(`
 macOS keeps some files from Rootcellar, such as those of Mail, Messages and Safari, so
 they are not backed up. Other folders, such as Documents and Desktop, may be kept from
-it too. Everything that Rootcellar can read is still backed up.
-
-To back them up too, open this page, if it does not open by itself:
+it too. Everything that Rootcellar can read is still backed up.`)
+	}
+	c.say(`
+To give the access, open this page, if it does not open by itself:
 
   System Settings, Privacy & Security, Full Disk Access
 
@@ -385,13 +393,21 @@ When you have turned on the access, run "rootcellar restart". See if it worked w
 	_, err := c.person.ask(c.ctx, "Press Enter when it is on, or to go on without it: ")
 	if errors.Is(err, errNoAnswer) { // nobody is there
 		c.say("")
+		if waits {
+			c.say(`
+Rootcellar does not have Full Disk Access, so the first backup waits. Nothing is backed up
+yet. When you have turned on the access, run "rootcellar restart". To back up without it, run
+
+  %s`, c.command("backup"))
+			return nil
+		}
 		later("does not have")
 		return nil
 	} else if err != nil {
 		return err
 	}
 	c.say("\nStarting Rootcellar again...")
-	now, runs, err := c.startAnew(version)
+	now, runs, err := c.startAnew(c.ctx, version)
 	switch {
 	case err != nil:
 		return err
@@ -402,6 +418,11 @@ When you have turned on the access, run "rootcellar restart". See if it worked w
 	case now.Repository == "":
 		c.say("\nRootcellar runs again, but has not told yet if it has the access. See it with\n\n  %s", c.command("status"))
 	case now.NoFullAccess:
+		if waits { // as the question said
+			if err := c.dir.RequestWithoutAccess(); err != nil {
+				return err
+			}
+		}
 		later("still does not have")
 	default:
 		c.say("\nRootcellar now has Full Disk Access, and backs up those files too.")
@@ -409,15 +430,17 @@ When you have turned on the access, run "rootcellar restart". See if it worked w
 	return nil
 }
 
-// startAnew stops and starts the job, and waits until it has told what it can open.
-func (c *call) startAnew(version string) (now datadir.HeldError, runs bool, err error) {
+// startAnew stops and starts the job, and waits until it has told what it can open, or wait ends.
+func (c *call) startAnew(wait context.Context, version string) (now datadir.HeldError, runs bool, err error) {
 	if err := c.Service.Stop(c.ctx); err != nil {
 		return now, false, c.startAgain(true, err)
 	}
 	if err := c.Service.Start(context.WithoutCancel(c.ctx)); err != nil {
 		return now, false, cannotStart(err)
 	}
-	now, runs = c.started(version, func(j datadir.HeldError) bool { return j.Repository != "" })
+	waiting := *c
+	waiting.ctx = wait
+	now, runs = waiting.started(version, func(j datadir.HeldError) bool { return j.Repository != "" })
 	return now, runs, nil
 }
 

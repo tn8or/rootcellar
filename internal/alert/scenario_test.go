@@ -606,11 +606,37 @@ func TestLongOutage(t *testing.T) {
 	})
 }
 
+// A first backup that waits is not silent.
+func TestFirstBackupWaitsForAccess(t *testing.T) {
+	const title = "the first backup waits for Full Disk Access"
+	simulate(t, func(t *testing.T, m *machine) {
+		refused := true
+		m.access = func() (string, bool) { return "/Users/me/Library/Mail", refused }
+		m.backup = func(context.Context, string) error {
+			if refused {
+				t.Error("a backup was made")
+			}
+			return nil
+		}
+		m.on(10 * time.Minute)
+		m.want()
+		m.on(10 * time.Minute)
+		if len(m.mails) == 1 && !strings.Contains(m.mails[0].body, `"rootcellar backup"`) {
+			t.Errorf("no way on in\n%s", m.mails[0].body)
+		}
+		m.want(title)
+		refused = false
+		m.on(5 * time.Minute)
+		m.want("solved: " + title)
+	})
+}
+
 // The mail about Full Disk Access does not wait for a backup that takes days, and does not
 // hide that a folder is not backed up.
 func TestFullDiskAccess(t *testing.T) {
 	const title = "macOS does not let Rootcellar read all files"
 	simulate(t, func(t *testing.T, m *machine) {
+		m.state.WithoutAccess = true
 		refused, backups := true, 0
 		m.access = func() (string, bool) { return "/Users/me/Library/Mail", refused }
 		m.backup = func(ctx context.Context, _ string) error {

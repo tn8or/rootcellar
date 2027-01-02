@@ -114,7 +114,9 @@ func (c *call) status() error {
 		if c.isPhotos(f.Path) {
 			working = c.sayPhotos(runs, now)
 		}
-		if s.waitsForPower(b, f, runsNow, now) {
+		if s.waitsForAccess(b) {
+			c.say("  Waiting for Full Disk Access. To back up without it, run: %s", c.command("backup"))
+		} else if s.waitsForPower(b, f, runsNow, now) {
 			c.say("  Waiting until this computer is plugged in, as on_battery is false in the configuration.\n  To back up now, run: %s", c.command("backup"))
 		} else if slices.Contains(waiting, f.Path) {
 			c.say("  Waiting for its turn. Running now: %s", c.folderName(runsNow))
@@ -354,6 +356,18 @@ func (s *session) waitsForPower(b background, f config.Folder, runsNow string, n
 		(st.Asked || !engine.NextBackup(f, st, now).After(now))
 }
 
+// waitsForAccess tells whether the first backup waits until Rootcellar has Full Disk
+// Access, or a person says to go on without. What was just asked for counts.
+func (s *session) waitsForAccess(b background) bool {
+	return b.running && s.state.NoFullAccess && s.awaitsAccess()
+}
+
+// awaitsAccess is engine.AwaitsAccess, where a person may just have said not to wait,
+// or asked for a backup, which says the same.
+func (s *session) awaitsAccess() bool {
+	return engine.AwaitsAccess(s.state) && !s.dir.WithoutAccessRequested() && !slices.ContainsFunc(folderPaths(s.cfg.Folders), s.dir.BackupRequested)
+}
+
 // issues returns what is wrong now.
 func (s *session) issues(b background) []alert.Issue {
 	alerter := s.alerter()
@@ -369,6 +383,10 @@ func (s *session) issues(b background) []alert.Issue {
 	// counts, and so does one that has failed since, before it got as far as to the photos.
 	if key := engine.FolderProblem + s.photosFolder(); s.state.Problems[key].Kind == restic.PhotosIncomplete.String() && s.photosWaitForSpace() {
 		delete(s.state.Problems, key) // which is not saved
+	}
+	if p := s.state.Problems[engine.AccessProblem]; p.Kind == restic.WaitsForAccess.String() && !s.awaitsAccess() {
+		p.Kind = restic.NoFullAccess.String() // which is not saved, as the copy that runs soon finds out
+		s.state.Problems[engine.AccessProblem] = p
 	}
 	issues := alerter.Issues()
 	for _, found := range s.found(alerter, b) {

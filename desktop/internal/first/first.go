@@ -35,6 +35,7 @@ type Engine interface {
 	Places(ctx context.Context) (cli.Places, error)
 	Access(ctx context.Context, again bool) (cli.Access, error)
 	OpenAccessSettings() error
+	GoOnWithoutAccess() error
 }
 
 // Flow is the way through the pages. The fields must be set before it is used.
@@ -68,19 +69,20 @@ type Flow struct {
 func (f *Flow) Funcs() map[string]bridge.Func {
 	funcs := f.newFuncs()
 	maps.Copy(funcs, map[string]bridge.Func{
-		"chooseFile":   bridge.Call(f.chooseFile),
-		"dropFile":     bridge.Call(f.dropFile),
-		"openSetup":    bridge.Call(f.openSetup),
-		"useSetup":     bridge.Call(f.useSetup),
-		"resumeSetup":  bridge.Call(f.resumeSetup),
-		"install":      bridge.Call(f.install),
-		"placed":       bridge.Call(f.placed),
-		"forgetOpened": bridge.Call(f.forgetOpened),
-		"cancel":       bridge.Call(f.cancel),
-		"access":       bridge.Call(f.access),
-		"openAccess":   bridge.Call(f.openAccess),
-		"leaveSetup":   bridge.Call(f.leave),
-		"finish":       bridge.Call(f.finish),
+		"chooseFile":    bridge.Call(f.chooseFile),
+		"dropFile":      bridge.Call(f.dropFile),
+		"openSetup":     bridge.Call(f.openSetup),
+		"useSetup":      bridge.Call(f.useSetup),
+		"resumeSetup":   bridge.Call(f.resumeSetup),
+		"install":       bridge.Call(f.install),
+		"placed":        bridge.Call(f.placed),
+		"forgetOpened":  bridge.Call(f.forgetOpened),
+		"cancel":        bridge.Call(f.cancel),
+		"access":        bridge.Call(f.access),
+		"openAccess":    bridge.Call(f.openAccess),
+		"withoutAccess": bridge.Call(f.withoutAccess),
+		"leaveSetup":    bridge.Call(f.leave),
+		"finish":        bridge.Call(f.finish),
 	})
 	return funcs
 }
@@ -354,17 +356,25 @@ func (f *Flow) access(_ context.Context, args struct{ Again bool }) (cli.Access,
 	return f.Access(args.Again)
 }
 
-// Access is Engine.Access. It may start the background job again.
-func (f *Flow) Access(again bool) (cli.Access, error) {
-	f.Work.Lock()
-	defer f.Work.Unlock()
-	f.Quiet.Store(true)
-	defer f.Quiet.Store(false)
-	a, err := f.Engine.Access(context.Background(), again)
-	if err != nil {
-		return a, Shown(err)
+// Access is Engine.Access. It may start the background job again. That is always done to its end,
+// but Cancel ends the wait for what the job finds. macOS offers to quit the app and open it again
+// just when the access is given, and does not open one that says that it must wait.
+func (f *Flow) Access(again bool) (a cli.Access, err error) {
+	err = f.cancellable(func(ctx context.Context) error {
+		f.Quiet.Store(true)
+		defer f.Quiet.Store(false)
+		a, err = f.Engine.Access(ctx, again)
+		return err
+	})
+	return a, err
+}
+
+// withoutAccess is for when the person does not want to give the access.
+func (f *Flow) withoutAccess(context.Context, struct{}) (any, error) {
+	if err := f.Engine.GoOnWithoutAccess(); err != nil {
+		return nil, Shown(err)
 	}
-	return a, nil
+	return nil, nil
 }
 
 func (f *Flow) openAccess(context.Context, struct{}) (any, error) {

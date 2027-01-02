@@ -22,6 +22,7 @@ var (
 
 func TestAccessIsAskedForBeforeEachBackup(t *testing.T) {
 	b := newBench(t, every4h("/a"), every4h("/b")).maintained()
+	b.State.WithoutAccess = true
 	refused, asked := true, 0
 	b.Access = func() (string, bool) {
 		asked++
@@ -52,6 +53,42 @@ func TestAccessIsAskedForBeforeEachBackup(t *testing.T) {
 	b.wantEvents(12 * time.Hour)
 	if b.saved().NoFullAccess {
 		t.Error("it is still in the state")
+	}
+}
+
+// Until the first backup has begun, macOS would ask about one folder after the other.
+func TestFirstBackupWaitsForAccess(t *testing.T) {
+	waits := Event{Problem: AccessProblem, Kind: restic.WaitsForAccess}
+	for name, tc := range map[string]struct {
+		then func(b *bench, refused *bool)
+		want []Event
+	}{
+		"given":            {func(_ *bench, refused *bool) { *refused = false }, []Event{accessGiven}},
+		"without":          {func(b *bench, _ *bool) { b.GoOnWithoutAccess() }, []Event{noAccess}},
+		"asked for backup": {func(b *bench, _ *bool) { b.BackUpSoon("/b") }, []Event{noAccess}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newBench(t, every4h("/a"), every4h("/b"))
+			refused := true
+			b.Access = func() (string, bool) { return "/Users/me/Library/Mail", refused }
+			b.wantEvents(0, waits)
+			b.wantEvents(24*time.Hour, waits)
+			if len(b.repo.calls) > 0 {
+				t.Fatalf("calls %q", b.repo.calls)
+			}
+			b.State = b.saved() // as after a restart
+			tc.then(b, &refused)
+			b.wantEvents(25*time.Hour, tc.want...)
+			backups := 0
+			for _, call := range b.repo.calls {
+				if strings.HasPrefix(call, "backup") {
+					backups++
+				}
+			}
+			if backups != 2 {
+				t.Errorf("calls %q", b.repo.calls)
+			}
+		})
 	}
 }
 

@@ -986,6 +986,27 @@ func TestInstallAsksForAccess(t *testing.T) {
 	}
 }
 
+// On a new computer, the answer decides if the first backup waits.
+func TestInstallWaitsForAccess(t *testing.T) {
+	for typed, without := range map[string]bool{"\n": true, "": false} {
+		m := newMachine(t)
+		m.save(func(s *state.State) { s.Folders = nil })
+		m.program.In = strings.NewReader(typed)
+		m.job.refused = 2
+		says, did := "so the first backup waits", slices.Clone(installedAnew)
+		if without {
+			says = "still does not have Full Disk Access"
+		}
+		if without {
+			did = append(did, "stop while run has the lock", "start")
+		}
+		m.want(0, "install", did, "The first backup waits until", says)
+		if got := m.dir.WithoutAccessRequested(); got != without {
+			t.Errorf("typed %q: goes on without the access: %v", typed, got)
+		}
+	}
+}
+
 // After the answer, a job that does not start must not look like one that has the access.
 func TestInstallCannotRestartForAccess(t *testing.T) {
 	for name, tc := range map[string]struct {

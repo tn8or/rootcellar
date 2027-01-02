@@ -480,6 +480,30 @@ test("the access is for later", async (t) => {
   await title(page, states.access.headline);
 });
 
+test("the first backup waits for the access", async (t) => {
+  let overview = states.none;
+  const { page, count } = await open(t, good({ overview: () => overview, install: () => { overview = states.waits; return { ...installed, noFullAccess: true, waits: true }; },
+    withoutAccess: () => { overview = fresh(states.access); return null; } }));
+  await until(page, "start");
+  await page.getByText("The first backup waits until then").waitFor();
+  assert.ok(!(await button(page, "Later").isVisible()));
+  await button(page, "Back up without it").click();
+  await title(page, "Rootcellar is set up");
+  assert.equal(count("withoutAccess"), 1);
+
+  // The state has the same choice, and a way back that decides nothing.
+  const later = await open(t, { overview: states.waits });
+  await title(later.page, states.waits.headline);
+  assert.equal(await later.page.getByText("Waiting for Full Disk Access").count(), 2);
+  if (process.env.PICTURES) await later.page.screenshot({ path: `${process.env.PICTURES}/waits.png` });
+  await button(later.page, "Give access").click();
+  await button(later.page, "Back up without it").waitFor();
+  if (process.env.PICTURES) await later.page.screenshot({ path: `${process.env.PICTURES}/waits-access.png` });
+  await button(later.page, "Back").click();
+  await title(later.page, states.waits.headline);
+  assert.equal(later.count("withoutAccess"), 0);
+});
+
 test("the app opens again in its new place", async (t) => {
   const { page, count } = await open(t, good({ install: { ...installed, restarts: true } }), { clock: true });
   await until(page, "start");
@@ -578,6 +602,7 @@ const pages = {
   "6-start": [async (page) => { await until(page, "use"); await title(page, "Ready to start"); }],
   "6-start-windows": [async (page) => { await until(page, "use"); await title(page, "Ready to start"); }, { about: windows }],
   "7-access": [async (page) => { await until(page, "start"); await title(page, "Let Rootcellar read all your files"); }, { install: { ...installed, noFullAccess: true } }],
+  "7-access-waits": [async (page) => { await until(page, "start"); await page.getByText("The first backup waits").waitFor(); }, { install: { ...installed, noFullAccess: true, waits: true } }],
   "6-newer": [async (page) => { await until(page, "start"); await title(page, "A newer Rootcellar is here already"); },
     { install: fail("newer-installed", "Version 0.1.50 of Rootcellar is installed on this computer, and this one is version 0.1.42.", "") }],
   "7-access-other": [async (page) => { await until(page, "start"); await page.getByText("There is another copy").waitFor(); },

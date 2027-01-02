@@ -102,7 +102,7 @@ type Event struct {
 
 // Engine runs everything for one machine. All fields but AfterTick, KeepAwake, OnBattery,
 // Access, Done and Remember must be set. Only one of its methods may run at a time, but AfterTick
-// and Done may call BackUpSoon, ForgetFolder and ResumeCleanup.
+// and Done may call BackUpSoon, ForgetFolder, ResumeCleanup and GoOnWithoutAccess.
 type Engine struct {
 	Cfg       *config.Config
 	State     *state.State
@@ -124,7 +124,8 @@ type Engine struct {
 	OnBattery func() bool
 
 	// Access, if set, tells whether macOS keeps this program out of a folder that is to be
-	// backed up, and which. It is asked when Run starts and before each backup.
+	// backed up, and which. It is asked when Run starts and before each backup. Until the first
+	// backup, Run starts nothing by itself while the answer is yes; see AwaitsAccess.
 	Access func() (path string, refused bool)
 
 	// Done is called after each backup, unless ctx ended it.
@@ -137,7 +138,7 @@ type Engine struct {
 	reported map[string]bool // open problems with an event in this pass
 	again    map[string]bool // folders that a person asked to back up while their backup ran
 	hurry    bool            // whether Run should not wait for its next Tick
-	starting bool            // whether Run has not done its first pass yet
+	starting bool            // whether the next pass is to look at the access, as the first one of Run
 	held     bool            // whether the prune is due but held back, as holdPrune found
 }
 
@@ -295,6 +296,9 @@ func (e *Engine) BackUpSoon(path string) {
 	s := e.State.Folders[path]
 	s.Asked, s.ByPerson = true, true
 	e.State.Folders[path] = s
+	if e.State.NoFullAccess && AwaitsAccess(e.State) { // what a person asks for does not wait
+		e.GoOnWithoutAccess()
+	}
 	if err := e.State.Save(e.StatePath); err != nil {
 		log.Printf("the state was not saved: %v", err) // the next save may work
 	}
@@ -361,6 +365,31 @@ func (e *Engine) ResumeCleanup(anyway bool) error {
 	return p.saveErr
 }
 
+// AwaitsAccess tells whether the first backup waits if macOS keeps files from us. Without Full
+// Disk Access, macOS asks the person about one folder after the other as they are read, while
+// they try to turn it on. A computer where a backup has begun before goes on, as does one where
+// a person has said so.
+func AwaitsAccess(s *state.State) bool {
+	if s.WithoutAccess {
+		return false
+	}
+	for _, f := range s.Folders {
+		if !f.LastAttempt.IsZero() || !f.LastSuccess.IsZero() {
+			return false
+		}
+	}
+	return true
+}
+
+// GoOnWithoutAccess is for when a person has said that the backups are not to wait for the access.
+func (e *Engine) GoOnWithoutAccess() {
+	e.State.WithoutAccess, e.hurry = true, true
+	e.starting = true // so that the next pass reports the access anew, as nothing waits for it now
+	if err := e.State.Save(e.StatePath); err != nil {
+		log.Printf("the state was not saved: %v", err) // the next save may work
+	}
+}
+
 // newPass begins a pass, if the recovery code is confirmed.
 func (e *Engine) newPass() (*pass, error) {
 	if !e.State.RecoveryConfirmed {
@@ -404,7 +433,14 @@ func (p *pass) mustWait(folder string) bool {
 func (e *Engine) lookAtPower() { e.State.Unplugged = e.OnBattery != nil && e.OnBattery() }
 
 func (p *pass) run(ctx context.Context) {
+	if AwaitsAccess(p.State) {
+		p.lookAtAccess()
+		p.save()
+	}
 	for _, f := range p.Due(p.now()) {
+		if p.State.NoFullAccess && AwaitsAccess(p.State) {
+			break
+		}
 		if !p.mustWait(f.Path) && !p.backup(ctx, f) {
 			return
 		}
@@ -959,7 +995,11 @@ func (p *pass) lookAtAccess() {
 	path, refused := p.Access()
 	p.State.NoFullAccess = refused
 	if refused {
-		p.report(AccessProblem, restic.NoFullAccess, "macOS refused to open "+path)
+		kind := restic.NoFullAccess
+		if AwaitsAccess(p.State) {
+			kind = restic.WaitsForAccess
+		}
+		p.report(AccessProblem, kind, "macOS refused to open "+path)
 	}
 	p.reportSolved()
 }

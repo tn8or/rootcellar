@@ -477,23 +477,24 @@ export class Setup {
     this.#page("finish", { title: words.finishTitle });
     const access = await this.#work(words.finishing, "access", { again: false }, { failed: () => true });
     if (this.#step !== "finish") return;
-    await this.#next(!!access?.known && !access.granted);
+    await this.#next(!!access?.known && !access.granted, access?.waits);
   }
 
   #afterInstall() {
-    const { state, app, noFullAccess } = this.#installed;
-    if (state !== "kept") return this.#updating ? this.#updated() : this.#next(noFullAccess);
+    const { state, app, noFullAccess, waits } = this.#installed;
+    if (state !== "kept") return this.#updating ? this.#updated() : this.#next(noFullAccess, waits);
     return this.#page("kept", { title: words.keptTitle, body: [paragraph(fill(this.#updating ? words.updateKept : words.keptText, { app }), "copy")], back: [words.back, () => this.leave()] });
   }
 
-  #next(noAccess) {
-    if (noAccess && this.#system() === "darwin") return this.access(false);
+  #next(noAccess, waits) {
+    if (noAccess && this.#system() === "darwin") return this.access(false, waits);
     return this.#done();
   }
 
   // access helps the person to let Rootcellar read all files. alone means that they came from
-  // the state for that, and go back there.
-  access(alone = true) {
+  // the state for that, and go back there. waits means that the first backup waits for it, so
+  // that to go on without it is a choice of its own.
+  access(alone = true, waits = false) {
     this.#onlyAccess = alone;
     const steps = make("ol", "steps", ...words.accessSteps.map((text) => make("li", "", text)));
     const next = () => (alone ? this.leave() : this.#done());
@@ -504,10 +505,14 @@ export class Setup {
       if (!opened || visit !== this.#visit) return;
       this.#look();
     };
+    const without = async () => {
+      const visit = this.#visit;
+      if (await this.#work(words.accessGoingOn, "withoutAccess") !== undefined && visit === this.#visit) next();
+    };
     const missing = paragraph(fill(words.accessMissing, { app: words.accessApp }), "quiet copy");
     const places = make("div");
-    this.#page("access", { title: words.accessTitle, text: words.accessText, body: [steps, missing, places],
-      main: [words.accessOpen, open], other: [words.later, next] });
+    this.#page("access", { title: words.accessTitle, text: waits ? `${words.accessText} ${words.accessWaits}` : words.accessText, body: [steps, missing, places],
+      main: [words.accessOpen, open], other: waits ? [words.accessWithout, without] : [words.later, next], back: waits && alone ? [words.back, next] : undefined });
     const visit = this.#visit;
     this.#placed().then((placed) => {
       if (visit !== this.#visit || !placed) return;

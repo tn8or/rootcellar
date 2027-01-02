@@ -91,7 +91,9 @@ function updateFolder(row, folder) {
   showPath(part(row, "where"), folder.path, name);
   say(part(row, "photos"), folder.photos.join("\n"));
   const times = [fill(texts.last, { time: folder.lastBackup })];
-  if (folder.noPower) {
+  if (folder.noAccess) {
+    times.push(texts.noAccess);
+  } else if (folder.noPower) {
     times.push(texts.noPower);
     if (folder.cutOff) times.push(texts.cutOff);
   } else if (folder.waitsFor) {
@@ -142,9 +144,9 @@ function makeProblem(element) {
 }
 
 // solve does what the button of a problem is for.
-function solve(button, fix) {
+function solve(button, fix, code) {
   if (acting) return;
-  const pages = { install: () => setup.resume(), update: () => setup.update(), access: () => setup.access() };
+  const pages = { install: () => setup.resume(), update: () => setup.update(), access: () => setup.access(true, code === "waits-for-access") };
   (pages[fix] ?? (() => act(button, fix)))();
 }
 
@@ -153,7 +155,7 @@ function solve(button, fix) {
 function updateProblem(row, problem, offered, headline = "") {
   const button = part(row, "solve");
   say(button, problem.fix && problem.fix !== offered ? texts.fix[problem.fix] : "");
-  button.onclick = () => solve(button, problem.fix);
+  button.onclick = () => solve(button, problem.fix, problem.code);
   say(part(row, "title"), problem.code === headline ? "" : shortTitle(problem));
   const where = part(row, "where");
   where.hidden = !problem.folder || isPhotos(problem.folder);
@@ -194,7 +196,7 @@ function showOverview(overview) {
   const fix = element("fix");
   say(fix, fixable ? texts.fix[fixable.fix] : "");
   say(element("restore"), texts.getBack);
-  fix.onclick = () => solve(fix, fixable.fix);
+  fix.onclick = () => solve(fix, fixable.fix, fixable.code);
   if (fixable?.fix === "start") element("answer-start").hidden = true; // one is enough
   // Where nothing runs, it could only fail.
   const stopped = overview.level === "stopped";

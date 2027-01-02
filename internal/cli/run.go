@@ -257,6 +257,10 @@ func (s *session) doRequests(e *engine.Engine) (mailWorks bool) {
 	if asked.MailWorks {
 		s.state.MailError = state.MailError{} // AfterTick saves it
 	}
+	if asked.WithoutAccess {
+		log.Print("asked to back up without Full Disk Access")
+		e.GoOnWithoutAccess()
+	}
 	if asked.Resume || asked.ResumeAnyway {
 		log.Print("asked to start the cleanup again")
 		if err := e.ResumeCleanup(asked.ResumeAnyway); err != nil {

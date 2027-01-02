@@ -19,8 +19,9 @@ const (
 	requestPrefix = "request-"
 	resumeRequest = requestPrefix + "resume-cleanup"
 
-	resumeAnywayRequest = resumeRequest + "-anyway"
-	mailWorksRequest    = requestPrefix + "mail-works"
+	resumeAnywayRequest  = resumeRequest + "-anyway"
+	mailWorksRequest     = requestPrefix + "mail-works"
+	withoutAccessRequest = requestPrefix + "without-access"
 )
 
 func backupRequest(folder string) string { return folderRequest("backup-", folder) }
@@ -57,18 +58,29 @@ func (d Dir) RequestResume(anyway bool) error {
 // RequestMailWorks tells the running copy that a test mail was sent.
 func (d Dir) RequestMailWorks() error { return d.request(mailWorksRequest) }
 
+// RequestWithoutAccess tells the running copy, or the next one, that the first backup is not to
+// wait for Full Disk Access.
+func (d Dir) RequestWithoutAccess() error { return d.request(withoutAccessRequest) }
+
+// WithoutAccessRequested tells whether the running copy has not yet seen a RequestWithoutAccess.
+func (d Dir) WithoutAccessRequested() bool {
+	_, err := os.Lstat(d.path(withoutAccessRequest))
+	return err == nil
+}
+
 func (d Dir) request(name string) error {
 	return os.WriteFile(d.path(name), nil, 0o600)
 }
 
 // Requests is what other copies have asked for.
 type Requests struct {
-	Backups      []string // folders
-	Forget       []string // folders whose backups are deleted
-	Resume       bool     // the cleanup
-	ResumeAnyway bool     // the same, without a check that found nothing
-	MailWorks    bool     // a test mail was sent
-	Unknown      []string // the names of the others
+	Backups       []string // folders
+	Forget        []string // folders whose backups are deleted
+	Resume        bool     // the cleanup
+	ResumeAnyway  bool     // the same, without a check that found nothing
+	MailWorks     bool     // a test mail was sent
+	WithoutAccess bool     // the first backup is not to wait for Full Disk Access
+	Unknown       []string // the names of the others
 }
 
 // TakeRequests removes all requests and returns what they ask for. folders are those
@@ -100,6 +112,7 @@ func (d Dir) TakeRequests(folders, known []string) Requests {
 	}
 	r.Resume, r.ResumeAnyway = take(resumeRequest), take(resumeAnywayRequest)
 	r.MailWorks = take(mailWorksRequest)
+	r.WithoutAccess = take(withoutAccessRequest)
 	r.Unknown = slices.Sorted(maps.Keys(asked))
 	return r
 }

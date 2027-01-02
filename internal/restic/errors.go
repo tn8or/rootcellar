@@ -45,7 +45,10 @@ const (
 	KeptByTarget // a rule of the storage protects the backups, so nothing is deleted
 	LocksKept    // such a rule also protects restic's locks, which must come and go
 
-	lastKind = LocksKept
+	// WaitsForAccess is NoFullAccess before the first backup, which waits for it.
+	WaitsForAccess
+
+	lastKind = WaitsForAccess
 )
 
 // Kinds returns every Kind.
@@ -66,6 +69,7 @@ var kindNames = map[Kind]string{
 	NoFullAccess: "no-full-access", CannotStart: "cannot-start", TargetRefused: "target-refused",
 	PhotosRefused: "photos-refused", PhotosIncomplete: "photos-incomplete",
 	KeyRejected: "key-rejected", NoBucket: "no-bucket", KeptByTarget: "kept-by-target", LocksKept: "locks-kept",
+	WaitsForAccess: "waits-for-access",
 }
 
 func (k Kind) String() string {
