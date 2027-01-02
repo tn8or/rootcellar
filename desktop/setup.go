@@ -19,13 +19,21 @@ func (s *shell) newFlow() first.Flow {
 		dir = os.TempDir() // where it is soon gone, which only costs the last page
 	}
 	return first.Flow{Engine: s.engine, Work: &s.acting, Quiet: &s.restarting,
-		Choose: s.chooseFile, Restart: s.restartInto, Marker: filepath.Join(dir, "setup-unfinished")}
+		Choose: s.chooseFile, ChoosePlace: s.chooseTarget,
+		Copy:    func(text string) bool { return s.app.Clipboard.SetText(text) },
+		Browse:  openPage,
+		Restart: s.restartInto, Marker: filepath.Join(dir, "setup-unfinished")}
 }
 
 // chooseFile lets the person choose the setup file. It returns "" if they do not choose one.
 func (s *shell) chooseFile() (string, error) {
 	// No filter, as a file may have got another name on its way.
 	return s.choose(s.app.Dialog.OpenFile().SetTitle("Choose the setup file").CanChooseFiles(true).ResolvesAliases(true))
+}
+
+// chooseTarget lets the person choose where the backups go.
+func (s *shell) chooseTarget() (string, error) {
+	return s.choose(s.app.Dialog.OpenFile().SetTitle("Choose where to keep the backups").CanChooseFiles(false).CanChooseDirectories(true).CanCreateDirectories(true).ResolvesAliases(true))
 }
 
 // chooseWhat lets the person choose what to back up or to leave out.

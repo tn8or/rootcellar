@@ -271,7 +271,7 @@ func newMachine(t *testing.T) *machine {
 			return passed
 		},
 		openAccessSettings: func(context.Context) error { m.settings++; return nil },
-		checkTarget:        func(string) error { return nil }, // or Windows refuses the folder of a test
+		CheckTarget:        func(string) error { return nil }, // or Windows refuses the folder of a test
 	}
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
 	return m

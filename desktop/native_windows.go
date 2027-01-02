@@ -85,8 +85,8 @@ func messageBox(title, text string, kind uint32) (pressed int32) {
 // openFolder shows a folder in the Explorer. The verb opens nothing but folders.
 func openFolder(path string) error { return shellExecute("explore", path) }
 
-// openWebsite shows the website in the browser of the person.
-func openWebsite() error { return shellExecute("open", website) }
+// openPage shows a page on the web in the browser of the person.
+func openPage(address string) error { return shellExecute("open", address) }
 
 func shellExecute(verb, what string) error {
 	v, err := windows.UTF16PtrFromString(verb)

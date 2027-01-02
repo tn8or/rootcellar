@@ -25,6 +25,8 @@ type Change struct {
 	ExcludeIn  map[string]Rules  `json:"excludeIn"`  // by folder
 	CloudFiles *bool             `json:"cloudFiles"` // nil to leave it
 	Photos     *PhotosChange     `json:"photos"`     // nil to leave it
+	// Target is nil to leave it. The page for folders cannot change it.
+	Target *string `json:"-"`
 }
 
 // PhotosChange is how the Photos library should be backed up. The sizes are in whole gigabytes,
@@ -130,6 +132,11 @@ func Edit(text []byte, change Change) ([]byte, error) {
 	}
 	if change.Photos != nil {
 		if err := e.setPhotos(*change.Photos); err != nil {
+			return nil, err
+		}
+	}
+	if t := change.Target; t != nil && *t != e.means.rest.Target {
+		if err := e.setTarget(*t); err != nil {
 			return nil, err
 		}
 	}
@@ -417,6 +424,15 @@ func (e *editor) setCloudFiles(on bool) error {
 		return e.setScalar(old, fmt.Sprint(on), means)
 	}
 	return e.addSetting(fmt.Sprintf("cloud_files: %v", on), CloudFilesSetting(on), means)
+}
+
+func (e *editor) setTarget(target string) error {
+	means := func(m *meaning) { m.rest.Target = target }
+	if old, ok := find(e.root, "target", e.limit); ok {
+		return e.setScalar(old, target, means)
+	}
+	line := "target: " + quote(target)
+	return e.addSetting(line, line+"\n", means)
 }
 
 // setPhotos changes what is different, and no more, so that a size that was left out is still

@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 
 // The pages for somebody who was given a setup file: the file, its password, what will be
-// backed up, the start, and the access on a Mac. Each has one main thing to do.
+// backed up, the start, and the access on a Mac. Each has one main thing to do. Without a file,
+// those in newsetup.js come before the start.
 import { bridge } from "./bridge.js";
+import { NewSetup } from "./newsetup.js";
 import { baseName, isPhotos, shortName, showPath } from "./paths.js";
 import { fill, texts } from "./texts.js";
 
@@ -164,6 +166,7 @@ export class Setup {
 
   #forget() {
     if (this.#working) return;
+    for (const secret of element("setup-body").querySelectorAll(".entry input[type=password]")) secret.value = "";
     const field = document.getElementById("password");
     if (this.#step === "preview") {
       this.#close();
@@ -178,6 +181,20 @@ export class Setup {
   #close() {
     this.#preview = null;
     bridge.call("forgetOpened").catch(() => {});
+  }
+
+  // begin makes a setup without a file, or goes on with one that was begun.
+  begin() {
+    this.#file = "";
+    this.#preview = this.#others = this.#installed = null;
+    new NewSetup({
+      page: (...args) => this.#page(...args),
+      work: (...args) => this.#work(...args),
+      say: (...args) => this.#say(...args),
+      leave: () => this.leave(),
+      resume: () => this.resume(),
+      finished: (imported) => this.#imported(imported),
+    }, this.#system).open();
   }
 
   // file asks for the file. A problem with one that was dropped elsewhere is shown here.
@@ -564,8 +581,8 @@ export class Setup {
       ...(overview?.problems.some(isAccess) ? [paragraph(words.doneAccess, "note")] : []),
       ...(placed ? this.#otherCopy(placed) : []),
       ...(placed?.version && placed.before ? [paragraph(upper(fill(words.replaced, placed)), "quiet")] : []),
-      make("section", "", make("h2", "", words.codeTitle), paragraph(words.codeText)),
-      make("section", "", make("h2", "", words.deleteTitle), paragraph(this.#file ? fill(words.deleteNamed, { file: this.#file }) : words.deleteText, "copy")),
+      make("section", "", make("h2", "", words.codeTitle), paragraph(placed?.own ? words.codeOwn : words.codeText)),
+      ...(placed?.own ? [] : [make("section", "", make("h2", "", words.deleteTitle), paragraph(this.#file ? fill(words.deleteNamed, { file: this.#file }) : words.deleteText, "copy"))]),
     ];
     this.#page("done", { title, body, main: [words.showState, () => {
       bridge.call("finish").catch(() => {});

@@ -67,6 +67,10 @@ if (require.main === module) {
     placed: { app: "/Applications/Rootcellar.app", other: "", version: "version 0.1.42", before: "" },
     access: { known: true, granted: false },
     folders: folders.settings, pickFolder: folders.picked, pickRule: folders.rules, history: history.history, unsaved: null, saveFolders: { state: "used" } };
+  // Without a file: the key is unknown to the server until it is added.
+  let allowed = false;
+  Object.assign(answers, { begunSetup: setup.begun, pickPlace: { path: "/Volumes/Backup disk" }, askServer: setup.offered, approveServer: null, ownKey: setup.key,
+    newCode: setup.code, confirmCode: { others: null }, copyText: null, openHelp: null });
   // What is restored takes 20 seconds here.
   let began = 0;
   const restoring = () => {
@@ -77,6 +81,12 @@ if (require.main === module) {
   Object.assign(answers, { backups: state.setup === "done" ? restore.history : restore.others, restorePlace: restore.place, oldBackups: restore.old, deleteBackups: restore.deleted });
   serve((name, args) => {
     if (name === "historyOf") return [5, 4].includes(args.id) ? history.failed : history.files;
+    if (name === "setPlace") return args.place.kind === "server" ? setup.onServer : setup.onDisk;
+    if (name === "installKey") allowed = true;
+    if (name === "checkPlace") {
+      if (!allowed) throw { code: "key-rejected", text: "The server does not let this computer log in yet.", do: "Add the key of this computer to the server." };
+      return { hasBackups: false };
+    }
     if (name === "listBackup") return args.path.endsWith("/Documents") ? restore.top : restore.work;
     if (name === "restore") began = Date.now();
     if (name === "cancelRestore" || name === "leaveRestore") began = 0;

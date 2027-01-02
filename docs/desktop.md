@@ -94,6 +94,17 @@ The errors of what the person asks for have a code too. Those for the first star
 | `newer-installed` | A newer version is installed. Nothing was changed, and the page asks which one to use |
 | `busy`, `window`, `not-set-up`, `no-program`, `does-not-start`, `other` | The text says it all |
 
+Those for a setup without a file, beside `cancelled`, `not-reachable`, `running`, `busy` and `other`:
+
+| Code | What it means for the page |
+|---|---|
+| `bad-place` | The place cannot be used. The page stays, with what was typed |
+| `no-place`, `not-approved` | A step before this one is missing |
+| `key-rejected` | The server does not know the key of this computer yet, so the page for that is next |
+| `wrong-password` | The Storage Box does not take the password. The page stays |
+| `has-backups` | There are backups that this computer has no key to. Nothing was made |
+| `wrong-code` | What was typed is not the recovery code. The page stays |
+
 Those for folders and exclude rules:
 
 | Code | What it means for the page |
@@ -144,6 +155,21 @@ Those for old backups and restoring files:
 - **The last page** says that the backups have started only if a backup runs or the level is `ok`. Otherwise it says that Rootcellar is starting, that not all is well, or that it is not known.
 - **Another version that is installed:** an older one is replaced, and the last page tells which. For a newer one, the page asks first, with "Keep the newer one" as the main button. On a Mac, the newer app then opens, and the person goes on there. On Windows, the installed program is told to run the backups. The command `install` replaces it without a question, as before. Programs on Windows have no number, so the time of their commit is compared.
 - **Backups of another computer:** the page offers to restore files first, with the pages below. They need the setup, and not the background job. After that, the person comes back here to start the backups.
+
+### Without a file
+
+`newsetup.js`, `first/new.go` and `app_new.go` are the same three parts for a setup that the person makes here. It is the command `setup` in steps that can each be done again.
+
+- **The order:** the place, the server's fingerprint, the key, the folders, and the recovery code last. The setup counts from the moment the code is confirmed, so there is no state with backups and no code.
+- **Another kind of place** is one more entry in `kinds` in `newsetup.js` and in `placeKinds` in `app_new.go`. Go tells the page what comes next (`next` in `cli.NewSetup`), so a kind without a server to approve needs no other change to the way through the pages.
+- **The place** is written to the configuration at once. If there was none, or only the example of `setup`, a new one is made, with the whole home folder and the suggested excludes. Otherwise only `target` is changed, and the rest stays as it was written. Nothing is made at the place before the recovery code is.
+- **A disk or a network folder** is chosen in the dialog of the system. Go remembers it, and the page cannot name one. The backups get the folder `Rootcellar` in it, unless what was chosen has backups itself. Windows is asked at once if the service may use it, by the same rules as `install`, and not first at the end.
+- **The server** is asked for its key, and only the key that the person has seen can be approved. Before that, no password and no login is sent.
+- **The key on a Storage Box:** Hetzner has the command `install-ssh-key` for it, on port 23. Rootcellar logs in once with the password of the account and runs it. The password is not saved, and the page empties its field after use, or after 5 minutes where nobody sees the window. For other servers, and for who prefers it, the page shows the line to add.
+- **Backups that are there already:** the place is opened with the own key, or one that fits nothing. If there are backups that it does not open, the page says so, and the person can join them with their recovery code or choose another place. Nothing is ever made over them. After joining, the page about another computer comes, as with a file.
+- **Closed halfway:** the first page says that the setup is not finished, and its button goes on from what is there. A code that was shown but not confirmed is replaced by a new one. After the code was confirmed, it goes on as after an import. The file `setup-unfinished.own` lets the last page know that there is no setup file to delete.
+- **The code and the key** are copied by Go, from its own memory. The page can only say which of them. It can also open two pages at Hetzner in the browser, by name and not by address.
+- **Mail** is not part of it. It is set in the configuration, as before.
 
 ### An update
 

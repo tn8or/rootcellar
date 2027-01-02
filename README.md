@@ -6,7 +6,7 @@ Rootcellar takes encrypted backups of the folders you choose to a Hetzner Storag
 
 ![The window of Rootcellar, with three folders that are all backed up](docs/window.png)
 
-**Status:** early, and not yet for real data. It works from the command line and in the background on Windows, macOS and Linux. On Windows and macOS, a window shows how your backups are, changes what is backed up, and restores files. The first setup still needs the command line, or a file that somebody has prepared for you.
+**Status:** early, and not yet for real data. It works from the command line and in the background on Windows, macOS and Linux. On Windows and macOS, a window shows how your backups are, changes what is backed up, and restores files. It also makes the first setup, or takes it from a file that somebody has prepared for you.
 
 - [Design for version 1](docs/design.md)
 - [The desktop app](docs/desktop.md)
@@ -48,7 +48,7 @@ Every pull request also has program files, under "Artifacts" on the page of its 
 For macOS 13 or newer, there is also a signed app, for both kinds of Mac: [Rootcellar-mac.zip](https://github.com/tn8or/rootcellar/releases/download/dev/Rootcellar-mac.zip). Unpack it and open it. Its icon is in the menu bar.
 
 - **With a setup file** that somebody has [prepared for you](#prepare-a-computer-for-someone-else): choose "Use a setup file". The app asks for the password of the file, installs itself and starts the backups.
-- **Without one:** the window cannot make the first setup yet. Use the program inside the app, in Terminal, as `./rootcellar` above, and then `install`. After that, the window shows your backups.
+- **Without one:** choose "Set up this computer". The app asks where the backups go, lets this computer log in there, and gives you a [recovery code](#the-first-setup-in-the-app) to keep. Or use the program inside the app, in Terminal, as `./rootcellar` above, and then `install`.
 
 Closing the window or quitting the app does not stop the backups. To update, download the new app and open it. If the old one is still open, the new one offers to quit it. Then it says that an older version makes your backups, and "Update…" takes care of it. You can also quit the app from its icon in the menu bar, drag the new one to Applications in place of it, and open it there. The backups go on with the old version until you press "Update…", or "Start" if Rootcellar is stopped.
 
@@ -115,13 +115,25 @@ Rootcellar runs as a Windows service, so it makes backups from when the computer
 Download [rootcellar-windows-amd64.exe](https://github.com/tn8or/rootcellar/releases/download/dev/rootcellar-windows-amd64.exe) and open it. It is all of Rootcellar for Windows: the window when you double-click it, and the [command line](#the-command-line) in PowerShell. It is not signed yet, so if Windows warns about it, choose "More info" and "Run anyway".
 
 - **With a setup file** that somebody has [prepared for you](#prepare-a-computer-for-someone-else): choose "Use a setup file". The window asks for the password of the file, and Windows asks for an administrator once, to install the service.
-- **Without one:** the window cannot make the first setup yet. Use the command line below, and the window then shows your backups.
+- **Without one:** choose "Set up this computer". The window asks where the backups go, lets this computer log in there, and gives you a [recovery code](#the-first-setup-in-the-app) to keep. Or use the command line below.
 
 Closing the window or quitting the app does not stop the backups. Keep the file, as it is what opens the window. Before Windows 11 24H2, a black window shows for a moment when you open it.
 
 To update, download the new one and open it. If the old one is still open, it offers to quit that first. Then it says that an older version makes your backups, and "Update…" takes care of it. If you have `rootcellar-app-windows-amd64.exe` from before, when the window was a file of its own, delete it.
 
 The licences of what others made are under "Licences" at the bottom of the window, and in [THIRD-PARTY-NOTICES.txt](https://github.com/tn8or/rootcellar/releases/download/dev/THIRD-PARTY-NOTICES.txt).
+
+#### The first setup in the app
+
+On Windows and a Mac, "Set up this computer" asks for this:
+
+1. **Where the backups go:** a server with SFTP, such as a Hetzner Storage Box, or a disk or a network folder. For a Storage Box, turn on SSH and external access in Hetzner Console first.
+2. **If it is the right server:** compare the fingerprint with the one from your provider.
+3. **The key of this computer:** the app adds it to a Storage Box with the password, which is used once and not saved. For another server, copy the line and add it yourself.
+4. **What to back up.** Your whole home folder is suggested.
+5. **The recovery code:** keep it in a password manager or on paper, with the address of the backups. Without it, nobody can restore your files if the computer is lost.
+
+If there are backups at that place already, the app asks for their recovery code. You can close the app on the way, and go on later. For mail when a backup fails, add `alert` to the configuration afterwards.
 
 #### The command line
 

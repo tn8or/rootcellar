@@ -81,7 +81,7 @@ func newShell(test *selfTest, hidden bool) *shell {
 	funcs := map[string]bridge.Func{
 		"about":     bridge.Call(s.about),
 		"licences":  bridge.Call(func(context.Context, struct{}) (string, error) { return notices.Text, nil }),
-		"website":   bridge.Call(func(context.Context, struct{}) (any, error) { return nil, openWebsite() }),
+		"website":   bridge.Call(func(context.Context, struct{}) (any, error) { return nil, openPage(website) }),
 		"ready":     bridge.Call(s.ready),
 		"overview":  bridge.Call(s.overview),
 		"history":   bridge.Call(s.history),

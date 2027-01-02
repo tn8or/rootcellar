@@ -34,7 +34,7 @@ func (w *world) app() *cli.App {
 	return cli.NewApp(cli.Program{In: strings.NewReader(""), Out: notPrinted{w.t}, Err: notPrinted{w.t}, Version: "test",
 		Secrets: func(string, bool) secrets.Store { return w.secrets }, Restic: w.restic, Photos: w.photos,
 		Mail:    func(config.Alert, func() (string, error)) alert.Mailer { return w.mail },
-		Service: service.None{}}, string(w.data))
+		Service: service.None{}, CheckTarget: w.checkTarget}, string(w.data))
 }
 
 // wantCode compares the code of an error, and looks for texts in what it says.

@@ -274,7 +274,7 @@ var refusal = fmt.Errorf("others can change it: %w", datadir.ErrUnsafeTarget)
 func TestInstallRefusesATargetOfAPerson(t *testing.T) {
 	m := newMachine(t)
 	var asked []string
-	m.program.checkTarget = func(path string) error {
+	m.program.CheckTarget = func(path string) error {
 		asked = append(asked, path)
 		return refusal
 	}
@@ -284,10 +284,10 @@ func TestInstallRefusesATargetOfAPerson(t *testing.T) {
 		t.Errorf("asked about %q, want %s", asked, target)
 	}
 	// A disk that is not connected now is looked at by the job.
-	m.program.checkTarget = func(string) error { return fs.ErrNotExist }
+	m.program.CheckTarget = func(string) error { return fs.ErrNotExist }
 	m.want(0, "install", installedAnew)
 	// A server has no such problem.
-	m.program.checkTarget = func(string) error { return refusal }
+	m.program.CheckTarget = func(string) error { return refusal }
 	m.configure("target: sftp://u12345@example.com/backup\nfolders: [{path: '" + m.folder + "'}]\n")
 	m.want(0, "install", replacedWhileRunning)
 }
@@ -296,7 +296,7 @@ func TestInstallRefusesATargetOfAPerson(t *testing.T) {
 func TestTargetIsCheckedEachTime(t *testing.T) {
 	m := newMachine(t)
 	answer := refusal
-	m.program.checkTarget = func(path string) error {
+	m.program.CheckTarget = func(path string) error {
 		if path != filepath.Clean(path) {
 			t.Errorf("%s was checked, which is not what restic gets", path)
 		}

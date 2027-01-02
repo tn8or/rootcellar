@@ -29,6 +29,7 @@ type App struct {
 	tool    string // the program rootcellar: beside this one, or this one. Or ""
 	now     func() time.Time
 	opened  *transfer.Bundle // from OpenSetup, until UseSetup has put it in place
+	offered *offeredKey      // from AskServer, until ApproveServer
 
 	// hasAccess tells whether this program can read what macOS keeps from others.
 	hasAccess     func(*session) bool

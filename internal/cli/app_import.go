@@ -618,7 +618,7 @@ func installError(err error) *AppError {
 		return &AppError{"other", err.Error(), "No backups are made until this is solved. Open the downloaded app again, and install from there."}
 	}
 	e := *Explain(err)
-	e.Do = cmp.Or(unwrapped(e.Do), "Try again. If it does not help, ask the person who made the file for help.")
+	e.Do = cmp.Or(unwrapped(e.Do), "Try again. If it does not help, ask the person who helps you with Rootcellar.")
 	return &e
 }
 

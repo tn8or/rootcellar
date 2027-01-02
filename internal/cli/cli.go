@@ -72,8 +72,8 @@ type Program struct {
 	elevate func(ctx context.Context, program string, args []string) (code int, err error)
 	// unshared is service.Unshared if nil.
 	unshared func(path, user string) (better string, unshared bool)
-	// checkTarget is datadir.CheckTarget if nil.
-	checkTarget func(path string) error
+	// CheckTarget is datadir.CheckTarget if nil. On Windows, that refuses the folders of tests.
+	CheckTarget func(path string) error
 }
 
 // options are the flags of all commands.
