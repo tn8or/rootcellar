@@ -101,8 +101,8 @@ type Event struct {
 }
 
 // Engine runs everything for one machine. All fields but AfterTick, KeepAwake, Access,
-// Done and Remember must be set. Only one of its methods may run at a time, but AfterTick and Done may
-// call BackUpSoon and ResumeCleanup.
+// Done and Remember must be set. Only one of its methods may run at a time, but AfterTick
+// and Done may call BackUpSoon, ForgetFolder and ResumeCleanup.
 type Engine struct {
 	Cfg       *config.Config
 	State     *state.State
@@ -290,6 +290,24 @@ func (e *Engine) BackUpSoon(path string) {
 	s := e.State.Folders[path]
 	s.Asked = true
 	e.State.Folders[path] = s
+	if err := e.State.Save(e.StatePath); err != nil {
+		log.Printf("the state was not saved: %v", err) // the next save may work
+	}
+}
+
+// ForgetFolder is for when all backups of the folder with this path were deleted. If it is backed
+// up again, that is as for a new one, and not first when the time since the last backup is up.
+func (e *Engine) ForgetFolder(path string) {
+	old := e.State.Folders[path]
+	delete(e.State.Folders, path)
+	if slices.ContainsFunc(e.Cfg.Folders, func(f config.Folder) bool { return f.Path == path }) {
+		now := state.FolderState{LastAttempt: old.LastAttempt, NoSuccessSince: e.now(), Asked: old.Asked, Failures: old.Failures}
+		if e.State.BackingUp == path { // a later time would say that it has ended
+			now.NoSuccessSince = old.NoSuccessSince
+		}
+		e.State.Folders[path] = now
+		e.hurry = true
+	}
 	if err := e.State.Save(e.StatePath); err != nil {
 		log.Printf("the state was not saved: %v", err) // the next save may work
 	}

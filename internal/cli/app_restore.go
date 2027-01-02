@@ -97,6 +97,8 @@ type history struct {
 	folders   map[string][]Entry // what List has returned, by path
 	paths     map[string]bool    // all that is in folders, and whether it is a folder itself
 
+	deletable map[string][]restic.Snapshot // what OldBackups has returned, by the ID of the folder
+
 	restoring sync.Mutex // held by Restore
 	progress  RestoreProgress
 }
@@ -340,6 +342,7 @@ func (a *App) ForgetHistory() {
 	a.history.mu.Lock()
 	defer a.history.mu.Unlock()
 	a.history.snapshots, a.history.folders, a.history.paths, a.history.listed = nil, nil, nil, ""
+	a.history.deletable = nil
 }
 
 // NewPlace returns the path of a folder that is not there yet, for what is restored from a

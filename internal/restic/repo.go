@@ -4,6 +4,7 @@ package restic
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -421,6 +422,37 @@ func (r *Repo) RemoveSnapshot(ctx context.Context, id string) error {
 		return errors.New("it is still there")
 	}
 	return nil
+}
+
+// RemoveSnapshots removes snapshots of any machine, given their full IDs, and returns how many
+// of them are left, or -1 if that is not known. restic wants the repository for itself, so the error is Locked while a backup
+// runs. The space is freed by the next Prune.
+func (r *Repo) RemoveSnapshots(ctx context.Context, ids []string) (left int, err error) {
+	for _, id := range ids {
+		if len(id) != 64 {
+			return len(ids), fmt.Errorf("%q is not a full snapshot ID", id)
+		}
+	}
+	const most = 200 // for each restic, as Windows takes no longer command
+	for some := range slices.Chunk(ids, most) {
+		if err = r.runUnlocked(ctx, nil, append([]string{"forget", "--json", "--"}, some...)...); err != nil {
+			break
+		}
+	}
+	// restic also succeeds if it did not find or could not remove one.
+	all, listErr := r.AllSnapshots(ctx)
+	if listErr != nil {
+		return -1, cmp.Or(err, listErr)
+	}
+	for _, s := range all {
+		if slices.Contains(ids, s.ID) {
+			left++
+		}
+	}
+	if err == nil && left > 0 {
+		err = fmt.Errorf("%d of %d snapshots are still there", left, len(ids))
+	}
+	return left, err
 }
 
 // Snapshots returns this machine's snapshots of folder, or of every folder if it

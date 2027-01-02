@@ -89,7 +89,7 @@ func newShell(test *selfTest, hidden bool) *shell {
 	maps.Copy(funcs, s.flow.Funcs())
 	s.folders = folders.Pages{Engine: s.engine, Work: &s.acting, Quiet: &s.restarting, Choose: s.chooseWhat, Tell: s.notes.send}
 	maps.Copy(funcs, s.folders.Funcs())
-	s.getback = getback.Pages{Engine: s.engine, Choose: s.choosePlace, Open: openFolder, Ended: s.restoreEnded}
+	s.getback = getback.Pages{Engine: s.engine, Work: &s.acting, Choose: s.choosePlace, Open: openFolder, Ended: s.restoreEnded}
 	maps.Copy(funcs, s.getback.Funcs())
 	s.page = ui.New(bridge.New(funcs))
 	s.looker = status.Looker{Look: s.look, Unknown: func() { s.setStatus(status.Status{}) }}

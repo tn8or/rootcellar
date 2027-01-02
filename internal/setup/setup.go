@@ -299,6 +299,13 @@ func (s *Setup) Join(ctx context.Context, code string) error {
 	})
 }
 
+// CheckCode returns nil if the typed code is a recovery code of the repository, and otherwise
+// WrongPassword or why that could not be found out. It changes nothing.
+func (s *Setup) CheckCode(ctx context.Context, typed string) error {
+	_, _, err := s.openWithCode(ctx, typed)
+	return err
+}
+
 // openWithCode returns the repository opened with a recovery code, and the
 // code's key. Another key that opens it, such as the daily one, is refused: it
 // would prove nothing about the code.

@@ -105,6 +105,15 @@ Those for folders and exclude rules:
 
 `not-there` from `historyOf` means that a backup is no longer in the history.
 
+Those for deleting old backups, beside those for reading them below. Nothing was deleted, unless the text says that some may be:
+
+| Code | What it means for the page |
+|---|---|
+| `wrong-code` | What was typed is not the recovery code. The page stays, with the keyboard in the field |
+| `locked` | Something else uses the backups, such as a backup that runs. The same can be tried again |
+| `in-use` | The folder is backed up again, so its backups are kept |
+| `shared` | A backup has more than one folder, which only another program makes |
+
 Those for old backups and getting files back:
 
 | Code | What it means for the page |
@@ -200,6 +209,19 @@ Each way to quit asks `quit.Gate`: the icon, the menu, the Dock, and the system 
 - **What a backup lacks:** files that were excluded, only in the cloud or could not be read. The pages say so, and never how the folder itself was. Which rules there were at that time is not known.
 - **Times** are written by the page itself, in the time of the computer, as it says "today" and "yesterday". When it is seen the day after, it writes only these again.
 - On a Mac, macOS can ask if Rootcellar may use the Desktop. `Info.plist` has the reason that it shows.
+
+## Deleting old backups
+
+The backups of a folder that is no longer backed up never get too old, so only a person can delete them. `internal/cli/app_delete.go` does the work, and the pages are in `restore.js`, as they look the same. Nothing else deletes backups when a person asks for it.
+
+- **Not by accident:** the way there is under "Advanced" at the end of the page for folders. A folder that is still backed up is shown, but cannot be chosen. All backups of one folder go at once, and no other ones.
+- **The recovery code** is asked for each time. Go opens the repository with it, and looks that it is the key of a recovery code and not the daily one, before anything is deleted. It is not kept.
+- **What that protects against:** accidents, and somebody else at the computer. It does not stop harmful software, as the daily key on this computer can delete backups by itself. For that, there are the snapshots of the Storage Box; see [the design](design.md).
+- **Only what was shown:** `App.DeleteBackups` deletes the snapshots that `App.OldBackups` has listed, by their full IDs. It reads the configuration again first. If some snapshots cannot be read, nothing is deleted, as that may be damage.
+- **Another computer** with the same repository has its backups in the list too. Rootcellar cannot tell if that one is still in use, so the page warns.
+- **While a backup runs**, restic has the repository locked, and the page says so. Nothing is deleted while files are restored either, as that may go on without a lock.
+- **The state** has when each folder was last backed up. Only the background job may change that, so the app leaves it a request, `request-forget-` and a hash of the path. Without it, a folder that is added again would wait until it is due after a backup that is gone.
+- **The space** is freed by the next prune, which is weekly, and not while the cleanup is paused.
 
 ## What the window may do
 

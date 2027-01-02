@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"path/filepath"
 	"slices"
 	"time"
@@ -241,10 +242,14 @@ func (s *session) openBackups(lock *datadir.Lock, repo *restic.Repo) error {
 // doRequests does what other copies of the program have asked this one for. mailWorks is
 // whether one of them has sent a mail.
 func (s *session) doRequests(e *engine.Engine) (mailWorks bool) {
-	asked := s.dir.TakeRequests(folderPaths(s.cfg.Folders))
+	asked := s.dir.TakeRequests(folderPaths(s.cfg.Folders), slices.Sorted(maps.Keys(s.state.Folders)))
 	for _, path := range asked.Backups {
 		log.Printf("asked to back up %s", path)
 		e.BackUpSoon(path)
+	}
+	for _, path := range asked.Forget {
+		log.Printf("the backups of %s were deleted", path)
+		e.ForgetFolder(path)
 	}
 	if len(asked.Unknown) > 0 {
 		log.Printf("dropped requests that this copy does not know: %q", asked.Unknown)

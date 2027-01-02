@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
-// Package getback is what the pages about old backups and restoring can ask for.
+// Package getback is what the pages about old backups can ask for: to restore them, and to
+// delete them.
 package getback
 
 import (
@@ -25,12 +26,15 @@ type Engine interface {
 	Restore(ctx context.Context, snapshot, item, into string) (cli.Restored, error)
 	Restoring() cli.RestoreProgress
 	ForgetHistory()
+	OldBackups(ctx context.Context) (cli.OldBackups, error)
+	DeleteBackups(ctx context.Context, id, code string) (cli.Deleted, error)
 }
 
 // Pages is the way from the pages to the engine. The fields must be set before it is used.
 // It holds nothing that others wait for, as a restore can take hours.
 type Pages struct {
 	Engine Engine
+	Work   *sync.Mutex             // held while backups are deleted, one thing at a time
 	Choose func() (string, error)  // shows the dialog for a folder and returns a path, or "" if the person changed their mind
 	Open   func(path string) error // shows a folder in the file manager of the system
 	Ended  func(text string)       // is told how a restore went, unless the person has ended it; may be nil
@@ -70,6 +74,8 @@ func (p *Pages) Funcs() map[string]bridge.Func {
 		"openRestored":  bridge.Call(p.openRestored),
 		"forgetOutcome": bridge.Call(p.forgetOutcome),
 		"leaveRestore":  bridge.Call(p.leave),
+		"oldBackups":    bridge.Call(p.oldBackups),
+		"deleteBackups": bridge.Call(p.deleteBackups),
 	}
 }
 
@@ -102,6 +108,25 @@ func (p *Pages) cancelReading(context.Context, struct{}) (any, error) {
 
 func (p *Pages) backups(_ context.Context, args struct{ Folder string }) (cli.History, error) {
 	return read(p, func(ctx context.Context) (cli.History, error) { return p.Engine.Snapshots(ctx, args.Folder) })
+}
+
+func (p *Pages) oldBackups(context.Context, struct{}) (cli.OldBackups, error) {
+	return read(p, p.Engine.OldBackups)
+}
+
+// deleteBackups is finished also if the page goes away, as it cannot be undone halfway. A restore
+// can go on without a lock, so nothing is deleted under it.
+func (p *Pages) deleteBackups(ctx context.Context, args struct{ ID, Code string }) (cli.Deleted, error) {
+	p.Work.Lock()
+	defer p.Work.Unlock()
+	if p.Busy() {
+		return cli.Deleted{}, busy()
+	}
+	deleted, err := p.Engine.DeleteBackups(context.WithoutCancel(ctx), args.ID, args.Code)
+	if err != nil {
+		return cli.Deleted{}, first.Shown(err)
+	}
+	return deleted, nil
 }
 
 // pageSize is how many files the page gets at a time, as a folder can have a million.

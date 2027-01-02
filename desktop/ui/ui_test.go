@@ -106,6 +106,8 @@ func TestStatesOfThePage(t *testing.T) {
 		Nothing     getback.State   `json:"nothing"`
 		Photos      cli.History     `json:"photos"`
 		PhotosTop   getback.Listing `json:"photosTop"`
+		Old         cli.OldBackups  `json:"old"`
+		Deleted     cli.Deleted     `json:"deleted"`
 	}))
 }
 

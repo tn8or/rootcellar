@@ -23,9 +23,12 @@ const (
 	mailWorksRequest    = requestPrefix + "mail-works"
 )
 
-func backupRequest(folder string) string {
+func backupRequest(folder string) string { return folderRequest("backup-", folder) }
+func forgetRequest(folder string) string { return folderRequest("forget-", folder) }
+
+func folderRequest(what, folder string) string {
 	hash := sha256.Sum256([]byte(folder))
-	return requestPrefix + "backup-" + hex.EncodeToString(hash[:16])
+	return requestPrefix + what + hex.EncodeToString(hash[:16])
 }
 
 // RequestBackup asks the running copy to back up the folder with this path in the
@@ -37,6 +40,10 @@ func (d Dir) BackupRequested(folder string) bool {
 	_, err := os.Lstat(d.path(backupRequest(folder)))
 	return err == nil
 }
+
+// RequestForget tells the running copy, or the next one, that the backups of the folder with this
+// path are deleted, so that it must not go by when the last one was.
+func (d Dir) RequestForget(folder string) error { return d.request(forgetRequest(folder)) }
 
 // RequestResume asks the running copy to start the cleanup again, with anyway also if
 // no check has shown that the damage is gone.
@@ -57,6 +64,7 @@ func (d Dir) request(name string) error {
 // Requests is what other copies have asked for.
 type Requests struct {
 	Backups      []string // folders
+	Forget       []string // folders whose backups are deleted
 	Resume       bool     // the cleanup
 	ResumeAnyway bool     // the same, without a check that found nothing
 	MailWorks    bool     // a test mail was sent
@@ -64,8 +72,8 @@ type Requests struct {
 }
 
 // TakeRequests removes all requests and returns what they ask for. folders are those
-// that can be backed up.
-func (d Dir) TakeRequests(folders []string) Requests {
+// that can be backed up, and known those that the state has something about.
+func (d Dir) TakeRequests(folders, known []string) Requests {
 	entries, _ := os.ReadDir(string(d))
 	asked := map[string]bool{}
 	for _, e := range entries {
@@ -83,6 +91,11 @@ func (d Dir) TakeRequests(folders []string) Requests {
 	for _, f := range folders {
 		if take(backupRequest(f)) {
 			r.Backups = append(r.Backups, f)
+		}
+	}
+	for _, f := range known {
+		if take(forgetRequest(f)) {
+			r.Forget = append(r.Forget, f)
 		}
 	}
 	r.Resume, r.ResumeAnyway = take(resumeRequest), take(resumeAnywayRequest)

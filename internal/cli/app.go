@@ -23,7 +23,7 @@ import (
 
 // App offers what the commands do to the window: without questions or printed text, and
 // with errors that say what to do. Only Overview and what is in app_restore.go may be called
-// while another call is not done.
+// while another call is not done, and OldBackups.
 type App struct {
 	program Program
 	dataDir string

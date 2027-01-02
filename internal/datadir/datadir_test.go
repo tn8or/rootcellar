@@ -136,27 +136,33 @@ func TestLockOfDeadProcess(t *testing.T) {
 func TestRequests(t *testing.T) {
 	d := newDir(t)
 	folders := []string{filepath.Join(string(d), "a"), filepath.Join(string(d), "b c")}
-	if got := d.TakeRequests(folders); !reflect.DeepEqual(got, Requests{}) {
+	if got := d.TakeRequests(folders, nil); !reflect.DeepEqual(got, Requests{}) {
 		t.Errorf("got %+v from an empty folder", got)
 	}
 	if err := errors.Join(d.RequestBackup(folders[1]), d.RequestBackup("/not backed up"), d.RequestResume(false),
 		os.WriteFile(filepath.Join(string(d), requestPrefix+"rm -rf"), []byte("rm"), 0o600)); err != nil {
 		t.Fatal(err)
 	}
-	got := d.TakeRequests(folders)
+	got := d.TakeRequests(folders, nil)
 	if !slices.Equal(got.Backups, folders[1:]) || !got.Resume || got.ResumeAnyway || len(got.Unknown) != 2 {
 		t.Errorf("got %+v", got)
 	}
 	if err := d.RequestResume(true); err != nil {
 		t.Fatal(err)
 	}
-	if got := d.TakeRequests(folders); got.Resume || !got.ResumeAnyway || got.MailWorks {
+	if got := d.TakeRequests(folders, nil); got.Resume || !got.ResumeAnyway || got.MailWorks {
 		t.Errorf("got %+v", got)
 	}
 	if err := d.RequestMailWorks(); err != nil {
 		t.Fatal(err)
 	}
-	if got := d.TakeRequests(folders); !got.MailWorks || len(got.Unknown) != 0 {
+	if got := d.TakeRequests(folders, nil); !got.MailWorks || len(got.Unknown) != 0 {
+		t.Errorf("got %+v", got)
+	}
+	if err := errors.Join(d.RequestForget("/gone"), d.RequestForget("/unknown")); err != nil {
+		t.Fatal(err)
+	}
+	if got := d.TakeRequests(folders, []string{"/gone", folders[0]}); !slices.Equal(got.Forget, []string{"/gone"}) || len(got.Backups) != 0 || len(got.Unknown) != 1 {
 		t.Errorf("got %+v", got)
 	}
 	if left, _ := filepath.Glob(filepath.Join(string(d), requestPrefix+"*")); len(left) != 0 {
