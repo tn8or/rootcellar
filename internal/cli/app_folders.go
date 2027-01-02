@@ -260,7 +260,7 @@ func (a *App) SaveFolders(ctx context.Context, change config.Change, version str
 }
 
 // placeInFile is where a fault is in the file, which says nothing in a window.
-var placeInFile = regexp.MustCompile(`^(folders(\[\d+\])?(\.\w+)?|exclude|target|photos(\.\w+)?|alert(\.\w+)?): `)
+var placeInFile = regexp.MustCompile(`^(folders(\[\d+\])?(\.\w+)?|exclude|target|photos(\.\w+)?|retention(\.\w+)?|alert(\.\w+)?): `)
 
 // refused is for what the commands refuse too.
 func refused(err error) *AppError {

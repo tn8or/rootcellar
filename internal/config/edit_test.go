@@ -23,6 +23,7 @@ func TestEdit(t *testing.T) {
 	add := func(rules ...string) Change { return Change{Exclude: Rules{Add: rules}} }
 	remove := func(rules ...string) Change { return Change{Exclude: Rules{Remove: rules}} }
 	in := func(path string, r Rules) Change { return Change{ExcludeIn: map[string]Rules{path: r}} }
+	keep := func(days, months int) Change { return Change{Retention: &RetentionChange{days, months}} }
 	mail := func(to, from, host string, port int, user string) Change {
 		return Change{Mail: &MailChange{Enabled: true, To: to, From: from, Host: host, Port: port, User: user, Password: "secret"}}
 	}
@@ -158,6 +159,17 @@ func TestEdit(t *testing.T) {
 		"photos, off already":       {"folders: [{path: /a}]\n", photosTo(false, 10, 10), "folders: [{path: /a}]\n"},
 		"photos, with an anchor":    {"photos: {enabled: &x true}\ncloud_files: *x\nfolders: [{path: /a}]\n", photosTo(false, 10, 10), ""},
 		"photos, Windows line ends": {"folders: [{path: /a}]\r\n", photosTo(true, 10, 10), "folders: [{path: /a}]\r\n\r\n" + strings.ReplaceAll(photosSetting(true, "10GB", "10GB"), "\n", "\r\n")},
+
+		"retention": {"retention:\n  keep_all: 90d # x\n  keep_monthly: 12\nfolders: [{path: /a}]\n", keep(30, 6),
+			"retention:\n  keep_all: 30d # x\n  keep_monthly: 6\nfolders: [{path: /a}]\n"},
+		"retention, only the months": {"retention: {keep_all: 2160h, keep_monthly: 12}\nfolders: [{path: /a}]\n", keep(90, 0), "retention: {keep_all: 2160h, keep_monthly: 0}\nfolders: [{path: /a}]\n"},
+		"retention, a part":          {"retention:\n  keep_all: 90d\n\nfolders: [{path: /a}]\n", keep(90, 24), "retention:\n  keep_all: 90d\n  keep_monthly: 24\n\nfolders: [{path: /a}]\n"},
+		"retention, not there": {"folders: [{path: /a}]\n", keep(30, 6), "folders: [{path: /a}]\n\n" +
+			"# Keep every backup for this long, and one a month for so many months after that.\nretention:\n  keep_all: 30d\n  keep_monthly: 6\n"},
+		"retention, all in one":     {"{folders: [{path: /a}], TARGET}", keep(30, 12), "{folders: [{path: /a}], TARGET, retention: {keep_all: 30d}}"},
+		"retention, empty":          {"retention: # x\nfolders: [{path: /a}]\n", keep(30, 12), "retention: {keep_all: 30d} # x\nfolders: [{path: /a}]\n"},
+		"retention, the default":    {"folders: [{path: /a}]\n", keep(90, 12), "folders: [{path: /a}]\n"},
+		"retention, with an anchor": {"retention: {keep_monthly: &x 4}\nthreads: *x\nfolders: [{path: /a}]\n", keep(90, 5), ""},
 
 		"a lone return": {"# a\rfolders: [{path: /a}]\n", Change{CloudFiles: on(true)}, ""},
 	} {
@@ -400,6 +412,12 @@ func checkEdit(t *testing.T, text []byte, c Change) bool {
 		}
 		a.OnBattery, b.OnBattery = nil, nil
 	}
+	if k := c.Retention; k != nil {
+		if kept := retentionOf(t, b); kept != (Retention{k.KeepAllDays, k.KeepMonthly}) {
+			t.Fatalf("the retention is not as was meant: %+v\n%s\n%s", kept, text, got)
+		}
+		b.Retention = a.Retention
+	}
 	if m := c.Mail; m != nil {
 		if !m.Enabled {
 			m = &MailChange{}
@@ -412,8 +430,8 @@ func checkEdit(t *testing.T, text []byte, c Change) bool {
 	if !reflect.DeepEqual(a, b) {
 		t.Fatalf("other settings have changed:\n%s\n%s", text, got)
 	}
-	adds := len(c.Add)+len(c.Exclude.Add)+len(c.Every) > 0 || c.CloudFiles != nil || c.OnBattery != nil || c.Photos != nil || c.Mail != nil
-	removes := len(c.Remove)+len(c.Exclude.Remove)+len(c.Every) > 0 || c.CloudFiles != nil || c.OnBattery != nil || c.Photos != nil || c.Mail != nil
+	adds := len(c.Add)+len(c.Exclude.Add)+len(c.Every) > 0 || c.CloudFiles != nil || c.OnBattery != nil || c.Photos != nil || c.Retention != nil || c.Mail != nil
+	removes := len(c.Remove)+len(c.Exclude.Remove)+len(c.Every) > 0 || c.CloudFiles != nil || c.OnBattery != nil || c.Photos != nil || c.Retention != nil || c.Mail != nil
 	for _, r := range c.ExcludeIn {
 		adds, removes = adds || len(r.Add) > 0, removes || len(r.Remove) > 0
 	}
@@ -424,6 +442,20 @@ func checkEdit(t *testing.T, text []byte, c Change) bool {
 		t.Fatalf("something was added:\n%s\n%s", text, got)
 	}
 	return true
+}
+
+// retentionOf is what f says, with the defaults.
+func retentionOf(t *testing.T, f file) Retention {
+	t.Helper()
+	all, err := parseDuration(f.Retention.KeepAll, defaultKeepAll)
+	if err != nil {
+		t.Fatal(err)
+	}
+	months := defaultKeepMonthly
+	if n := f.Retention.KeepMonthly; n != nil {
+		months = *n
+	}
+	return Retention{int(all / day), months}
 }
 
 // Configurations in many styles, with many changes. Each line that is not about what is changed
@@ -610,6 +642,7 @@ func FuzzEdit(f *testing.F) {
 		"photos: {enabled: no, portion: '5GB'}\nfolders: [{path: /a}]\n",
 		"photos:\n  # x\n  keep_free: 6 gb\n  enabled: true\nfolders: [{path: /a}]\n",
 		"alert:\n  # x\n  mail_to: a@b.c\n\n  smtp_host: 'x'\n  smtp_port: 25\nfolders: [{path: /a}]\n",
+		"retention:\n  # x\n  keep_monthly: 0x10\nfolders: [{path: /a}]\n",
 		"{folders: [{path: /a,},], exclude: [a b, 'c'\n,d]}",
 		"\ufeff# c\r\nfolders:\r\n-\tpath: /a\r\n  every: !!str 4h\r\n  exclude:\r\n  - a\r\n",
 	} {
@@ -631,6 +664,7 @@ func FuzzEdit(f *testing.F) {
 			{Photos: &PhotosChange{Enabled: false}},
 			{Mail: &MailChange{Enabled: true, To: "a@b.c", Host: new, Port: 25, User: rule}},
 			{Mail: &MailChange{}},
+			{Retention: &RetentionChange{7, 0}},
 		} {
 			checkEdit(t, []byte(text), c)
 		}

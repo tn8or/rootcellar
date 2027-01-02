@@ -147,6 +147,27 @@ func TestSaveFolders(t *testing.T) {
 	}
 }
 
+func TestSaveRetention(t *testing.T) {
+	m := newMachine(t)
+	m.withFolders()
+	a := m.app()
+	save := func(days, months int) error {
+		return a.SaveFolders(t.Context(), config.Change{Retention: &config.RetentionChange{KeepAllDays: days, KeepMonthly: months}}, m.folders(a).Version)
+	}
+	if err := save(30, 0); err != nil {
+		t.Fatal(err)
+	}
+	if got := m.folders(a); got.KeepAllDays != 30 || got.KeepMonthly != 0 {
+		t.Errorf("%d days, %d months", got.KeepAllDays, got.KeepMonthly)
+	}
+	before := m.text()
+	wantError(t, save(0, 0), "refused", "more than zero", nothingSaved)
+	wantError(t, save(30, -1), "refused", "Must not be negative", nothingSaved)
+	if m.text() != before {
+		t.Error("something was saved")
+	}
+}
+
 func TestSavePhotos(t *testing.T) {
 	m := newMachine(t)
 	m.withFolders()
