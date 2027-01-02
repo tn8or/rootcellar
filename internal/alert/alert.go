@@ -326,6 +326,8 @@ func (a *Alerter) filesTitle(path string) string {
 	return "some files in " + a.folder(path) + " cannot be read"
 }
 
+const cloudTodo = "If the files are only in the cloud, check that this computer is online, signed in to iCloud, OneDrive or Dropbox, and has room for them. "
+
 // filesTodo is what to do about files in folder that cannot be read. In a shadow copy, no
 // program keeps them open.
 func (a *Alerter) filesTodo(folder string) string {
@@ -336,7 +338,7 @@ func (a *Alerter) filesTodo(folder string) string {
 		todo := "Check that you can open the files yourself. Some of them belong to macOS, which keeps them closed to every program, " +
 			"also with Full Disk Access. Exclude those in the configuration, and others that you do not need in the backup."
 		if a.CloudFiles {
-			todo = "If the files are only in the cloud, check that this Mac is online, signed in to iCloud, OneDrive or Dropbox, and has room for them. " + todo
+			todo = cloudTodo + todo
 		}
 		return todo
 	}
@@ -346,6 +348,9 @@ func (a *Alerter) filesTodo(folder string) string {
 	}
 	todo += " If you do not need them in the backup, exclude them in the configuration."
 	// Windows fetches nothing for a shadow copy, and nothing for a service.
+	if a.CloudFiles && !a.ReadsOpenFiles {
+		todo = cloudTodo + "For other files: " + todo
+	}
 	if a.CloudFiles && a.ReadsOpenFiles {
 		todo = "Files that are only in the cloud cannot be fetched by Rootcellar when it runs in the background on Windows. " +
 			"Set cloud_files to false in the configuration to leave them out, or let OneDrive or Dropbox always keep them on this computer. For other files: " + todo

@@ -887,3 +887,14 @@ func TestAdviceAboutFilesOnAMac(t *testing.T) {
 		}
 	}
 }
+
+// Without the background job, too, a program that is closed does not help these.
+func TestAdviceAboutCloudFilesWithoutTheJob(t *testing.T) {
+	for _, cloud := range []bool{false, true} {
+		a := &Alerter{CloudFiles: cloud}
+		todo := a.filesTodo("/Users/anna")
+		if strings.HasPrefix(todo, "If the files are only in the cloud, ") != cloud || strings.Contains(todo, "has room for them. For other files: Close the programs") != cloud {
+			t.Errorf("cloud files %v: %q", cloud, todo)
+		}
+	}
+}
