@@ -140,7 +140,7 @@ func (f *Fetcher) Backup(ctx context.Context, repo Repo, folder string, excludes
 			res.FilesChanged += result.FilesChanged
 			res.BytesAdded += result.BytesAdded
 			result = res
-			if err := r.free(ctx, waiting); err != nil {
+			if err := r.free(ctx, waiting, other); err != nil {
 				return result, err
 			}
 		}
@@ -324,11 +324,15 @@ func (r *run) fetch(ctx context.Context, files []string, tell func()) (got int, 
 }
 
 // free frees the space of the files that this package had fetched and that are in the newest
-// backup. One that was changed since is left alone.
-func (r *run) free(ctx context.Context, waiting []string) error {
-	lacks := map[string]bool{}
+// backup. One that was changed since is left alone. One that is not in the backup for another
+// reason keeps its space until it is.
+func (r *run) free(ctx context.Context, waiting []string, other []restic.FileError) error {
+	lacks, unread := map[string]bool{}, map[string]bool{}
 	for _, path := range waiting {
 		lacks[path] = true
+	}
+	for _, f := range other {
+		unread[f.Path] = true
 	}
 	kept := 0
 	var why error
@@ -339,6 +343,9 @@ func (r *run) free(ctx context.Context, waiting []string) error {
 		info, err := os.Lstat(path)
 		if lacks[path] || err != nil && errors.Is(err, fs.ErrNotExist) || err == nil && !f.is(info) {
 			delete(r.j, path)
+			continue
+		}
+		if within(path, unread) {
 			continue
 		}
 		if err == nil {
@@ -358,6 +365,21 @@ func (r *run) free(ctx context.Context, waiting []string) error {
 		log.Printf("the space of %d files that are in the cloud could not be freed, and is tried again after the next backup: %v", kept, why)
 	}
 	return r.j.save(r.journalPath())
+}
+
+// within tells whether path, or a folder that it is in, is one of paths.
+func within(path string, paths map[string]bool) bool {
+	for len(paths) > 0 {
+		if paths[path] {
+			return true
+		}
+		up := filepath.Dir(path)
+		if up == path {
+			break
+		}
+		path = up
+	}
+	return false
 }
 
 // journal has the files that were fetched and still take space, by path.

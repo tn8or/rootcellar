@@ -35,6 +35,7 @@ type world struct {
 	disk     int64           // free, without what is on it
 	lowest   int64
 	broken   map[string]error // by path, or "" for all
+	locked   string           // what restic cannot read for another reason
 	pinned   bool             // no space is freed
 	fetched  []string
 	perFetch time.Duration
@@ -139,6 +140,10 @@ func (w *world) BackupWith(_ context.Context, folder string, _ []string, _ ...st
 		had, ok := last[path]
 		if w.away[path] && (!ok || !had.Equal(info.ModTime())) {
 			res.Unreadable = append(res.Unreadable, restic.FileError{Path: path, Message: restic.PlainReason("open " + path + ": resource deadlock avoided")})
+			continue
+		}
+		if path == w.locked && !w.away[path] {
+			res.Unreadable = append(res.Unreadable, restic.FileError{Path: path, Message: "permission denied"})
 			continue
 		}
 		if !ok {
@@ -259,6 +264,22 @@ func TestChangedSinceItWasFetched(t *testing.T) {
 	}
 	if j, err := loadJournal(f.journalPath()); err != nil || len(j) > 0 {
 		t.Errorf("%v, %v", slices.Collect(maps.Keys(j)), err)
+	}
+}
+
+// A file that was fetched, and then cannot be read, keeps its space until a backup has it.
+func TestFetchedAndNotRead(t *testing.T) {
+	w := newWorld(t, 30*gb)
+	w.add("fine", gb, true)
+	w.locked = w.add("locked", gb, true)
+	f := w.fetcher()
+	if res := w.backup(f); len(res.Unreadable) != 1 || res.Unreadable[0].Message != "permission denied" || w.away[w.locked] || w.evicted != 1 {
+		t.Errorf("%+v, %d files were sent away", res, w.evicted)
+	}
+	locked := w.locked
+	w.locked = ""
+	if res := w.backup(f); len(res.Unreadable) > 0 || !w.away[locked] {
+		t.Errorf("then: %+v, away %v", res, w.away)
 	}
 }
 
