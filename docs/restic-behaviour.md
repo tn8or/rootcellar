@@ -90,8 +90,10 @@ The final message can quote a path, so only the reason at its end says what went
 
 ## Storage with buckets (S3)
 
-Tried on 2027-01-02 with restic 0.19.1 against [versitygw](https://github.com/versity/versitygw) and the small server in `internal/s3test`, which has the rules against deletion that Cloudflare describes. Not tried on Cloudflare R2 yet.
+Tried on 2027-01-02 with restic 0.19.1 against [versitygw](https://github.com/versity/versitygw) and the small server in `internal/s3test`, which has the rules against deletion that Cloudflare describes. The same day, a Mac used a real bucket at Cloudflare R2, with a key for that bucket only. Setup, backup and restore worked, and the restored files were identical.
 
+- **R2 and a wrong name for the bucket:** with a key for one bucket only, the answer is `AccessDenied` and not `NoSuchBucket`. So what we say about a rejected key also asks for a look at the name.
+- **R2 and its bucket locks:** with locks on `config`, `data/`, `keys/` and `snapshots/`, backups went on, also after a refused deletion. `new-code` could not remove the old key: `The object is locked by the bucket policy.` A cleanup with the locks was not tried there.
 - **It tries for 15 minutes** with each file when the key is wrong, the bucket is missing or nobody answers, and no option changes that. Only "Access Denied" ends it at once. So Rootcellar asks for a list of one object itself before each run (`internal/bucket`), and again after one that failed.
 - **No repository** gives exit code 10 at once, as elsewhere.
 - **The text and not the code:** restic shows the message of the storage, such as `The specified bucket does not exist.`, but not its code, such as `NoSuchBucket`. The storages have their own words for it.

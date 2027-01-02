@@ -205,7 +205,7 @@ To update, install the new package. The background job then starts again with th
 
 ### Cloud storage (S3)
 
-The backups can go to a bucket in a storage that works like Amazon S3. It is made for Cloudflare R2 first, and has so far only been tested with other storages of that kind.
+The backups can go to a bucket in a storage that works like Amazon S3. It is made for Cloudflare R2 first, and tested there.
 
 1. Make a bucket at the storage provider. Give each computer a bucket or a folder of its own.
 2. Make an access key that may read and write objects in that bucket only. At Cloudflare, that is [an R2 API token](https://developers.cloudflare.com/r2/api/tokens/) with "Object Read & Write" for the bucket. It has two parts, the access key ID and the secret access key.

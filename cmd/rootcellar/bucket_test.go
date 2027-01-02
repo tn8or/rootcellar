@@ -65,7 +65,7 @@ func TestEndToEndBucket(t *testing.T) {
 	w.want(1, words("backup"), "does not answer")
 	w.want(0, words("status"), "cannot be reached")
 	s.Set(func(s *s3test.State) { s.Down, s.Keys.ID, s.Keys.Secret = false, "NEWKEYID", "new-secret" })
-	w.want(1, words("backup"), "setup --bucket-key")
+	w.want(1, words("backup"), "setup --bucket-key", "name of the bucket in the configuration")
 	w.want(0, words("status"), "rejects the access key")
 
 	// The person gets a new key.

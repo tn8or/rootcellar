@@ -120,8 +120,8 @@ var explanations = map[restic.Kind]explanation{
 	restic.KeyRejected: {
 		atOnce:   true,
 		title:    "the backup storage rejects the access key",
-		happened: "The storage answers, but it does not accept the access key of this computer, or does not let it read and write in the bucket. So no backup can be made.",
-		todo:     `Check at the storage provider that the key is still there, and that it may read and write objects in this bucket. If not, make a new key there. Then open a terminal and run "rootcellar setup --bucket-key", which asks for it. Rootcellar keeps trying.`,
+		happened: "The storage answers, but it does not accept the access key of this computer, or does not let it read and write in the bucket. Some storages say the same when there is no such bucket. No backup can be made.",
+		todo:     `Check at the storage provider that the bucket and the key are still there, and that the key may read and write objects in it. Check the name of the bucket in the configuration too. If the key is the problem, make a new one there. Then open a terminal and run "rootcellar setup --bucket-key", which asks for it. Rootcellar keeps trying.`,
 	},
 	restic.NoBucket: {
 		atOnce:   true,

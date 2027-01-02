@@ -165,3 +165,13 @@ func TestKindNames(t *testing.T) {
 		t.Errorf("no kind: %q", got)
 	}
 }
+
+// -1 is our own mark for "no exit code", and says nothing to a person.
+func TestErrorWithoutExitCode(t *testing.T) {
+	if got := (&Error{Kind: Offline, ExitCode: -1, Message: "nobody answers"}).Error(); got != "restic: nobody answers" {
+		t.Errorf("got %q", got)
+	}
+	if got := (&Error{Kind: Offline, ExitCode: 1, Message: "nobody answers"}).Error(); got != "restic: nobody answers (exit code 1)" {
+		t.Errorf("got %q", got)
+	}
+}

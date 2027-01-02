@@ -583,7 +583,7 @@ func newError(ctx context.Context, err error) *AppError {
 	case restic.AuthRejected:
 		return &AppError{"key-rejected", "The server does not let this computer log in yet.", "Add the key of this computer to the server. Then try again."}
 	case restic.KeyRejected:
-		return &AppError{"access-key", "The storage does not accept the access key, or does not let it write in this bucket.", "Check at the storage provider that the key may read and write objects in this bucket. Then go back, and type both parts of it again."}
+		return &AppError{"access-key", "The storage does not accept the access key, or does not let it write in this bucket.", "Check the name of the bucket, and at the storage provider that the key may read and write objects in it. Then go back, and type both parts of it again."}
 	case restic.NoBucket:
 		return &AppError{"no-bucket", "The storage has no bucket with this name.", "Make it at the storage provider, or go back and correct the name."}
 	case restic.Offline:
