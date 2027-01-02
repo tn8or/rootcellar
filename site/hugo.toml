@@ -6,5 +6,5 @@ enableRobotsTXT = true
 disableKinds = ["taxonomy", "term", "rss", "section"]
 
 [params]
-  description = "Rootcellar tager krypteret backup af dine mapper fra Mac og Windows til din egen lagerplads. Appen er under bygning."
+  description = "Rootcellar tager krypteret backup af dine mapper fra Mac og Windows til din egen lagerplads. Appen er en tidlig udgave."
   repo = "https://github.com/tn8or/rootcellar"
