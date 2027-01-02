@@ -34,6 +34,8 @@ type fake struct {
 	job     bool
 	places  cli.Places
 	err     error
+
+	newFake
 }
 
 func (e *fake) OpenSetupFile(_ context.Context, f cli.SetupFile, typed string) (cli.Preview, error) {
@@ -79,7 +81,8 @@ type flow struct {
 func newFlow(t *testing.T) *flow {
 	f := &flow{t: t, engine: &fake{}}
 	f.Flow = &Flow{Engine: f.engine, Work: &sync.Mutex{}, Quiet: &atomic.Bool{}, Marker: filepath.Join(t.TempDir(), "own", "unfinished"),
-		Choose: func() (string, error) { return "", nil }, Restart: func(string) bool { return false }}
+		Choose: func() (string, error) { return "", nil }, ChoosePlace: func() (string, error) { return "", nil },
+		Copy: func(string) bool { return false }, Browse: func(string) error { return nil }, Restart: func(string) bool { return false }}
 	f.bridge = bridge.New(f.Funcs())
 	was := slog.Default()
 	slog.SetDefault(slog.New(slog.NewTextHandler(&f.log, nil)))

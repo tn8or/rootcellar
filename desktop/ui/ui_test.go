@@ -66,6 +66,14 @@ func TestStatesOfThePage(t *testing.T) {
 		Converted cli.Preview  `json:"converted"`
 		Odd       cli.Preview  `json:"odd"`
 		Others    cli.Imported `json:"others"`
+
+		Begun    cli.NewSetup       `json:"begun"`
+		OnServer cli.NewSetup       `json:"onServer"`
+		OnDisk   cli.NewSetup       `json:"onDisk"`
+		Offered  cli.OfferedServer  `json:"offered"`
+		Key      cli.OwnKey         `json:"key"`
+		Code     cli.NewCode        `json:"code"`
+		Home     cli.FolderSettings `json:"home"`
 	}))
 	sameAsSent(t, "test/folders.json", new(struct {
 		Settings cli.FolderSettings `json:"settings"`

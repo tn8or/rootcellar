@@ -1,21 +1,11 @@
-# The configuration of Rootcellar. Fill in the target and the folders, and run
-# "rootcellar setup" again.
+{{top}}
 
-# Where the backups go. Remove the # in front of one of these lines and change it.
-# On a server, the path after the host is relative to the login folder.
-#target: sftp://u12345-sub1@u12345-sub1.your-storagebox.de:23/backup
-#target: /Volumes/Backup disk/rootcellar
-#target: /mnt/backup/rootcellar
-#target: \\server\share\rootcellar
+# Where the backups go.{{target}}
 
 # What to back up, and how often. ~ is your home folder, and
 # "path: ~" takes all of it.
 folders:
-  - path: ~/Documents
-    every: 4h
-  - path: ~/Pictures
-    every: 24h
-    exclude: ["*.lrdata"] # only in this folder
+{{folders}}
 
 {{exclude}}
 {{cloud_files}}

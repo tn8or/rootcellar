@@ -360,7 +360,9 @@ func (a *App) UseSettings(ctx context.Context) (_ string, err error) {
 		return &AppError{"not-used", "Your changes are saved, but not used yet: " + err.Error(), "Go back to the first page, which shows how Rootcellar runs and what you can do."}
 	}
 	s, err := c.loadSetUp()
-	if err != nil {
+	if errors.Is(err, errNotSetUp) { // the first setup is on its way
+		return "not-installed", nil
+	} else if err != nil {
 		return "", unused(err)
 	}
 	holder, held := c.dir.Holder()

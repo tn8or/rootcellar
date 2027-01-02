@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
-// Package first is the first start with a prepared file: what the pages for it can ask for.
+// Package first is the first start, with a prepared file or without: what the pages for it can
+// ask for.
 package first
 
 import (
@@ -9,6 +10,7 @@ import (
 	"errors"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"sync"
@@ -21,6 +23,7 @@ import (
 
 // Engine does the work. It is a cli.App.
 type Engine interface {
+	NewEngine
 	OpenSetupFile(ctx context.Context, f cli.SetupFile, password string) (cli.Preview, error)
 	ForgetSetup()
 	UseSetup(ctx context.Context) (cli.Imported, error)
@@ -39,6 +42,10 @@ type Flow struct {
 	Engine Engine
 	Work   *sync.Mutex            // held while something is done, one thing at a time
 	Choose func() (string, error) // shows the system's dialog and returns a path, or "" if the person changed their mind
+	// ChoosePlace is Choose for the folder where the backups go.
+	ChoosePlace func() (string, error)
+	Copy        func(text string) bool     // puts text on the clipboard
+	Browse      func(address string) error // opens a page in the person's browser
 	// Restart makes app the one that runs in place of this program, if it is another one. It
 	// tells whether it does. The program ends soon after that.
 	Restart func(app string) bool
@@ -50,6 +57,8 @@ type Flow struct {
 	choosing sync.Mutex
 	mu       sync.Mutex
 	file     cli.SetupFile      // that the person has chosen
+	folder   string             // for the backups, that the person has chosen
+	texts    map[string]string  // what copyText can copy
 	away     *time.Timer        // while the window is hidden, or nil
 	stop     context.CancelFunc // ends what can be cancelled and is being done, or nil
 	active   atomic.Bool
@@ -57,7 +66,8 @@ type Flow struct {
 
 // Funcs returns what the page can call.
 func (f *Flow) Funcs() map[string]bridge.Func {
-	return map[string]bridge.Func{
+	funcs := f.newFuncs()
+	maps.Copy(funcs, map[string]bridge.Func{
 		"chooseFile":   bridge.Call(f.chooseFile),
 		"dropFile":     bridge.Call(f.dropFile),
 		"openSetup":    bridge.Call(f.openSetup),
@@ -71,7 +81,8 @@ func (f *Flow) Funcs() map[string]bridge.Func {
 		"openAccess":   bridge.Call(f.openAccess),
 		"leaveSetup":   bridge.Call(f.leave),
 		"finish":       bridge.Call(f.finish),
-	}
+	})
+	return funcs
 }
 
 // Active tells whether the person is on the way through the pages. What changes meanwhile
@@ -194,6 +205,7 @@ func (f *Flow) useSetup(context.Context, struct{}) (i cli.Imported, err error) {
 		f.mu.Lock()
 		f.file = cli.SetupFile{}
 		f.mu.Unlock()
+		f.markOwn(false)
 	}
 	return i, err
 }
@@ -232,7 +244,8 @@ func (f *Flow) placed(ctx context.Context, _ struct{}) (any, error) {
 	return struct {
 		cli.Places
 		replaced
-	}{p, r}, nil
+		Own bool `json:"own"` // the setup was made here, and there is no file to delete
+	}{p, r, f.isOwn()}, nil
 }
 
 // mark writes the marker. Without it, only the last page is not shown again after a restart.
@@ -370,7 +383,7 @@ func (f *Flow) leave(context.Context, struct{}) (any, error) {
 	f.Engine.ForgetSetup()
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.file = cli.SetupFile{}
+	f.file, f.folder, f.texts = cli.SetupFile{}, "", nil
 	return nil, nil
 }
 
@@ -378,6 +391,7 @@ func (f *Flow) leave(context.Context, struct{}) (any, error) {
 func (f *Flow) finish(context.Context, struct{}) (any, error) {
 	f.active.Store(false)
 	f.removeMarker()
+	f.markOwn(false)
 	return nil, nil
 }
 

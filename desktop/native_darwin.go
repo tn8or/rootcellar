@@ -83,8 +83,8 @@ func (s *shell) ask(title, text string, then func(yes bool)) {
 // path with a $ in it.
 func openFolder(path string) error { return exec.Command("/usr/bin/open", "-a", "Finder", path).Run() }
 
-// openWebsite shows the website in the browser of the person.
-func openWebsite() error { return exec.Command("/usr/bin/open", website).Run() }
+// openPage shows a page on the web in the browser of the person.
+func openPage(address string) error { return exec.Command("/usr/bin/open", address).Run() }
 
 // letOtherInstanceComeForward has nothing to do on a Mac.
 func letOtherInstanceComeForward() {}

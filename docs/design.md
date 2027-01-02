@@ -8,7 +8,7 @@ Rootcellar takes encrypted backups of chosen folders on macOS, Windows and Linux
 
 **On Linux,** there is only the command line and the background job. The desktop app comes later.
 
-**The first setup** is made with the command line, or with a file that somebody has prepared. The app opens such a file. It cannot make a setup from nothing yet.
+**The first setup** is made in the app or with the command line, or comes from a file that somebody has prepared.
 
 **Not in version 1:** mobile, central control of several machines, restore of a whole operating system, and readable files directly on the target.
 
@@ -20,7 +20,7 @@ A Go service runs everything and calls restic.
 | --- | --- | --- | --- |
 | Background service | Schedule, backup, cleanup, mail | LaunchAgent for the user, with Full Disk Access if the person gives it | Windows service with administrator rights, so VSS can read open files |
 | Tray icon | Shows status, opens the window | Menu bar | Taskbar |
-| App window (Wails) | How the backups are, folders, excludes, old backups, restore, and the first start with a prepared file | System WebKit | System WebView2 |
+| App window (Wails) | How the backups are, folders, excludes, old backups, restore, and the first start, with a prepared file or without | System WebKit | System WebView2 |
 | Secrets | Repository key, mail password | Keychain | Encrypted for the service |
 | restic | The backup itself | Pinned version, which the first setup downloads and checks | The same |
 

@@ -40,7 +40,30 @@ var exampleText string
 var example = exampleFor(runtime.GOOS)
 
 func exampleFor(system string) []byte {
-	return []byte(strings.NewReplacer("{{exclude}}", config.SuggestedExcludes(system),
+	return newConfig(system, exampleTop, exampleTarget, exampleFolders)
+}
+
+// The parts of the example that a person fills in.
+const (
+	exampleTop = `# The configuration of Rootcellar. Fill in the target and the folders, and run
+# "rootcellar setup" again.`
+	exampleTarget = ` Remove the # in front of one of these lines and change it.
+# On a server, the path after the host is relative to the login folder.
+#target: sftp://u12345-sub1@u12345-sub1.your-storagebox.de:23/backup
+#target: /Volumes/Backup disk/rootcellar
+#target: /mnt/backup/rootcellar
+#target: \\server\share\rootcellar`
+	exampleFolders = `  - path: ~/Documents
+    every: 4h
+  - path: ~/Pictures
+    every: 24h
+    exclude: ["*.lrdata"] # only in this folder`
+)
+
+// newConfig returns a configuration with the suggestions for system.
+func newConfig(system, top, target, folders string) []byte {
+	return []byte(strings.NewReplacer("{{top}}", top, "{{target}}", target, "{{folders}}", folders,
+		"{{exclude}}", config.SuggestedExcludes(system),
 		"{{cloud_files}}", config.CloudFilesSetting(false),
 		"{{threads}}", config.ThreadsSetting(0),
 		"{{connections}}", config.ConnectionsSetting(0),
@@ -126,13 +149,8 @@ func (s *session) sayRestoreFirst(folder string) {
 func (s *session) connect() error {
 	t := s.cfg.Target
 	if t.Host == "" {
-		if _, err := os.Stat(t.Path); !errors.Is(err, fs.ErrNotExist) {
-			return s.prepare()
-		}
-		// restic would make every folder that is missing, also on a computer whose
-		// disk for the backups is not connected.
-		if _, err := os.Stat(filepath.Dir(t.Path)); err != nil {
-			return fmt.Errorf("the folder for the backups cannot be made: %w. Connect the disk, or make the folder %s", err, filepath.Dir(t.Path))
+		if err := s.checkDisk(); err != nil {
+			return err
 		}
 		return s.prepare()
 	}
@@ -148,6 +166,20 @@ func (s *session) connect() error {
 	return s.prepare()
 }
 
+// checkDisk makes sure that the folder for the backups is there or can be made. restic would
+// make every folder that is missing, also on a computer whose disk for the backups is not
+// connected.
+func (s *session) checkDisk() error {
+	path := s.cfg.Target.Path
+	if _, err := os.Stat(path); !errors.Is(err, fs.ErrNotExist) {
+		return nil // or restic tells why it cannot be used
+	}
+	if _, err := os.Stat(filepath.Dir(path)); err != nil {
+		return fmt.Errorf("the folder for the backups cannot be made: %w. Connect the disk, or make the folder %s", err, filepath.Dir(path))
+	}
+	return nil
+}
+
 func (s *session) approveServer() error {
 	t := s.cfg.Target
 	public, err := s.ssh.EnsureKey()
@@ -155,7 +187,7 @@ func (s *session) approveServer() error {
 		return err
 	}
 	s.say("This computer logs in with an SSH key. Add this line to the keys that the server\n%s allows for the user %s:\n\n  %s\n", t.Host, t.User, public)
-	if strings.HasSuffix(strings.ToLower(t.Host), ".your-storagebox.de") {
+	if sshconf.IsStorageBox(t.Host) {
 		s.say("For a Storage Box, Hetzner tells how to do that here:\n\n  https://docs.hetzner.com/storage/storage-box/ssh-keys/add-ssh-keys/\n")
 	}
 	if _, err := s.person.ask(s.ctx, "Press Enter when it is there: "); err != nil {

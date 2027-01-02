@@ -156,6 +156,7 @@ test("before anything is set up", async (t) => {
     const { page } = await open(t, { overview: states[name] });
     assert.equal(await page.locator("#status").isVisible(), false);
     assert.ok(await page.getByRole("button", { name: "Use a setup file" }).isVisible());
+    assert.ok(await page.getByRole("button", { name: name === "none" ? "Set up this computer…" : "Continue the setup…" }).isVisible());
     await page.locator("#by-hand summary").click();
     const text = await page.innerText("#begin");
     assert.ok(text.includes(`${states[name].command} setup`), text);

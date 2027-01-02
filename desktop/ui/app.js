@@ -246,6 +246,7 @@ function showBegin(overview) {
   say(element("begin-title"), title);
   announce(overview.setup, title);
   say(element("begin-restore"), none ? "" : texts.getBack); // without a setup, there is nowhere to look
+  say(element("begin-new"), none ? texts.beginNew : texts.goOnNew);
   say(element("begin-text"), none ? texts.noneText : texts.unfinishedText);
   say(element("by-hand").querySelector("summary"), none ? texts.byHand : texts.byHandGoOn);
   say(element("by-hand-text"), fill(texts.byHandText, { terminal: own(texts.terminal) }));
@@ -468,6 +469,7 @@ async function start() {
   for (const id of ["restore", "begin-restore"]) element(id).onclick = () => { if (!acting) past.open(backToState); };
   element("use-file").textContent = texts.useFile;
   element("use-file").onclick = () => setup.file();
+  element("begin-new").onclick = () => setup.begin();
   element("answer-start").onclick = () => act(element("answer-start"), "start");
   addEventListener("visibilitychange", () => {
     if (document.visibilityState !== "visible") {

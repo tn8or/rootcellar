@@ -433,6 +433,81 @@ input {
   -webkit-user-select: text;
 }
 
+input.plain {
+  font-family: inherit;
+}
+
+/* The pages for a setup without a file. */
+.choices {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.choice {
+  display: flex;
+  gap: 0.8rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: calc(var(--radius) + 2px);
+  background: var(--surface);
+}
+
+.choice:has(:checked) {
+  border-color: var(--accent);
+}
+
+.choice span span {
+  display: block;
+}
+
+input[type="radio"] {
+  flex: none;
+  width: 1.15rem;
+  height: 1.15rem;
+  margin: 0.1rem 0 0;
+}
+
+#setup-body .form {
+  margin-top: 1.3rem;
+}
+
+.form > * + *,
+.entry + .entry,
+summary + .entry,
+#setup-body > .entry + details {
+  margin-top: 0.9rem;
+}
+
+code.long,
+code.recovery {
+  display: block;
+  margin: 0.5rem 0;
+  font: 1em / 1.5 var(--mono);
+  overflow-wrap: anywhere;
+}
+
+code.recovery {
+  font-size: 1.35em;
+  font-weight: 600;
+}
+
+#setup-body > .box ~ button,
+#setup-body > .box ~ button + p,
+#setup-body > .card + button,
+#setup-body > .card + button + p,
+#setup-body > .controls,
+#setup-body > .controls + p {
+  margin-top: 0.9rem;
+}
+
+.pick .controls {
+  margin-top: 0.6rem;
+}
+
+.pick .note {
+  margin-top: 0.7rem;
+}
+
 #setup-work,
 #past-work {
   display: flex;
