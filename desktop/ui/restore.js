@@ -426,18 +426,21 @@ export class RestorePages {
 
   #row(trail, entry) {
     const isFolder = entry.kind === "folder";
-    const name = isFolder ? make("button", "name path") : make("span", "name path");
-    showPath(name, entry.name);
-    if (isFolder) {
-      name.type = "button";
-      name.ariaLabel = fill(words.open, { name: entry.name });
-      name.onclick = () => this.#browse([...trail, entry]);
-    }
+    const name = pathIn("span", "name", entry.name);
     const facts = date(make("p", "quiet"), (at) => {
       at.textContent = [words.kinds[entry.kind] ?? entry.size, entry.changed ? fill(words.changed, { time: within(entry.changed, false) }) : ""].filter(Boolean).join(" · ");
     });
     const get = button(words.get, fill(words.getOne, { name: entry.name }), () => this.#place(entry), "get");
-    return make("li", "", symbol(entry.kind), make("div", "words", name, facts), get);
+    const row = make("li", "", symbol(entry.kind), make("div", "words", name, facts));
+    if (isFolder) {
+      const open = () => this.#browse([...trail, entry]);
+      row.append(button(words.openIt, fill(words.open, { name: entry.name }), open));
+      // The line opens it too, as people expect. The button is there for the keyboard.
+      row.className = "opens";
+      row.onclick = (event) => { if (!event.target.closest("button") && getSelection().isCollapsed) open(); };
+    }
+    row.append(get);
+    return row;
   }
 
   // place shows where the files will be. Go suggests a new folder, or the person chooses in

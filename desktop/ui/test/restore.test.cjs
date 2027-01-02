@@ -162,6 +162,25 @@ test("browsing up and down, with the keyboard on what is new", async (t) => {
   assert.equal(last("restore").path, docs);
 });
 
+test("it can be seen that a folder opens, and its whole line does it", async (t) => {
+  const { page, last } = await start(t);
+  await steps.browse(page);
+  const row = page.locator("#past-list > li").filter({ has: button(page, "Open Work") });
+  assert.deepEqual(await row.getByRole("button").allInnerTexts(), ["Open", "Get back…"]);
+  await row.locator(".words p").click();
+  await title(page, "Work");
+  assert.equal(last("listBackup").path, `${docs}/Work`);
+  await button(page, "Back").click();
+  await title(page, "Documents");
+  // To get it back does not open it, and a file has nothing to open.
+  await row.getByRole("button", { name: "Get back Work" }).click();
+  await title(page, "Where do you want the files?");
+  await button(page, "Back").click();
+  await title(page, "Documents");
+  const file = page.locator("#past-list > li:not(.opens)").first();
+  assert.deepEqual(await file.getByRole("button").allInnerTexts(), ["Get back…"]);
+});
+
 test("a folder with very many files comes in parts, and can be searched", async (t) => {
   const many = Array.from({ length: 100002 }, (_, i) => ({ ...restore.top.entries[5], name: `file ${i}`, path: `${docs}/file ${i}` }));
   const { page, last } = await start(t, { listBackup: ({ find, from }) => {
