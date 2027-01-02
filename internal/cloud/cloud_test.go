@@ -48,6 +48,7 @@ type world struct {
 	fail      error
 	before    func() // each backup
 	evicted   int
+	evicting  func() // each Evict, which may run at the same time as others
 }
 
 func newWorld(t *testing.T, free int64) *world {
@@ -110,6 +111,9 @@ func (w *world) Download(ctx context.Context, path string, size, floor int64) er
 }
 
 func (w *world) Evict(_ context.Context, path string) error {
+	if w.evicting != nil {
+		w.evicting()
+	}
 	if w.pinned {
 		return errors.New("not evictable")
 	}
@@ -486,6 +490,36 @@ func TestFailures(t *testing.T) {
 	w.before = cancel
 	if res, err := w.fetcher().Backup(ctx, w, w.folder, nil); !errors.Is(err, context.Canceled) || res.SnapshotID != "" {
 		t.Errorf("stopped: %+v, %v", res, err)
+	}
+}
+
+// iCloud takes long to free the space of a file, so many are done at a time.
+func TestFreesManyAtATime(t *testing.T) {
+	w := newWorld(t, 50*gb)
+	w.addMany("Desktop", 2*freers)
+	f := w.fetcher()
+	var mu sync.Mutex
+	running, doing := 0, ""
+	full := make(chan struct{})
+	w.evicting = func() {
+		mu.Lock()
+		if running++; running == freers {
+			r, _ := ReadReport(f.Dir, w.folder)
+			doing = r.Doing
+			close(full)
+		}
+		mu.Unlock()
+		select {
+		case <-full:
+		case <-time.After(10 * time.Second):
+			t.Error("they are not freed at the same time")
+		}
+	}
+	if w.backup(f); w.evicted != 2*freers || w.disk != 50*gb || doing != Freeing {
+		t.Errorf("%d freed, %d is free, it said %q", w.evicted, w.disk, doing)
+	}
+	if j, err := loadJournal(f.journalPath()); err != nil || len(j) != 0 {
+		t.Errorf("%v, %v", j, err)
 	}
 }
 

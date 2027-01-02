@@ -21,6 +21,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/tn8or/rootcellar/internal/atomicfile"
@@ -70,9 +71,10 @@ var portion int64 = 10e9 // bytes to fetch between two backups; less in tests
 
 const (
 	portionFiles = 5000
-	fetchers     = 4 // files that are fetched at the same time
-	mostTries    = 2 // how often a file is fetched in one Backup
-	mostFails    = 3 // how often a file may fail in one Backup
+	fetchers     = 4  // files that are fetched at the same time
+	freers       = 16 // files whose space is freed at the same time; iCloud takes 0.65 s for each
+	mostTries    = 2  // how often a file is fetched in one Backup
+	mostFails    = 3  // how often a file may fail in one Backup
 	// sameTime is how much the time of a file may differ. macOS moves it by less than a
 	// microsecond the first time that a file is fetched.
 	sameTime = time.Millisecond
@@ -147,7 +149,7 @@ func (f *Fetcher) Backup(ctx context.Context, repo Repo, folder string, excludes
 			res.FilesChanged += result.FilesChanged
 			res.BytesAdded += result.BytesAdded
 			result = res
-			if err := r.free(ctx, waiting, other); err != nil {
+			if err := r.free(ctx, waiting, other, func() { r.tell(reportPath(f.Dir, folder)) }); err != nil {
 				return result, err
 			}
 		}
@@ -384,7 +386,7 @@ func (r *run) fetch(ctx context.Context, files []string, tell func()) (got int, 
 // free frees the space of the files that this package had fetched and that are in the newest
 // backup. One that was changed since is left alone. One that is not in the backup for another
 // reason keeps its space until it is.
-func (r *run) free(ctx context.Context, waiting []string, other []restic.FileError) error {
+func (r *run) free(ctx context.Context, waiting []string, other []restic.FileError, tell func()) error {
 	lacks, unread := map[string]bool{}, map[string]bool{}
 	for _, path := range waiting {
 		lacks[path] = true
@@ -392,8 +394,7 @@ func (r *run) free(ctx context.Context, waiting []string, other []restic.FileErr
 	for _, f := range other {
 		unread[f.Path] = true
 	}
-	kept := 0
-	var why error
+	var todo []string
 	for path, f := range r.j {
 		if path != r.folder && !strings.HasPrefix(path, strings.TrimSuffix(r.folder, string(filepath.Separator))+string(filepath.Separator)) {
 			continue
@@ -409,19 +410,50 @@ func (r *run) free(ctx context.Context, waiting []string, other []restic.FileErr
 		if within(path, unread) {
 			continue
 		}
-		if err == nil {
-			err = r.service.Evict(ctx, path)
-		}
-		if ctx.Err() != nil || errors.Is(err, ErrStopped) {
-			break // the next backup does the rest
-		}
-		if err != nil {
-			kept++
-			why = err
-			continue
-		}
-		delete(r.j, path)
+		todo = append(todo, path)
 	}
+	if len(todo) == 0 {
+		return r.j.save(r.journalPath())
+	}
+	r.report.Doing = Freeing
+	tell()
+	defer func() { r.report.Doing = Uploading }()
+
+	kept := 0
+	var why error
+	stopped := false // the next backup does the rest
+	var mu sync.Mutex
+	var all sync.WaitGroup
+	next := make(chan string)
+	for range min(freers, len(todo)) {
+		all.Go(func() {
+			for path := range next {
+				err := r.service.Evict(ctx, path)
+				mu.Lock()
+				switch {
+				case err == nil:
+					delete(r.j, path)
+				case ctx.Err() != nil || errors.Is(err, ErrStopped):
+					stopped = true
+				default:
+					kept++
+					why = err
+				}
+				mu.Unlock()
+			}
+		})
+	}
+	for _, path := range todo {
+		mu.Lock()
+		stop := stopped || ctx.Err() != nil
+		mu.Unlock()
+		if stop {
+			break
+		}
+		next <- path
+	}
+	close(next)
+	all.Wait()
 	if kept > 0 {
 		log.Printf("the space of %d files that are in the cloud could not be freed, and is tried again after the next backup: %v", kept, why)
 	}

@@ -72,7 +72,7 @@ func (s *session) cloudFacts(folder string, runs bool) (facts []string, uploadin
 	case runs && !r.Ended && r.Doing != cloud.Uploading:
 		uploading = false
 		now := "Now: " + r.Doing
-		if r.Fetched > 0 {
+		if r.Fetched > 0 && r.Doing != cloud.Freeing {
 			now += fmt.Sprintf(", %s so far", size(r.Fetched))
 		}
 		facts = append(facts, now)
